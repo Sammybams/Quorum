@@ -6,12 +6,29 @@ from .rbac import ensure_default_roles
 
 
 def sync_workspace_members_from_legacy(db: MongoStore, workspace: models.Workspace) -> None:
-    roles = ensure_default_roles(db, workspace.id)
     legacy_members = db.find_many("members", {"workspace_id": workspace.id})
+    if not legacy_members:
+        return
 
+    # Fast path (3 round trips): bail out when every legacy row already has a user and a membership.
+    emails = {member.email.strip().lower() for member in legacy_members if member.get("email")}
+    users_by_email = {user.email: user for user in db.find_many("users", {"email": {"$in": sorted(emails)}})}
+    member_user_ids = {
+        membership.user_id
+        for membership in db.find_many(
+            "workspace_members",
+            {"workspace_id": workspace.id, "user_id": {"$in": [user.id for user in users_by_email.values()]}},
+        )
+    }
+    if all(email in users_by_email and users_by_email[email].id in member_user_ids for email in emails):
+        return
+
+    roles = ensure_default_roles(db, workspace.id)
     for legacy_member in legacy_members:
         email = legacy_member.email.strip().lower()
-        user = db.find_one("users", {"email": email})
+        user = users_by_email.get(email)
+        if user is not None and user.id in member_user_ids:
+            continue
         if user is None:
             user = db.insert(
                 "users",
@@ -23,6 +40,7 @@ def sync_workspace_members_from_legacy(db: MongoStore, workspace: models.Workspa
                     "email_verified": False,
                 },
             )
+            users_by_email[email] = user
 
         membership = db.find_one("workspace_members", {"workspace_id": workspace.id, "user_id": user.id})
         if membership is None:
@@ -40,6 +58,7 @@ def sync_workspace_members_from_legacy(db: MongoStore, workspace: models.Workspa
                     "joined_at": legacy_member.get("created_at") or datetime.utcnow(),
                 },
             )
+        member_user_ids.add(user.id)
 
 
 def role_key_from_input(role: str | None) -> str:

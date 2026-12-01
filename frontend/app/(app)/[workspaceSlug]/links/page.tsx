@@ -1,12 +1,12 @@
-import { apiGet } from "@/lib/api";
+import { serverApiGet } from "@/lib/server-api";
 import type { ShortLink } from "@/lib/api/links";
 import LinksClient from "./LinksClient";
 
 type Workspace = { id: number; slug: string; name: string };
 
 export default async function LinksPage({ params }: { params: { workspaceSlug: string } }) {
-  const workspace = await apiGet<Workspace>(`/workspaces/slug/${params.workspaceSlug}`);
-  const links = await apiGet<ShortLink[]>(`/workspaces/${workspace.id}/links`);
+  const workspace = await serverApiGet<Workspace>(`/workspaces/slug/${params.workspaceSlug}`);
+  const links = await serverApiGet<ShortLink[]>(`/workspaces/${workspace.id}/links`);
   const activeCount = links.filter((link) => link.is_active).length;
   const totalClicks = links.reduce((sum, link) => sum + link.click_count, 0);
 

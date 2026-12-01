@@ -2,7 +2,7 @@
 
 import { FormEvent, useEffect, useState } from "react";
 
-import { API_BASE_URL, apiGet, apiPost } from "@/lib/api";
+import { apiDownload, apiGet, apiPost } from "@/lib/api";
 
 type Workspace = { id: number; slug: string; name: string };
 type Budget = {
@@ -200,14 +200,19 @@ export default function BudgetsPage({ params }: { params: { workspaceSlug: strin
                 <h2>{selectedBudget.name}</h2>
                 <p>{selectedBudget.description || selectedBudget.period_label || "Budget detail"}</p>
               </div>
-              <a
-                href={`${API_BASE_URL}/workspaces/${workspace?.id}/budgets/${selectedBudget.id}/export`}
+              <button
+                type="button"
                 className="btn-secondary"
-                target="_blank"
-                rel="noreferrer"
+                onClick={() => {
+                  if (!workspace) return;
+                  apiDownload(
+                    `/workspaces/${workspace.id}/budgets/${selectedBudget.id}/export`,
+                    `${selectedBudget.name.toLowerCase().replace(/\s+/g, "-")}-budget.csv`,
+                  ).catch((err) => setError(err instanceof Error ? err.message : "Export failed."));
+                }}
               >
                 Export CSV
-              </a>
+              </button>
             </div>
             <div className="mini-list">
               <div>

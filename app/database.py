@@ -125,6 +125,7 @@ class MongoStore:
     def __init__(self):
         self.client = MongoClient(MONGODB_CONNECTION_STRING)
         self.database_prefix = MONGODB_DATABASE_PREFIX
+        self._counter_checked: set[str] = set()
         self.ensure_indexes()
 
     def database_name(self, collection_name: str) -> str:
@@ -140,6 +141,13 @@ class MongoStore:
         return self.client[self.database_name(name)][name]
 
     def ensure_indexes(self) -> None:
+        # Nearly every lookup goes through the integer "id" field (find_by_id, next_id,
+        # find_one({"id": ...})). Without this index each of those is a full collection scan.
+        # Not unique: legacy migrations may have left duplicate ids, which find_by_id tolerates.
+        for name in self.collection_names:
+            if name == "counters":
+                continue
+            self.collection(name).create_index([("id", ASCENDING), ("created_at", DESCENDING)])
         self.collection("workspaces").create_index([("slug", ASCENDING)], unique=True)
         self.collection("users").create_index([("email", ASCENDING)], unique=True)
         self.collection("roles").create_index([("workspace_id", ASCENDING), ("key", ASCENDING)], unique=True)
@@ -172,8 +180,6 @@ class MongoStore:
         self.collection("reports").create_index([("workspace_id", ASCENDING), ("status", ASCENDING)])
 
     def next_id(self, collection_name: str) -> int:
-        max_existing_doc = self.collection(collection_name).find_one(sort=[("id", DESCENDING)])
-        max_existing_id = int(max_existing_doc["id"]) if max_existing_doc and max_existing_doc.get("id") is not None else 0
         counter = self.collection("counters").find_one_and_update(
             {"_id": collection_name},
             {"$inc": {"seq": 1}},
@@ -181,6 +187,13 @@ class MongoStore:
             return_document=ReturnDocument.AFTER,
         )
         next_seq = int(counter["seq"])
+        # Guard against counters lagging behind migrated data, but only once per collection per
+        # process: afterwards the atomic counter alone is authoritative (saves a round trip per insert).
+        if collection_name in self._counter_checked:
+            return next_seq
+        max_existing_doc = self.collection(collection_name).find_one(sort=[("id", DESCENDING)])
+        max_existing_id = int(max_existing_doc["id"]) if max_existing_doc and max_existing_doc.get("id") is not None else 0
+        self._counter_checked.add(collection_name)
         if next_seq <= max_existing_id:
             counter = self.collection("counters").find_one_and_update(
                 {"_id": collection_name},
@@ -217,6 +230,17 @@ class MongoStore:
         values = _as_docs(cursor)
         return values[0] if values else None
 
+    def find_by_ids(self, collection_name: str, item_ids: Iterable[int | None]) -> dict[int, Doc]:
+        """One round trip for many ids (avoids N+1 lookups). Newest doc wins for duplicate ids."""
+        ids = sorted({item_id for item_id in item_ids if item_id is not None})
+        if not ids:
+            return {}
+        result: dict[int, Doc] = {}
+        cursor = self.collection(collection_name).find({"id": {"$in": ids}}).sort([("created_at", ASCENDING)])
+        for doc in _as_docs(cursor):
+            result[doc["id"]] = doc
+        return result
+
     def find_many(
         self,
         collection_name: str,
@@ -241,6 +265,9 @@ class MongoStore:
     def increment(self, collection_name: str, filter: dict[str, Any], field: str, amount: float | int) -> Doc | None:
         self.collection(collection_name).update_one(filter, {"$inc": {field: amount}})
         return self.find_one(collection_name, filter)
+
+    def update_many(self, collection_name: str, filter: dict[str, Any], update: dict[str, Any]) -> int:
+        return self.collection(collection_name).update_many(filter, {"$set": update}).modified_count
 
     def delete_one(self, collection_name: str, filter: dict[str, Any]) -> int:
         return self.collection(collection_name).delete_one(filter).deleted_count

@@ -1,13 +1,13 @@
 import Link from "next/link";
 
-import { apiGet } from "@/lib/api";
+import { serverApiGet } from "@/lib/server-api";
 
 type Workspace = { id: number; slug: string; name: string };
 type Event = { id: number; title: string; event_type: string; starts_at: string; venue?: string; rsvp_count: number };
 
 export default async function EventsPage({ params }: { params: { workspaceSlug: string } }) {
-  const workspace = await apiGet<Workspace>(`/workspaces/slug/${params.workspaceSlug}`);
-  const events = await apiGet<Event[]>(`/workspaces/${workspace.id}/events`);
+  const workspace = await serverApiGet<Workspace>(`/workspaces/slug/${params.workspaceSlug}`);
+  const events = await serverApiGet<Event[]>(`/workspaces/${workspace.id}/events`);
 
   return (
     <section className="page-stack">

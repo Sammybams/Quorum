@@ -1,6 +1,6 @@
 import Link from "next/link";
 
-import { apiGet } from "@/lib/api";
+import { serverApiGet } from "@/lib/server-api";
 
 type Workspace = { id: number; slug: string; name: string };
 type Meeting = {
@@ -12,8 +12,8 @@ type Meeting = {
 };
 
 export default async function MeetingsPage({ params }: { params: { workspaceSlug: string } }) {
-  const workspace = await apiGet<Workspace>(`/workspaces/slug/${params.workspaceSlug}`);
-  const meetings = await apiGet<Meeting[]>(`/workspaces/${workspace.id}/meetings`);
+  const workspace = await serverApiGet<Workspace>(`/workspaces/slug/${params.workspaceSlug}`);
+  const meetings = await serverApiGet<Meeting[]>(`/workspaces/${workspace.id}/meetings`);
 
   return (
     <section className="page-stack">

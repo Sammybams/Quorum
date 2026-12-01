@@ -1,4 +1,4 @@
-import { apiGet } from "@/lib/api";
+import { serverApiGet } from "@/lib/server-api";
 
 import MembersClient from "./members-client";
 
@@ -13,8 +13,8 @@ type Member = {
 };
 
 export default async function MembersPage({ params }: { params: { workspaceSlug: string } }) {
-  const workspace = await apiGet<Workspace>(`/workspaces/slug/${params.workspaceSlug}`);
-  const members = await apiGet<Member[]>(`/workspaces/${workspace.id}/members`);
+  const workspace = await serverApiGet<Workspace>(`/workspaces/slug/${params.workspaceSlug}`);
+  const members = await serverApiGet<Member[]>(`/workspaces/${workspace.id}/members`);
 
   return <MembersClient workspace={workspace} initialMembers={members} />;
 }

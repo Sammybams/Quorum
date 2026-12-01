@@ -7,7 +7,7 @@ from .. import models, schemas
 from ..database import MongoStore, get_db
 from ..email import send_invitation_email
 from ..rbac import require_workspace_permission
-from ..security import hash_password
+from ..security import hash_password, verify_password
 from ..services.google import GoogleIntegrationError, access_token_for_integration, gmail_send_available, send_gmail_invitation
 from .auth import _auth_response
 
@@ -137,24 +137,7 @@ def accept_invitation(token: str, payload: schemas.InvitationAccept, db: MongoSt
     if not workspace or not role:
         raise HTTPException(status_code=404, detail="Invitation not found")
 
-    user = db.find_one("users", {"email": invitation.email})
-    if user is None:
-        user = db.insert(
-            "users",
-            {
-                "full_name": payload.full_name.strip(),
-                "email": invitation.email,
-                "phone": payload.phone_number,
-                "password_hash": hash_password(payload.password),
-                "email_verified": False,
-            },
-        )
-    else:
-        user["full_name"] = payload.full_name.strip()
-        user["phone"] = payload.phone_number or user.get("phone")
-        user["password_hash"] = hash_password(payload.password)
-        user = db.save("users", user)
-
+    user = _resolve_accepting_user(db, invitation.email, payload, claim_workspace_id=workspace.id)
     membership = _ensure_membership(db, workspace, user, role)
     invitation["status"] = "accepted"
     invitation["accepted_at"] = datetime.utcnow()
@@ -192,25 +175,7 @@ def accept_invite_link(token: str, payload: schemas.InviteLinkAccept, db: MongoS
     if not workspace or not role:
         raise HTTPException(status_code=404, detail="Invite link not found")
 
-    email = payload.email.strip().lower()
-    user = db.find_one("users", {"email": email})
-    if user is None:
-        user = db.insert(
-            "users",
-            {
-                "full_name": payload.full_name.strip(),
-                "email": email,
-                "phone": payload.phone_number,
-                "password_hash": hash_password(payload.password),
-                "email_verified": False,
-            },
-        )
-    else:
-        user["full_name"] = payload.full_name.strip()
-        user["phone"] = payload.phone_number or user.get("phone")
-        user["password_hash"] = hash_password(payload.password)
-        user = db.save("users", user)
-
+    user = _resolve_accepting_user(db, payload.email.strip().lower(), payload)
     membership = _ensure_membership(db, workspace, user, role)
     return _auth_response(db, workspace, membership)
 
@@ -247,6 +212,56 @@ def _invite_link_out(db: MongoStore, link: models.InviteLink) -> schemas.InviteL
     )
 
 
+def _resolve_accepting_user(
+    db: MongoStore,
+    email: str,
+    payload: schemas.InvitationAccept,
+    claim_workspace_id: int | None = None,
+) -> models.User:
+    """Create the account for a new email, or sign in an existing one.
+
+    An invite token (or a shared invite link) does not prove control of an existing account,
+    so an existing user must confirm their current password; it is never overwritten here.
+
+    Exception (emailed invitations only, via claim_workspace_id): an account that has no password
+    yet and belongs to no other workspace may set its first password. That is the normal path for
+    members an admin imported before inviting them, and grants nothing outside this workspace.
+    """
+    user = db.find_one("users", {"email": email})
+    if user is None:
+        return db.insert(
+            "users",
+            {
+                "full_name": payload.full_name.strip(),
+                "email": email,
+                "phone": payload.phone_number,
+                "password_hash": hash_password(payload.password),
+                "email_verified": False,
+            },
+        )
+    if not user.get("password_hash"):
+        if claim_workspace_id is not None:
+            other_workspaces = db.count(
+                "workspace_members",
+                {"user_id": user.id, "status": "active", "workspace_id": {"$ne": claim_workspace_id}},
+            )
+            if other_workspaces == 0:
+                user["full_name"] = payload.full_name.strip() or user.get("full_name")
+                user["phone"] = payload.phone_number or user.get("phone")
+                user["password_hash"] = hash_password(payload.password)
+                return db.save("users", user)
+        raise HTTPException(
+            status_code=409,
+            detail="An account with this email already exists. Use 'Forgot password' to set a password, then open this invite again.",
+        )
+    if not verify_password(payload.password, user.password_hash):
+        raise HTTPException(
+            status_code=401,
+            detail="An account with this email already exists. Enter that account's current password to accept.",
+        )
+    return user
+
+
 def _ensure_membership(
     db: MongoStore,
     workspace: models.Workspace,
@@ -255,10 +270,13 @@ def _ensure_membership(
 ) -> models.WorkspaceMember:
     membership = db.find_one("workspace_members", {"workspace_id": workspace.id, "user_id": user.id})
     if membership:
-        membership["role_id"] = role.id
-        membership["status"] = "active"
-        membership["is_general_member"] = role.key == "core_member"
-        return db.save("workspace_members", membership)
+        # Re-joining never changes the role of someone already active (an invite must not demote an owner).
+        if membership.get("status") != "active":
+            membership["role_id"] = role.id
+            membership["is_general_member"] = role.key == "core_member"
+            membership["status"] = "active"
+            membership = db.save("workspace_members", membership)
+        return membership
 
     return db.insert(
         "workspace_members",

@@ -1,4 +1,4 @@
-import { apiGet } from "@/lib/api";
+import { serverApiGet } from "@/lib/server-api";
 
 type Workspace = { id: number; slug: string; name: string };
 type Task = {
@@ -11,8 +11,8 @@ type Task = {
 };
 
 export default async function TasksPage({ params }: { params: { workspaceSlug: string } }) {
-  const workspace = await apiGet<Workspace>(`/workspaces/slug/${params.workspaceSlug}`);
-  const tasks = await apiGet<Task[]>(`/workspaces/${workspace.id}/tasks`);
+  const workspace = await serverApiGet<Workspace>(`/workspaces/slug/${params.workspaceSlug}`);
+  const tasks = await serverApiGet<Task[]>(`/workspaces/${workspace.id}/tasks`);
 
   return (
     <section className="page-stack">

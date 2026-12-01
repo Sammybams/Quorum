@@ -94,7 +94,20 @@ async function fetchWithRefresh(input: string, init: RequestInit, allowRefresh =
   return fetchWithRefresh(input, { ...init, headers: nextHeaders }, false);
 }
 
-async function refreshSession(): Promise<boolean> {
+let refreshInFlight: Promise<boolean> | null = null;
+
+// Refresh tokens are single-use, so concurrent 401s must share one refresh call;
+// otherwise the second refresh fails and signs the user out.
+export function refreshSession(): Promise<boolean> {
+  if (!refreshInFlight) {
+    refreshInFlight = doRefreshSession().finally(() => {
+      refreshInFlight = null;
+    });
+  }
+  return refreshInFlight;
+}
+
+async function doRefreshSession(): Promise<boolean> {
   const session = readSession();
   if (!session?.refresh_token) {
     clearSession();
@@ -119,6 +132,21 @@ async function refreshSession(): Promise<boolean> {
     workspaces: refreshed.workspaces || session.workspaces,
   });
   return true;
+}
+
+export async function apiDownload(path: string, filename: string): Promise<void> {
+  const res = await fetchWithRefresh(`${API_BASE_URL}${path}`, { headers: authHeaders() });
+  if (!res.ok) {
+    throw new Error(await readError(res));
+  }
+  const url = URL.createObjectURL(await res.blob());
+  const anchor = document.createElement("a");
+  anchor.href = url;
+  anchor.download = filename;
+  document.body.appendChild(anchor);
+  anchor.click();
+  anchor.remove();
+  URL.revokeObjectURL(url);
 }
 
 function authHeaders(): HeadersInit {

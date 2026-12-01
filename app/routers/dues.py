@@ -24,7 +24,11 @@ def create_dues_cycle(
 
 
 @router.get("", response_model=list[schemas.DuesCycleOut])
-def list_dues_cycles(workspace_id: int, db: MongoStore = Depends(get_db)):
+def list_dues_cycles(
+    workspace_id: int,
+    db: MongoStore = Depends(get_db),
+    _membership=Depends(require_workspace_permission("dues.view")),
+):
     return db.find_many("dues_cycles", {"workspace_id": workspace_id}, sort=[("created_at", DESC)])
 
 
@@ -32,7 +36,11 @@ payments_router = APIRouter(prefix="/workspaces/{workspace_id}/dues-payments", t
 
 
 @payments_router.get("", response_model=list[schemas.DuesPaymentOut])
-def list_dues_payments(workspace_id: int, db: MongoStore = Depends(get_db)):
+def list_dues_payments(
+    workspace_id: int,
+    db: MongoStore = Depends(get_db),
+    _membership=Depends(require_workspace_permission("dues.view")),
+):
     payments = db.find_many("dues_payments", {"workspace_id": workspace_id}, sort=[("created_at", DESC)])
     return [_payment_out(db, payment) for payment in payments]
 

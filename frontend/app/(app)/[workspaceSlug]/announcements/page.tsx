@@ -1,4 +1,4 @@
-import { apiGet } from "@/lib/api";
+import { serverApiGet } from "@/lib/server-api";
 
 import AnnouncementsClient from "./announcements-client";
 
@@ -24,8 +24,8 @@ type Announcement = {
 };
 
 export default async function AnnouncementsPage({ params }: { params: { workspaceSlug: string } }) {
-  const workspace = await apiGet<Workspace>(`/workspaces/slug/${params.workspaceSlug}`);
-  const announcements = await apiGet<Announcement[]>(`/workspaces/${workspace.id}/announcements`);
+  const workspace = await serverApiGet<Workspace>(`/workspaces/slug/${params.workspaceSlug}`);
+  const announcements = await serverApiGet<Announcement[]>(`/workspaces/${workspace.id}/announcements`);
 
   return <AnnouncementsClient workspace={workspace} initialAnnouncements={announcements} />;
 }

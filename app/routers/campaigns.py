@@ -99,12 +99,21 @@ def create_campaign(
 
 
 @router.get("", response_model=list[schemas.CampaignOut])
-def list_campaigns(workspace_id: int, db: MongoStore = Depends(get_db)):
+def list_campaigns(
+    workspace_id: int,
+    db: MongoStore = Depends(get_db),
+    _membership=Depends(require_workspace_permission("campaigns.view")),
+):
     return db.find_many("campaigns", {"workspace_id": workspace_id}, sort=[("created_at", DESC)])
 
 
 @router.get("/{campaign_id}", response_model=schemas.CampaignDetailOut)
-def get_campaign(workspace_id: int, campaign_id: int, db: MongoStore = Depends(get_db)):
+def get_campaign(
+    workspace_id: int,
+    campaign_id: int,
+    db: MongoStore = Depends(get_db),
+    _membership=Depends(require_workspace_permission("campaigns.view")),
+):
     return _campaign_detail(db, _campaign_or_404(db, workspace_id, campaign_id))
 
 
@@ -122,7 +131,12 @@ def create_funding_stream(
 
 
 @router.get("/{campaign_id}/contributions", response_model=list[schemas.ContributionOut])
-def list_contributions(workspace_id: int, campaign_id: int, db: MongoStore = Depends(get_db)):
+def list_contributions(
+    workspace_id: int,
+    campaign_id: int,
+    db: MongoStore = Depends(get_db),
+    _membership=Depends(require_workspace_permission("campaigns.view")),
+):
     _campaign_or_404(db, workspace_id, campaign_id)
     contributions = db.find_many("contributions", {"workspace_id": workspace_id, "campaign_id": campaign_id}, sort=[("created_at", DESC)])
     return [_contribution_out(db, contribution) for contribution in contributions]

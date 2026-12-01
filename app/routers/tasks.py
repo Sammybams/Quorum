@@ -28,7 +28,11 @@ def _task_out(db: MongoStore, task) -> schemas.TaskOut:
 
 
 @router.get("", response_model=list[schemas.TaskOut])
-def list_tasks(workspace_id: int, db: MongoStore = Depends(get_db)):
+def list_tasks(
+    workspace_id: int,
+    db: MongoStore = Depends(get_db),
+    _membership=Depends(require_workspace_permission("tasks.view")),
+):
     tasks = db.find_many("tasks", {"workspace_id": workspace_id}, sort=[("created_at", DESC)])
     return [_task_out(db, task) for task in tasks]
 
