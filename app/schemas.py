@@ -428,7 +428,7 @@ class AuthRegisterRequest(BaseModel):
     admin_email: str
     phone_number: str | None = None
     admin_role: str | None = None
-    password: str | None = None
+    password: str = Field(min_length=6, max_length=256)
 
 
 class AuthMeWorkspace(BaseModel):

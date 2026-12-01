@@ -166,7 +166,7 @@ def register(payload: schemas.AuthRegisterRequest, db: MongoStore = Depends(get_
             "full_name": payload.admin_name.strip(),
             "email": admin_email,
             "phone": payload.phone_number.strip() if payload.phone_number else None,
-            "password_hash": hash_password(payload.password or ""),
+            "password_hash": hash_password(payload.password),
             "email_verified": False,
         },
     )
@@ -217,14 +217,17 @@ def login(payload: schemas.AuthLoginRequest, db: MongoStore = Depends(get_db)):
         raise HTTPException(status_code=401, detail="Invalid login details")
 
     password = payload.password or ""
-    if user.get("password_hash"):
-        if not verify_password(password, user.password_hash):
-            raise HTTPException(status_code=401, detail="Invalid login details")
-    else:
-        if not password:
-            raise HTTPException(status_code=401, detail="Password is required")
-        user["password_hash"] = hash_password(password)
-        db.save("users", user)
+    if not password:
+        raise HTTPException(status_code=401, detail="Password is required")
+    if not user.get("password_hash"):
+        # Accounts created by an admin (or migrated) have no password yet. Never let the first
+        # person to type one claim the account; ownership of the inbox must be proven first.
+        raise HTTPException(
+            status_code=401,
+            detail="This account has no password yet. Use 'Forgot password' to set one from your email.",
+        )
+    if not verify_password(password, user.password_hash):
+        raise HTTPException(status_code=401, detail="Invalid login details")
 
     memberships = _load_memberships(db, user.id)
     if workspace_slug:
@@ -370,7 +373,7 @@ def reset_password(payload: schemas.ResetPasswordRequest, db: MongoStore = Depen
         raise HTTPException(status_code=404, detail="User not found")
     db.update_one("users", {"id": user.id}, {"password_hash": hash_password(payload.password)})
     db.update_one("password_reset_tokens", {"id": reset_record.id}, {"used_at": datetime.utcnow()})
-    db.update_one("auth_sessions", {"user_id": user.id, "revoked_at": None}, {"revoked_at": datetime.utcnow()})
+    db.update_many("auth_sessions", {"user_id": user.id, "revoked_at": None}, {"revoked_at": datetime.utcnow()})
     return schemas.AuthStatusResponse(message="Password updated successfully.")
 
 
