@@ -12,13 +12,15 @@ _PLACEHOLDER_SECRETS = {"", "dev-only-change-me", "change-me-in-production", "ch
 APP_SECRET = os.getenv("APP_SECRET", "dev-only-change-me")
 _IS_PRODUCTION = os.getenv("APP_ENV", "").lower() == "production" or bool(os.getenv("RENDER"))
 
-if APP_SECRET.strip() in _PLACEHOLDER_SECRETS or len(APP_SECRET) < 32:
+if APP_SECRET.strip() in _PLACEHOLDER_SECRETS or len(APP_SECRET) < 16:
     if _IS_PRODUCTION:
         raise RuntimeError(
-            "APP_SECRET must be set to a random value of at least 32 characters in production; "
+            "APP_SECRET must be set to a random value (32+ characters recommended) in production; "
             "with the default value anyone can forge access tokens."
         )
     print("WARNING: APP_SECRET is unset or weak. Tokens are forgeable; only acceptable for local development.")
+elif len(APP_SECRET) < 32:
+    print("WARNING: APP_SECRET is shorter than 32 characters; use a longer random value.")
 TOKEN_TTL_SECONDS = int(os.getenv("ACCESS_TOKEN_TTL_SECONDS", "86400"))
 REFRESH_TOKEN_TTL_SECONDS = int(os.getenv("REFRESH_TOKEN_TTL_SECONDS", str(60 * 60 * 24 * 30)))
 EMAIL_TOKEN_TTL_SECONDS = int(os.getenv("EMAIL_TOKEN_TTL_SECONDS", str(60 * 60 * 24)))

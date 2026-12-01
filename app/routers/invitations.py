@@ -137,7 +137,7 @@ def accept_invitation(token: str, payload: schemas.InvitationAccept, db: MongoSt
     if not workspace or not role:
         raise HTTPException(status_code=404, detail="Invitation not found")
 
-    user = _resolve_accepting_user(db, invitation.email, payload)
+    user = _resolve_accepting_user(db, invitation.email, payload, claim_workspace_id=workspace.id)
     membership = _ensure_membership(db, workspace, user, role)
     invitation["status"] = "accepted"
     invitation["accepted_at"] = datetime.utcnow()
@@ -212,11 +212,20 @@ def _invite_link_out(db: MongoStore, link: models.InviteLink) -> schemas.InviteL
     )
 
 
-def _resolve_accepting_user(db: MongoStore, email: str, payload: schemas.InvitationAccept) -> models.User:
+def _resolve_accepting_user(
+    db: MongoStore,
+    email: str,
+    payload: schemas.InvitationAccept,
+    claim_workspace_id: int | None = None,
+) -> models.User:
     """Create the account for a new email, or sign in an existing one.
 
     An invite token (or a shared invite link) does not prove control of an existing account,
     so an existing user must confirm their current password; it is never overwritten here.
+
+    Exception (emailed invitations only, via claim_workspace_id): an account that has no password
+    yet and belongs to no other workspace may set its first password. That is the normal path for
+    members an admin imported before inviting them, and grants nothing outside this workspace.
     """
     user = db.find_one("users", {"email": email})
     if user is None:
@@ -231,6 +240,16 @@ def _resolve_accepting_user(db: MongoStore, email: str, payload: schemas.Invitat
             },
         )
     if not user.get("password_hash"):
+        if claim_workspace_id is not None:
+            other_workspaces = db.count(
+                "workspace_members",
+                {"user_id": user.id, "status": "active", "workspace_id": {"$ne": claim_workspace_id}},
+            )
+            if other_workspaces == 0:
+                user["full_name"] = payload.full_name.strip() or user.get("full_name")
+                user["phone"] = payload.phone_number or user.get("phone")
+                user["password_hash"] = hash_password(payload.password)
+                return db.save("users", user)
         raise HTTPException(
             status_code=409,
             detail="An account with this email already exists. Use 'Forgot password' to set a password, then open this invite again.",
