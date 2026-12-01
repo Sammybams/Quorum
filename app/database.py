@@ -125,6 +125,7 @@ class MongoStore:
     def __init__(self):
         self.client = MongoClient(MONGODB_CONNECTION_STRING)
         self.database_prefix = MONGODB_DATABASE_PREFIX
+        self._counter_checked: set[str] = set()
         self.ensure_indexes()
 
     def database_name(self, collection_name: str) -> str:
@@ -179,8 +180,6 @@ class MongoStore:
         self.collection("reports").create_index([("workspace_id", ASCENDING), ("status", ASCENDING)])
 
     def next_id(self, collection_name: str) -> int:
-        max_existing_doc = self.collection(collection_name).find_one(sort=[("id", DESCENDING)])
-        max_existing_id = int(max_existing_doc["id"]) if max_existing_doc and max_existing_doc.get("id") is not None else 0
         counter = self.collection("counters").find_one_and_update(
             {"_id": collection_name},
             {"$inc": {"seq": 1}},
@@ -188,6 +187,13 @@ class MongoStore:
             return_document=ReturnDocument.AFTER,
         )
         next_seq = int(counter["seq"])
+        # Guard against counters lagging behind migrated data, but only once per collection per
+        # process: afterwards the atomic counter alone is authoritative (saves a round trip per insert).
+        if collection_name in self._counter_checked:
+            return next_seq
+        max_existing_doc = self.collection(collection_name).find_one(sort=[("id", DESCENDING)])
+        max_existing_id = int(max_existing_doc["id"]) if max_existing_doc and max_existing_doc.get("id") is not None else 0
+        self._counter_checked.add(collection_name)
         if next_seq <= max_existing_id:
             counter = self.collection("counters").find_one_and_update(
                 {"_id": collection_name},
@@ -223,6 +229,17 @@ class MongoStore:
         cursor = self.collection(collection_name).find({"id": item_id}).sort([("created_at", DESCENDING), ("_id", DESCENDING)]).limit(1)
         values = _as_docs(cursor)
         return values[0] if values else None
+
+    def find_by_ids(self, collection_name: str, item_ids: Iterable[int | None]) -> dict[int, Doc]:
+        """One round trip for many ids (avoids N+1 lookups). Newest doc wins for duplicate ids."""
+        ids = sorted({item_id for item_id in item_ids if item_id is not None})
+        if not ids:
+            return {}
+        result: dict[int, Doc] = {}
+        cursor = self.collection(collection_name).find({"id": {"$in": ids}}).sort([("created_at", ASCENDING)])
+        for doc in _as_docs(cursor):
+            result[doc["id"]] = doc
+        return result
 
     def find_many(
         self,

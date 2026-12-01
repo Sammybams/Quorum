@@ -673,7 +673,23 @@ def _seed_reports(db: MongoStore, workspace: models.Workspace, owner_membership:
     )
 
 
+# Bump when the seed data changes so existing demo workspaces get re-seeded once.
+DEMO_SEED_VERSION = 1
+
+
 def ensure_demo_workspace(db: MongoStore) -> tuple[models.Workspace, models.WorkspaceMember]:
+    # Fast path: the demo is already seeded, so skip the ~170 seeding queries on every click.
+    existing = db.find_one("workspaces", {"slug": DEMO_WORKSPACE_SLUG})
+    if existing and existing.get("demo_seed_version") == DEMO_SEED_VERSION:
+        owner = db.find_one("users", {"email": DEMO_OWNER_EMAIL})
+        membership = (
+            db.find_one("workspace_members", {"workspace_id": existing.id, "user_id": owner.id, "status": "active"})
+            if owner
+            else None
+        )
+        if membership:
+            return existing, membership
+
     workspace = _ensure_workspace(db)
     owner_membership, memberships = _seed_members(db, workspace)
     _seed_dues(db, workspace, memberships)
@@ -684,4 +700,6 @@ def ensure_demo_workspace(db: MongoStore) -> tuple[models.Workspace, models.Work
     _seed_meetings_and_tasks(db, workspace, memberships)
     _seed_budgets(db, workspace)
     _seed_reports(db, workspace, owner_membership)
+    db.update_one("workspaces", {"id": workspace.id}, {"demo_seed_version": DEMO_SEED_VERSION})
+    workspace["demo_seed_version"] = DEMO_SEED_VERSION
     return workspace, owner_membership

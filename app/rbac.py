@@ -81,8 +81,10 @@ DEFAULT_ROLE_DEFINITIONS = [
 
 def ensure_default_roles(db: MongoStore, workspace_id: int) -> dict[str, models.Role]:
     roles: dict[str, models.Role] = {}
+    keys = [definition[0] for definition in DEFAULT_ROLE_DEFINITIONS]
+    existing = {role.key: role for role in db.find_many("roles", {"workspace_id": workspace_id, "key": {"$in": keys}})}
     for key, name, description, permissions, is_system_role in DEFAULT_ROLE_DEFINITIONS:
-        role = db.find_one("roles", {"workspace_id": workspace_id, "key": key})
+        role = existing.get(key)
         if role is None:
             role = db.insert(
                 "roles",
@@ -114,11 +116,14 @@ def ensure_default_roles(db: MongoStore, workspace_id: int) -> dict[str, models.
 
 
 def hydrate_user(db: MongoStore, user: models.User) -> models.User:
+    """Attach active memberships with their workspace and role (3 round trips regardless of count)."""
     memberships = db.find_many("workspace_members", {"user_id": user.id, "status": "active"})
+    workspaces = db.find_by_ids("workspaces", (m.workspace_id for m in memberships))
+    roles = db.find_by_ids("roles", (m.role_id for m in memberships))
     for membership in memberships:
         membership.user = user
-        membership.workspace = db.find_by_id("workspaces", membership.workspace_id)
-        membership.role = db.find_by_id("roles", membership.role_id)
+        membership.workspace = workspaces.get(membership.workspace_id)
+        membership.role = roles.get(membership.role_id)
     user.workspace_memberships = memberships
     return user
 
@@ -146,15 +151,20 @@ def get_current_user(
     user = db.find_by_id("users", int(payload["sub"]))
     if not user:
         raise HTTPException(status_code=401, detail="User not found")
-    return hydrate_user(db, user)
+    # Not hydrated here: most endpoints only need the user id. Call hydrate_user() where memberships are needed.
+    return user
 
 
 def authorize_workspace_member(db: MongoStore, user: models.User, workspace_id: int, permission: str) -> models.WorkspaceMember:
-    ensure_default_roles(db, workspace_id)
+    # Two round trips on the hot path. Default roles are only (re)seeded when the role is missing;
+    # system-role permission updates are applied at sign-in (see auth._auth_response).
     membership = db.find_one("workspace_members", {"workspace_id": workspace_id, "user_id": user.id, "status": "active"})
     if not membership:
         raise HTTPException(status_code=403, detail="Insufficient permission")
-    hydrate_membership(db, membership)
+    membership.role = db.find_by_id("roles", membership.role_id)
+    if membership.role is None:
+        ensure_default_roles(db, workspace_id)
+        membership.role = db.find_by_id("roles", membership.role_id)
     if not membership.role or permission not in membership.role.permissions:
         raise HTTPException(status_code=403, detail="Insufficient permission")
     return membership

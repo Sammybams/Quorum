@@ -1,12 +1,16 @@
+from concurrent.futures import ThreadPoolExecutor
+
 from fastapi import APIRouter, Depends, HTTPException
 
 from .. import schemas
 from ..database import DESC, MongoStore, get_db
 from ..membership import sync_workspace_members_from_legacy
-from ..rbac import ensure_default_roles, get_current_user, require_workspace_permission, require_workspace_permission_by_slug
+from ..rbac import ensure_default_roles, get_current_user, hydrate_user, require_workspace_permission, require_workspace_permission_by_slug
 from ..security import verify_password
 
 router = APIRouter(prefix="/workspaces", tags=["workspaces"])
+# Shared pool for fanning out independent read queries (pymongo clients are thread-safe).
+_overview_pool = ThreadPoolExecutor(max_workers=16, thread_name_prefix="overview")
 
 
 @router.post("", response_model=schemas.WorkspaceOut)
@@ -36,8 +40,9 @@ def create_workspace(
 
 
 @router.get("", response_model=list[schemas.WorkspaceOut])
-def list_workspaces(user=Depends(get_current_user)):
+def list_workspaces(user=Depends(get_current_user), db: MongoStore = Depends(get_db)):
     # Only the caller's own workspaces; never the whole tenant list.
+    hydrate_user(db, user)
     return [membership.workspace for membership in user.workspace_memberships if membership.get("workspace")]
 
 
@@ -58,12 +63,45 @@ def get_workspace_overview(
     workspace, _membership = access
     sync_workspace_members_from_legacy(db, workspace)
 
-    active_filter = {"workspace_id": workspace.id, "status": "active"}
-    member_count = db.count("workspace_members", active_filter)
-    paid_members = db.count("workspace_members", {**active_filter, "dues_status": "paid"})
+    wid = workspace.id
+    active_filter = {"workspace_id": wid, "status": "active"}
+    newest = [("created_at", DESC)]
+    # The queries below are independent, so run them concurrently: the dashboard then costs
+    # roughly one database round trip of latency instead of ~20 sequential ones.
+    queries = {
+        "members": lambda: db.count("workspace_members", active_filter),
+        "paid_members": lambda: db.count("workspace_members", {**active_filter, "dues_status": "paid"}),
+        "dues_cycles_count": lambda: db.count("dues_cycles", {"workspace_id": wid}),
+        "events_count": lambda: db.count("events", {"workspace_id": wid}),
+        "campaigns_count": lambda: db.count("campaigns", {"workspace_id": wid}),
+        "links_count": lambda: db.count("short_links", {"workspace_id": wid}),
+        "reports_count": lambda: db.count("reports", {"workspace_id": wid}),
+        "tasks_count": lambda: db.count("tasks", {"workspace_id": wid}),
+        "pending_tasks": lambda: db.count("tasks", {"workspace_id": wid, "status": {"$in": ["todo", "in_progress"]}}),
+        "meetings_count": lambda: db.count("meetings", {"workspace_id": wid}),
+        "events": lambda: db.find_many("events", {"workspace_id": wid}, sort=newest, limit=4),
+        "payments": lambda: db.find_many("dues_payments", {"workspace_id": wid}, sort=newest, limit=3),
+        "announcements_recent": lambda: db.find_many("announcements", {"workspace_id": wid}, sort=newest, limit=3),
+        "announcements_published": lambda: db.find_many(
+            "announcements",
+            {"workspace_id": wid, "status": "published"},
+            sort=[("is_pinned", DESC), ("published_at", DESC)],
+            limit=4,
+        ),
+        "reports": lambda: db.find_many("reports", {"workspace_id": wid}, sort=newest, limit=1),
+        "campaigns": lambda: db.find_many("campaigns", {"workspace_id": wid}, sort=newest, limit=4),
+        "dues_cycles": lambda: db.find_many("dues_cycles", {"workspace_id": wid}, sort=newest, limit=4),
+        "links": lambda: db.find_many("short_links", {"workspace_id": wid}, sort=newest, limit=4),
+    }
+    futures = {key: _overview_pool.submit(fn) for key, fn in queries.items()}
+    data = {key: future.result() for key, future in futures.items()}
+
+    member_count = data["members"]
+    paid_members = data["paid_members"]
+    latest_report = data["reports"]
     recent_activity = []
 
-    for event in db.find_many("events", {"workspace_id": workspace.id}, sort=[("created_at", DESC)], limit=3):
+    for event in data["events"][:3]:
         recent_activity.append(
             schemas.RecentActivityItem(
                 type="event",
@@ -72,7 +110,7 @@ def get_workspace_overview(
                 created_at=event.created_at,
             )
         )
-    for payment in db.find_many("dues_payments", {"workspace_id": workspace.id}, sort=[("created_at", DESC)], limit=3):
+    for payment in data["payments"]:
         recent_activity.append(
             schemas.RecentActivityItem(
                 type="dues_payment",
@@ -81,7 +119,7 @@ def get_workspace_overview(
                 created_at=payment.created_at,
             )
         )
-    for announcement in db.find_many("announcements", {"workspace_id": workspace.id}, sort=[("created_at", DESC)], limit=3):
+    for announcement in data["announcements_recent"]:
         recent_activity.append(
             schemas.RecentActivityItem(
                 type="announcement",
@@ -90,7 +128,6 @@ def get_workspace_overview(
                 created_at=announcement.created_at,
             )
         )
-    latest_report = db.find_many("reports", {"workspace_id": workspace.id}, sort=[("created_at", DESC)], limit=1)
     if latest_report:
         report = latest_report[0]
         recent_activity.append(
@@ -107,27 +144,22 @@ def get_workspace_overview(
         workspace=workspace,
         counts=schemas.DashboardCounts(
             members=member_count,
-            dues_cycles=db.count("dues_cycles", {"workspace_id": workspace.id}),
-            events=db.count("events", {"workspace_id": workspace.id}),
-            campaigns=db.count("campaigns", {"workspace_id": workspace.id}),
-            links=db.count("short_links", {"workspace_id": workspace.id}),
-            reports=db.count("reports", {"workspace_id": workspace.id}),
+            dues_cycles=data["dues_cycles_count"],
+            events=data["events_count"],
+            campaigns=data["campaigns_count"],
+            links=data["links_count"],
+            reports=data["reports_count"],
             paid_members=paid_members,
             pending_members=max(member_count - paid_members, 0),
-            tasks=db.count("tasks", {"workspace_id": workspace.id}),
-            pending_tasks=db.count("tasks", {"workspace_id": workspace.id, "status": {"$in": ["todo", "in_progress"]}}),
-            meetings=db.count("meetings", {"workspace_id": workspace.id}),
+            tasks=data["tasks_count"],
+            pending_tasks=data["pending_tasks"],
+            meetings=data["meetings_count"],
         ),
-        recent_events=db.find_many("events", {"workspace_id": workspace.id}, sort=[("created_at", DESC)], limit=4),
-        active_campaigns=db.find_many("campaigns", {"workspace_id": workspace.id}, sort=[("created_at", DESC)], limit=4),
-        dues_cycles=db.find_many("dues_cycles", {"workspace_id": workspace.id}, sort=[("created_at", DESC)], limit=4),
-        links=db.find_many("short_links", {"workspace_id": workspace.id}, sort=[("created_at", DESC)], limit=4),
-        announcements=db.find_many(
-            "announcements",
-            {"workspace_id": workspace.id, "status": "published"},
-            sort=[("is_pinned", DESC), ("published_at", DESC)],
-            limit=4,
-        ),
+        recent_events=data["events"],
+        active_campaigns=data["campaigns"],
+        dues_cycles=data["dues_cycles"],
+        links=data["links"],
+        announcements=data["announcements_published"],
         recent_activity=recent_activity,
         latest_report=schemas.WorkspaceLatestReport(
             id=latest_report[0].id,

@@ -32,10 +32,27 @@ def _creator_title_label(value: str | None) -> str:
     return mapping.get((value or "").strip().lower(), "President / Lead")
 
 
-def _auth_response(db: MongoStore, workspace: models.Workspace, membership: models.WorkspaceMember) -> schemas.AuthLoginResponse:
-    user = db.find_by_id("users", membership.user_id)
-    role = db.find_by_id("roles", membership.role_id)
-    hydrate_user(db, user)
+def _auth_response(
+    db: MongoStore,
+    workspace: models.Workspace,
+    membership: models.WorkspaceMember,
+    user: models.User | None = None,
+    memberships: list[models.WorkspaceMember] | None = None,
+) -> schemas.AuthLoginResponse:
+    user = user or db.find_by_id("users", membership.user_id)
+    # Keep system roles in sync with the code once per sign-in (not on every request).
+    synced_roles = {role.id: role for role in ensure_default_roles(db, workspace.id).values()}
+    if memberships is not None:
+        # Reuse memberships the caller already loaded; refresh only this workspace's synced roles.
+        for item in memberships:
+            if item.workspace_id == workspace.id and item.role_id in synced_roles:
+                item.role = synced_roles[item.role_id]
+        user.workspace_memberships = memberships
+    else:
+        hydrate_user(db, user)
+    role = next((item.role for item in user.workspace_memberships if item.id == membership.id and item.role), None)
+    if role is None:
+        role = db.find_by_id("roles", membership.role_id)
     access_token, refresh_token = _issue_session_tokens(db, user.id, workspace.id, membership.id, role.key)
     return schemas.AuthLoginResponse(
         workspace_slug=workspace.slug,
@@ -72,9 +89,11 @@ def _membership_sort_key(membership: models.WorkspaceMember) -> tuple[int, str]:
 
 def _load_memberships(db: MongoStore, user_id: int) -> list[models.WorkspaceMember]:
     memberships = db.find_many("workspace_members", {"user_id": user_id, "status": "active"})
+    workspaces = db.find_by_ids("workspaces", (m.workspace_id for m in memberships))
+    roles = db.find_by_ids("roles", (m.role_id for m in memberships))
     for membership in memberships:
-        membership.workspace = db.find_by_id("workspaces", membership.workspace_id)
-        membership.role = db.find_by_id("roles", membership.role_id)
+        membership.workspace = workspaces.get(membership.workspace_id)
+        membership.role = roles.get(membership.role_id)
     memberships = [membership for membership in memberships if membership.workspace and membership.role]
     return sorted(memberships, key=_membership_sort_key)
 
@@ -229,22 +248,26 @@ def login(payload: schemas.AuthLoginRequest, db: MongoStore = Depends(get_db)):
     if not verify_password(password, user.password_hash):
         raise HTTPException(status_code=401, detail="Invalid login details")
 
-    memberships = _load_memberships(db, user.id)
-    if workspace_slug:
-        memberships = [membership for membership in memberships if membership.workspace.slug == workspace_slug]
-
-    if not memberships:
+    all_memberships = _load_memberships(db, user.id)
+    if not all_memberships:
         _sync_memberships_for_email(db, email)
-        memberships = _load_memberships(db, user.id)
-        if workspace_slug:
-            memberships = [membership for membership in memberships if membership.workspace.slug == workspace_slug]
+        all_memberships = _load_memberships(db, user.id)
+
+    memberships = all_memberships
+    if workspace_slug:
+        memberships = [membership for membership in all_memberships if membership.workspace.slug == workspace_slug]
+        if not memberships:
+            # The requested workspace may only have an un-synced legacy member record.
+            _sync_memberships_for_email(db, email)
+            all_memberships = _load_memberships(db, user.id)
+            memberships = [membership for membership in all_memberships if membership.workspace.slug == workspace_slug]
 
     if not memberships:
         raise HTTPException(status_code=401, detail="No active workspace membership found")
 
     if workspace_slug or len(memberships) == 1:
         membership = memberships[0]
-        return _auth_response(db, membership.workspace, membership)
+        return _auth_response(db, membership.workspace, membership, user, all_memberships)
 
     access_token, refresh_token = _issue_session_tokens(db, user.id, None, None, None)
     return schemas.AuthLoginResponse(
@@ -268,7 +291,8 @@ def demo_login(db: MongoStore = Depends(get_db)):
 
 
 @router.get("/me", response_model=schemas.AuthMeResponse)
-def me(user: models.User = Depends(get_current_user)):
+def me(user: models.User = Depends(get_current_user), db: MongoStore = Depends(get_db)):
+    hydrate_user(db, user)
     return schemas.AuthMeResponse(
         user=user,
         workspaces=[_workspace_member_out(membership) for membership in user.workspace_memberships],

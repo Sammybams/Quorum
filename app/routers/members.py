@@ -73,7 +73,13 @@ def list_members(
         raise HTTPException(status_code=404, detail="Workspace not found")
     sync_workspace_members_from_legacy(db, workspace)
     memberships = db.find_many("workspace_members", {"workspace_id": workspace_id}, sort=[("joined_at", DESC), ("created_at", DESC)])
-    return [_member_out(db, membership) for membership in memberships]
+    users = db.find_by_ids("users", (m.user_id for m in memberships))
+    roles = db.find_by_ids("roles", (m.role_id for m in memberships))
+    return [
+        _member_out(db, membership, users.get(membership.user_id), roles.get(membership.role_id))
+        for membership in memberships
+        if users.get(membership.user_id) and roles.get(membership.role_id)
+    ]
 
 
 @router.post("/{member_id}/transfer-role", response_model=schemas.AuthStatusResponse)
@@ -108,9 +114,14 @@ def transfer_role(
     return schemas.AuthStatusResponse(message="Role transferred.")
 
 
-def _member_out(db: MongoStore, membership: models.WorkspaceMember) -> schemas.WorkspaceMemberOut:
-    user = db.find_by_id("users", membership.user_id)
-    role = db.find_by_id("roles", membership.role_id)
+def _member_out(
+    db: MongoStore,
+    membership: models.WorkspaceMember,
+    user: models.User | None = None,
+    role: models.Role | None = None,
+) -> schemas.WorkspaceMemberOut:
+    user = user or db.find_by_id("users", membership.user_id)
+    role = role or db.find_by_id("roles", membership.role_id)
     return schemas.WorkspaceMemberOut(
         id=membership.id,
         workspace_id=membership.workspace_id,
