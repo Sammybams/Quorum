@@ -158,8 +158,11 @@ export default function WorkspaceLayout({
         <nav className="nav-list" aria-label="Workspace">
           {navItems.map((item) => {
             const href = `${base}/${item.href}`;
-            const section = item.href.split("/")[0];
-            const isActive = pathname === href || pathname.startsWith(`${base}/${section}/`);
+            // "Settings" covers every settings page except Integrations, which has its own entry.
+            const isActive =
+              item.href === "settings/roles"
+                ? pathname.startsWith(`${base}/settings/`) && !pathname.startsWith(`${base}/settings/integrations`)
+                : pathname === href || pathname.startsWith(`${href}/`);
 
             return (
               <Link

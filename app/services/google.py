@@ -19,6 +19,7 @@ load_dotenv()
 
 
 GOOGLE_GMAIL_SEND_SCOPE = "https://www.googleapis.com/auth/gmail.send"
+GOOGLE_CALENDAR_EVENTS_SCOPE = "https://www.googleapis.com/auth/calendar.events"
 
 GOOGLE_SCOPES = [
     "openid",
@@ -29,6 +30,7 @@ GOOGLE_SCOPES = [
     "https://www.googleapis.com/auth/meetings.space.created",
     "https://www.googleapis.com/auth/meetings.space.readonly",
     GOOGLE_GMAIL_SEND_SCOPE,
+    GOOGLE_CALENDAR_EVENTS_SCOPE,
 ]
 
 
@@ -203,6 +205,77 @@ def access_token_for_integration(integration) -> tuple[str, datetime | None]:
     return refreshed.access_token, refreshed.expires_at
 
 
+@dataclass
+class GoogleCalendarEvent:
+    event_id: str
+    html_link: str | None
+    meet_link: str | None
+    meeting_code: str | None
+
+
+def calendar_available(integration) -> bool:
+    if not integration or integration.get("status") != "connected":
+        return False
+    return GOOGLE_CALENDAR_EVENTS_SCOPE in google_scope_set(integration.get("scope"))
+
+
+def create_calendar_event(
+    *,
+    access_token: str,
+    title: str,
+    description: str,
+    start: datetime,
+    duration_minutes: int,
+    time_zone: str,
+    attendee_emails: list[str],
+    with_meet: bool = True,
+) -> GoogleCalendarEvent:
+    """Create an event on the connected account's primary calendar, optionally with a Meet link.
+
+    Google emails the invite to every attendee (sendUpdates=all).
+    """
+    import uuid
+
+    end = start + timedelta(minutes=duration_minutes)
+    body: dict = {
+        "summary": title,
+        "description": description,
+        "start": {"dateTime": start.strftime("%Y-%m-%dT%H:%M:%S"), "timeZone": time_zone},
+        "end": {"dateTime": end.strftime("%Y-%m-%dT%H:%M:%S"), "timeZone": time_zone},
+        "attendees": [{"email": email} for email in attendee_emails],
+    }
+    if with_meet:
+        body["conferenceData"] = {
+            "createRequest": {"requestId": uuid.uuid4().hex, "conferenceSolutionKey": {"type": "hangoutsMeet"}}
+        }
+    query = urlencode({"conferenceDataVersion": 1 if with_meet else 0, "sendUpdates": "all" if attendee_emails else "none"})
+    data = _google_request(
+        f"https://www.googleapis.com/calendar/v3/calendars/primary/events?{query}",
+        method="POST",
+        data=json.dumps(body).encode("utf-8"),
+        headers={"Authorization": f"Bearer {access_token}", "Content-Type": "application/json"},
+    )
+    conference = data.get("conferenceData") or {}
+    return GoogleCalendarEvent(
+        event_id=data["id"],
+        html_link=data.get("htmlLink"),
+        meet_link=data.get("hangoutLink"),
+        meeting_code=conference.get("conferenceId"),
+    )
+
+
+def meet_space_name_for_code(*, access_token: str, meeting_code: str) -> str | None:
+    """Resolve a Meet code (abc-defg-hij) to its space resource name so transcripts can be synced later."""
+    try:
+        data = _google_request(
+            f"https://meet.googleapis.com/v2/spaces/{meeting_code}",
+            headers={"Authorization": f"Bearer {access_token}"},
+        )
+    except GoogleIntegrationError:
+        return None
+    return data.get("name")
+
+
 def gmail_send_available(integration) -> bool:
     if not integration or integration.get("status") != "connected":
         return False
@@ -263,10 +336,26 @@ def _google_request(url: str, *, method: str = "GET", data: bytes | None = None,
             raw = response.read().decode("utf-8")
     except HTTPError as exc:
         detail = exc.read().decode("utf-8", errors="replace")
-        raise GoogleIntegrationError(detail or str(exc)) from exc
-    except URLError as exc:
-        raise GoogleIntegrationError(str(exc.reason)) from exc
+        raise GoogleIntegrationError(_friendly_google_error(exc.code, detail)) from exc
+    except (URLError, TimeoutError) as exc:
+        raise GoogleIntegrationError("Could not reach Google. Try again in a moment.") from exc
     return json.loads(raw)
+
+
+def _friendly_google_error(status: int, detail: str) -> str:
+    """Turn Google's JSON error bodies into one readable sentence."""
+    if status == 401:
+        return "Google access has expired or was revoked. Reconnect Google in Integrations."
+    message = ""
+    try:
+        payload = json.loads(detail)
+        error = payload.get("error")
+        message = error.get("message", "") if isinstance(error, dict) else str(payload.get("error_description") or error or "")
+    except (ValueError, AttributeError):
+        message = detail
+    if status == 403:
+        return f"Google refused the request: {message or 'permission denied'}. Reconnect Google to grant access."
+    return (message or f"Google returned an error ({status}).")[:240]
 
 
 def _token_bundle(payload: dict) -> GoogleTokenBundle:

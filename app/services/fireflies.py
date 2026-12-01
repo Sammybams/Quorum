@@ -1,19 +1,33 @@
+"""Fireflies.ai client. Each workspace connects its own Fireflies account with its own API key."""
+
 from __future__ import annotations
 
 import json
-import os
+import socket
 from dataclasses import dataclass
+from datetime import datetime, timezone
 from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
 
-from dotenv import load_dotenv
-
-
-load_dotenv()
+FIREFLIES_GRAPHQL_URL = "https://api.fireflies.ai/graphql"
 
 
 class FirefliesError(RuntimeError):
     pass
+
+
+@dataclass
+class FirefliesAccount:
+    email: str | None
+    name: str | None
+
+
+@dataclass
+class FirefliesTranscriptSummary:
+    id: str
+    title: str | None
+    date: datetime | None
+    duration_minutes: float | None
 
 
 @dataclass
@@ -24,63 +38,95 @@ class FirefliesTranscript:
     participants: list[str]
 
 
-def fireflies_configured() -> bool:
-    return bool(os.getenv("FIREFLIES_API_KEY"))
-
-
-def fetch_fireflies_transcript(*, transcript_id: str) -> FirefliesTranscript:
-    api_key = os.getenv("FIREFLIES_API_KEY")
+def _graphql(api_key: str, query: str, variables: dict | None = None, timeout: int = 30) -> dict:
     if not api_key:
-        raise FirefliesError("FIREFLIES_API_KEY is not configured.")
+        raise FirefliesError("Connect Fireflies for this workspace first.")
+    request = Request(
+        FIREFLIES_GRAPHQL_URL,
+        data=json.dumps({"query": query, "variables": variables or {}}).encode("utf-8"),
+        headers={"Authorization": f"Bearer {api_key}", "Content-Type": "application/json"},
+        method="POST",
+    )
+    try:
+        with urlopen(request, timeout=timeout) as response:
+            raw = response.read().decode("utf-8")
+    except HTTPError as exc:
+        if exc.code in (401, 403):
+            raise FirefliesError("Fireflies rejected the API key. Check it and try again.") from exc
+        detail = exc.read().decode("utf-8", errors="replace")
+        raise FirefliesError(detail[:240] or str(exc)) from exc
+    except (URLError, socket.timeout, TimeoutError) as exc:
+        raise FirefliesError("Could not reach Fireflies. Try again in a moment.") from exc
 
+    data = json.loads(raw)
+    if data.get("errors"):
+        message = str(data["errors"][0].get("message") or "Fireflies request failed")
+        if "auth" in message.lower() or "api key" in message.lower():
+            raise FirefliesError("Fireflies rejected the API key. Check it and try again.")
+        raise FirefliesError(message[:240])
+    return data.get("data") or {}
+
+
+def verify_fireflies_key(api_key: str) -> FirefliesAccount:
+    user = _graphql(api_key, "query { user { email name } }").get("user")
+    if not user:
+        raise FirefliesError("Fireflies did not return an account for this API key.")
+    return FirefliesAccount(email=user.get("email"), name=user.get("name"))
+
+
+def list_fireflies_transcripts(api_key: str, limit: int = 15) -> list[FirefliesTranscriptSummary]:
+    query = """
+    query RecentTranscripts($limit: Int) {
+      transcripts(limit: $limit) { id title date duration }
+    }
+    """
+    items = _graphql(api_key, query, {"limit": limit}).get("transcripts") or []
+    summaries = []
+    for item in items:
+        raw_date = item.get("date")
+        date = None
+        if isinstance(raw_date, (int, float)):
+            date = datetime.fromtimestamp(raw_date / 1000, tz=timezone.utc).replace(tzinfo=None)
+        summaries.append(
+            FirefliesTranscriptSummary(
+                id=str(item.get("id")),
+                title=item.get("title"),
+                date=date,
+                duration_minutes=item.get("duration"),
+            )
+        )
+    return summaries
+
+
+def fetch_fireflies_transcript(*, api_key: str, transcript_id: str) -> FirefliesTranscript:
     query = """
     query TranscriptById($transcriptId: String!) {
       transcript(id: $transcriptId) {
         id
         title
-        sentences {
-          text
-        }
+        sentences { text speaker_name }
         participants
       }
     }
     """
-    payload = json.dumps({"query": query, "variables": {"transcriptId": transcript_id}}).encode("utf-8")
-    request = Request(
-        "https://api.fireflies.ai/graphql",
-        data=payload,
-        headers={
-            "Authorization": f"Bearer {api_key}",
-            "Content-Type": "application/json",
-        },
-        method="POST",
-    )
-
-    try:
-        with urlopen(request, timeout=45) as response:
-            raw = response.read().decode("utf-8")
-    except HTTPError as exc:
-        detail = exc.read().decode("utf-8", errors="replace")
-        raise FirefliesError(detail or str(exc)) from exc
-    except URLError as exc:
-        raise FirefliesError(str(exc.reason)) from exc
-
-    data = json.loads(raw)
-    if data.get("errors"):
-        raise FirefliesError(str(data["errors"][0].get("message") or "Fireflies query failed"))
-    transcript = data.get("data", {}).get("transcript")
+    transcript = _graphql(api_key, query, {"transcriptId": transcript_id}, timeout=45).get("transcript")
     if not transcript:
-        raise FirefliesError("Transcript not found in Fireflies.")
+        raise FirefliesError("Transcript not found in this Fireflies account.")
 
-    transcript_text = "\n".join(
-        sentence.get("text", "").strip() for sentence in transcript.get("sentences", []) if sentence.get("text")
-    ).strip()
+    lines = []
+    for sentence in transcript.get("sentences") or []:
+        text = (sentence.get("text") or "").strip()
+        if not text:
+            continue
+        speaker = (sentence.get("speaker_name") or "").strip()
+        lines.append(f"{speaker}: {text}" if speaker else text)
+    transcript_text = "\n".join(lines).strip()
     if not transcript_text:
-        raise FirefliesError("Fireflies transcript has no sentence text yet.")
+        raise FirefliesError("This Fireflies transcript has no text yet. Try again once Fireflies finishes processing.")
 
     return FirefliesTranscript(
         transcript_id=str(transcript.get("id") or transcript_id),
         title=transcript.get("title"),
         transcript_text=transcript_text,
-        participants=[participant for participant in transcript.get("participants", []) if participant],
+        participants=[participant for participant in transcript.get("participants") or [] if participant],
     )

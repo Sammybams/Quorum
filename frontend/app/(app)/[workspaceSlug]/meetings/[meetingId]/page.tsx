@@ -5,7 +5,8 @@ import { FormEvent, useEffect, useState } from "react";
 import { apiGet, apiPost } from "@/lib/api";
 
 type Workspace = { id: number; slug: string; name: string };
-type Integration = { provider: string; status: string; configured: boolean };
+type IntegrationStatus = { google_connected: boolean; google_calendar: boolean; fireflies_connected: boolean };
+type FirefliesTranscript = { id: string; title?: string | null; date?: string | null; duration_minutes?: number | null };
 const DEMO_TRANSCRIPT = `
 Nneka Bassey: We have quorum, so let's begin. Today's meeting is focused on Engineering Week execution, especially sponsor follow-up, volunteer assignments, welfare logistics, and publicity deadlines.
 
@@ -73,6 +74,7 @@ type MeetingDetail = {
   scheduled_for: string;
   venue?: string | null;
   virtual_link?: string | null;
+  calendar_event_link?: string | null;
   agenda: string[];
   transcript?: string | null;
   minutes?: {
@@ -94,7 +96,9 @@ export default function MeetingDetailPage({ params }: { params: { workspaceSlug:
   const [transcript, setTranscript] = useState("");
   const [googleConnected, setGoogleConnected] = useState(false);
   const [firefliesConfigured, setFirefliesConfigured] = useState(false);
-  const [firefliesTranscriptId, setFirefliesTranscriptId] = useState("");
+  const [firefliesTranscripts, setFirefliesTranscripts] = useState<FirefliesTranscript[] | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+  const [warning, setWarning] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [working, setWorking] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -109,14 +113,18 @@ export default function MeetingDetailPage({ params }: { params: { workspaceSlug:
       try {
         const found = await apiGet<Workspace>(`/workspaces/slug/${params.workspaceSlug}`);
         setWorkspace(found);
-        const [meetingDetail, integrations] = await Promise.all([
+        const [meetingDetail, status] = await Promise.all([
           apiGet<MeetingDetail>(`/workspaces/${found.id}/meetings/${params.meetingId}`),
-          apiGet<Integration[]>(`/workspaces/${found.id}/integrations`),
+          // Readable by anyone who can view meetings (the full integrations list is admin-only).
+          apiGet<IntegrationStatus>(`/workspaces/${found.id}/integrations/status`).catch(() => null),
         ]);
         setMeeting(meetingDetail);
         setTranscript(meetingDetail.transcript || "");
-        setGoogleConnected(integrations.some((item) => item.provider === "google_workspace" && item.status === "connected"));
-        setFirefliesConfigured(integrations.some((item) => item.provider === "fireflies" && item.configured));
+        setGoogleConnected(Boolean(status?.google_connected));
+        setFirefliesConfigured(Boolean(status?.fireflies_connected));
+        const query = new URLSearchParams(window.location.search);
+        setNotice(query.get("notice"));
+        setWarning(query.get("warning"));
       } catch (err) {
         setError(err instanceof Error ? err.message : "Unable to load meeting.");
       } finally {
@@ -224,9 +232,23 @@ export default function MeetingDetailPage({ params }: { params: { workspaceSlug:
     }
   }
 
-  async function importFirefliesTranscript(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    if (!workspace || !meeting || !firefliesTranscriptId.trim()) {
+  async function loadFirefliesTranscripts() {
+    if (!workspace) {
+      return;
+    }
+    setWorking(true);
+    setError(null);
+    try {
+      setFirefliesTranscripts(await apiGet<FirefliesTranscript[]>(`/workspaces/${workspace.id}/integrations/fireflies/transcripts`));
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Unable to load Fireflies transcripts.");
+    } finally {
+      setWorking(false);
+    }
+  }
+
+  async function importFirefliesTranscript(transcriptId: string) {
+    if (!workspace || !meeting) {
       return;
     }
     setWorking(true);
@@ -234,10 +256,12 @@ export default function MeetingDetailPage({ params }: { params: { workspaceSlug:
     try {
       const updated = await apiPost<MeetingDetail, { transcript_id: string }>(
         `/workspaces/${workspace.id}/meetings/${meeting.id}/sync-transcript/fireflies`,
-        { transcript_id: firefliesTranscriptId.trim() },
+        { transcript_id: transcriptId },
       );
       setMeeting(updated);
       setTranscript(updated.transcript || "");
+      setFirefliesTranscripts(null);
+      setNotice("Transcript imported from Fireflies and minutes regenerated.");
     } catch (err) {
       setError(err instanceof Error ? err.message : "Unable to import Fireflies transcript.");
     } finally {
@@ -283,6 +307,8 @@ export default function MeetingDetailPage({ params }: { params: { workspaceSlug:
         </div>
       </header>
 
+      {notice ? <p className="status-note">{notice}</p> : null}
+      {warning ? <p className="status-note is-warning">{warning}</p> : null}
       {error ? <p className="form-error">{error}</p> : null}
 
       <section className="content-grid">
@@ -301,12 +327,24 @@ export default function MeetingDetailPage({ params }: { params: { workspaceSlug:
             ) : (
               <p className="muted-copy">No agenda items added yet.</p>
             )}
-            {meeting.virtual_link ? (
-              <div className="mini-list">
-                <div>
-                  <span>Virtual link</span>
-                  <strong>{meeting.virtual_link}</strong>
-                </div>
+            {meeting.virtual_link || meeting.calendar_event_link ? (
+              <div className="meeting-links">
+                {meeting.virtual_link ? (
+                  <a href={meeting.virtual_link} target="_blank" rel="noreferrer" className="btn-secondary">
+                    <span className="material-symbols-outlined" aria-hidden="true">
+                      videocam
+                    </span>
+                    Join meeting
+                  </a>
+                ) : null}
+                {meeting.calendar_event_link ? (
+                  <a href={meeting.calendar_event_link} target="_blank" rel="noreferrer" className="btn-ghost">
+                    <span className="material-symbols-outlined" aria-hidden="true">
+                      calendar_month
+                    </span>
+                    Open in Google Calendar
+                  </a>
+                ) : null}
               </div>
             ) : null}
           </article>
@@ -334,15 +372,38 @@ export default function MeetingDetailPage({ params }: { params: { workspaceSlug:
               </button>
             </form>
             {firefliesConfigured ? (
-              <form className="form-stack" onSubmit={importFirefliesTranscript}>
-                <label>
-                  Fireflies transcript ID
-                  <input value={firefliesTranscriptId} onChange={(event) => setFirefliesTranscriptId(event.target.value)} placeholder="Enter transcript id" />
-                </label>
-                <button className="btn-secondary" disabled={working || !firefliesTranscriptId.trim()} type="submit">
-                  {working ? "Importing..." : "Import from Fireflies"}
-                </button>
-              </form>
+              <div className="fireflies-import">
+                {firefliesTranscripts === null ? (
+                  <button type="button" className="btn-secondary" onClick={loadFirefliesTranscripts} disabled={working}>
+                    <span className="material-symbols-outlined" aria-hidden="true">
+                      graphic_eq
+                    </span>
+                    Import from Fireflies
+                  </button>
+                ) : firefliesTranscripts.length === 0 ? (
+                  <p className="muted-copy">No recordings in your Fireflies account yet.</p>
+                ) : (
+                  <>
+                    <p className="eyebrow">Recent Fireflies recordings</p>
+                    <ul className="fireflies-list">
+                      {firefliesTranscripts.map((item) => (
+                        <li key={item.id}>
+                          <span>
+                            <strong>{item.title || "Untitled recording"}</strong>
+                            <small>
+                              {item.date ? new Date(`${item.date}Z`).toLocaleString("en-GB", { dateStyle: "medium", timeStyle: "short" }) : "Date unknown"}
+                              {item.duration_minutes ? ` · ${Math.round(item.duration_minutes)} min` : ""}
+                            </small>
+                          </span>
+                          <button type="button" className="btn-secondary" onClick={() => importFirefliesTranscript(item.id)} disabled={working}>
+                            {working ? "Importing…" : "Import"}
+                          </button>
+                        </li>
+                      ))}
+                    </ul>
+                  </>
+                )}
+              </div>
             ) : null}
           </article>
         </div>

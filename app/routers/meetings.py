@@ -7,9 +7,13 @@ from ..database import DESC, MongoStore, get_db
 from ..rbac import require_workspace_permission
 from ..services.anthropic import AnthropicGenerationError, anthropic_configured, generate_meeting_minutes
 from ..services.fireflies import FirefliesError, fetch_fireflies_transcript
+from .integrations import fireflies_api_key
 from ..services.google import (
     GoogleIntegrationError,
     access_token_for_integration,
+    calendar_available,
+    create_calendar_event,
+    meet_space_name_for_code,
     create_google_meet_space,
     google_doc_text,
     latest_conference_record_for_space,
@@ -36,7 +40,66 @@ def _meeting_out(db: MongoStore, meeting) -> schemas.MeetingOut:
         attendee_count=meeting.get("attendee_count", 0),
         created_by_user_id=meeting.get("created_by_user_id"),
         created_at=meeting.created_at,
+        virtual_link_provider=meeting.get("virtual_link_provider"),
+        calendar_event_link=meeting.get("google_event_link"),
+        scheduling_warning=meeting.get("scheduling_warning"),
     )
+
+
+FIREFLIES_NOTETAKER_EMAIL = "fred@fireflies.ai"
+
+
+def _schedule_on_google(db: MongoStore, meeting, payload: schemas.MeetingCreate) -> None:
+    """Create the Google Calendar event (with Meet link) for a new meeting. Never raises: on failure
+    the meeting still exists and carries a scheduling_warning the UI can show."""
+    integration = db.find_one("integrations", {"workspace_id": meeting.workspace_id, "provider": "google_workspace"})
+    if not calendar_available(integration):
+        meeting["scheduling_warning"] = "Connect (or reconnect) Google in Integrations to add meetings to Google Calendar."
+        return
+    try:
+        start = datetime.fromisoformat(payload.scheduled_for.replace(" ", "T"))
+    except ValueError:
+        meeting["scheduling_warning"] = "Could not read the meeting time, so it was not added to Google Calendar."
+        return
+
+    attendees: list[str] = []
+    if payload.invite_members:
+        memberships = db.find_many("workspace_members", {"workspace_id": meeting.workspace_id, "status": "active"})
+        users = db.find_by_ids("users", (m.user_id for m in memberships))
+        organizer = (integration.get("connected_email") or "").lower()
+        attendees = sorted({u.email for u in users.values() if u.get("email") and u.email.lower() != organizer})
+    if payload.add_fireflies_notetaker:
+        attendees.append(FIREFLIES_NOTETAKER_EMAIL)
+
+    agenda = "\n".join(f"- {item}" for item in payload.agenda)
+    description = f"Scheduled from Quorum.\n\nAgenda:\n{agenda}" if agenda else "Scheduled from Quorum."
+    try:
+        access_token, expires_at = access_token_for_integration(integration)
+        integration["expires_at"] = expires_at
+        db.save("integrations", integration)
+        event = create_calendar_event(
+            access_token=access_token,
+            title=payload.title,
+            description=description,
+            start=start,
+            duration_minutes=payload.duration_minutes,
+            time_zone=payload.time_zone,
+            attendee_emails=attendees,
+        )
+    except GoogleIntegrationError as exc:
+        meeting["scheduling_warning"] = f"Meeting saved, but it wasn't added to Google Calendar. {exc}"
+        return
+
+    meeting["google_event_id"] = event.event_id
+    meeting["google_event_link"] = event.html_link
+    meeting["calendar_invites_sent"] = len(attendees)
+    if event.meet_link:
+        meeting["virtual_link"] = event.meet_link
+        meeting["virtual_link_provider"] = "google_meet"
+    if event.meeting_code:
+        space_name = meet_space_name_for_code(access_token=access_token, meeting_code=event.meeting_code)
+        if space_name:
+            meeting["google_space_name"] = space_name
 
 
 def _minutes_out(minutes) -> schemas.MeetingMinutesOut:
@@ -258,8 +321,14 @@ def create_meeting(
         },
     )
     meeting["minutes_id"] = minutes.id
+    if payload.schedule_on_google:
+        _schedule_on_google(db, meeting, payload)
+    # The warning is for this response only; don't keep it on the stored meeting.
+    warning = meeting.pop("scheduling_warning", None)
     db.save("meetings", meeting)
-    return _meeting_out(db, meeting)
+    out = _meeting_out(db, meeting)
+    out.scheduling_warning = warning
+    return out
 
 
 @router.get("/{meeting_id}", response_model=schemas.MeetingDetailOut)
@@ -405,7 +474,7 @@ def attach_google_meet_link(
     workspace_id: int,
     meeting_id: int,
     db: MongoStore = Depends(get_db),
-    _membership=Depends(require_workspace_permission("integrations.manage")),
+    _membership=Depends(require_workspace_permission("meetings.manage")),
 ):
     meeting = _meeting_or_404(db, workspace_id, meeting_id)
     integration = db.find_one("integrations", {"workspace_id": workspace_id, "provider": "google_workspace"})
@@ -431,7 +500,7 @@ def sync_google_transcript(
     workspace_id: int,
     meeting_id: int,
     db: MongoStore = Depends(get_db),
-    _membership=Depends(require_workspace_permission("integrations.manage")),
+    _membership=Depends(require_workspace_permission("meetings.manage")),
 ):
     meeting = _meeting_or_404(db, workspace_id, meeting_id)
     if not meeting.get("google_space_name"):
@@ -480,11 +549,14 @@ def import_fireflies_transcript(
     meeting_id: int,
     payload: schemas.FirefliesTranscriptImportRequest,
     db: MongoStore = Depends(get_db),
-    _membership=Depends(require_workspace_permission("integrations.manage")),
+    _membership=Depends(require_workspace_permission("meetings.manage")),
 ):
     meeting = _meeting_or_404(db, workspace_id, meeting_id)
     try:
-        transcript = fetch_fireflies_transcript(transcript_id=payload.transcript_id)
+        api_key = fireflies_api_key(db, workspace_id)
+        if not api_key:
+            raise HTTPException(status_code=400, detail="Connect Fireflies in Integrations first.")
+        transcript = fetch_fireflies_transcript(api_key=api_key, transcript_id=payload.transcript_id)
     except FirefliesError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
