@@ -25,6 +25,14 @@
   --theme-track: #dbe4f4;
   --theme-thumb: #ffffff;
   --theme-border: rgba(15, 23, 42, 0.08);
+  /* Filled primary buttons: white text needs a dark enough blue in both themes (WCAG AA). */
+  --primary-button: #1b5ef7;
+  --on-primary: #ffffff;
+  --warning-bg: #fef9ec;
+  --warning-border: #fcd34d;
+  --warning-text: #92400e;
+  --warning-link: #b45309;
+  --auth-visual-overlay: linear-gradient(135deg, rgba(248, 250, 252, 0.9), rgba(234, 240, 255, 0.96));
   --hero-image:
     radial-gradient(circle at 12% 14%, rgba(27, 94, 247, 0.24), transparent 32%),
     radial-gradient(circle at 86% 18%, rgba(148, 163, 184, 0.22), transparent 26%),
@@ -56,6 +64,13 @@
   --theme-track: rgba(37, 99, 235, 0.42);
   --theme-thumb: #f8fafc;
   --theme-border: rgba(148, 163, 184, 0.18);
+  --primary-button: #2563eb;
+  --on-primary: #ffffff;
+  --warning-bg: rgba(251, 191, 36, 0.12);
+  --warning-border: rgba(251, 191, 36, 0.4);
+  --warning-text: #fde68a;
+  --warning-link: #fbbf24;
+  --auth-visual-overlay: linear-gradient(135deg, rgba(11, 18, 32, 0.9), rgba(15, 23, 42, 0.97));
   --hero-image:
     radial-gradient(circle at 12% 14%, rgba(37, 99, 235, 0.32), transparent 30%),
     radial-gradient(circle at 80% 20%, rgba(245, 158, 11, 0.12), transparent 24%),
@@ -170,8 +185,8 @@ p {
 }
 
 .btn-primary {
-  background: var(--primary);
-  color: #ffffff;
+  background: var(--primary-button);
+  color: var(--on-primary);
 }
 
 .btn-primary:hover,
@@ -451,6 +466,19 @@ p {
   padding-right: 14px;
 }
 
+/* Browser autofill paints inputs pale yellow with dark text, ignoring the theme. Repaint with theme colours. */
+input:-webkit-autofill,
+input:-webkit-autofill:hover,
+input:-webkit-autofill:focus,
+textarea:-webkit-autofill,
+select:-webkit-autofill {
+  -webkit-text-fill-color: var(--text);
+  -webkit-box-shadow: 0 0 0 1000px var(--surface-low) inset;
+  box-shadow: 0 0 0 1000px var(--surface-low) inset;
+  caret-color: var(--text);
+  transition: background-color 9999s ease-out 0s;
+}
+
 .input-shell:focus-within {
   background: var(--surface-lowest);
   box-shadow: 0 3px 0 var(--primary);
@@ -503,7 +531,7 @@ p {
 
 .auth-visual {
   background:
-    linear-gradient(135deg, rgba(0, 63, 177, 0.06), rgba(250, 248, 255, 0.94)),
+    var(--auth-visual-overlay),
     url("https://images.unsplash.com/photo-1523050854058-8df90110c9f1?auto=format&fit=crop&w=1400&q=80");
   background-position: center;
   background-size: cover;
@@ -566,7 +594,7 @@ p {
 
 .auth-preview-grid div {
   background: var(--surface-low);
-  border: 1px solid #eef2f7;
+  border: 1px solid var(--outline);
   border-radius: 8px;
   display: grid;
   gap: 5px;
@@ -598,8 +626,8 @@ p {
 
 .auth-preview-list div {
   align-items: center;
-  background: rgba(248, 250, 252, 0.8);
-  border: 1px solid #eef2f7;
+  background: var(--surface-low);
+  border: 1px solid var(--outline);
   border-radius: 8px;
   display: grid;
   gap: 10px;
@@ -1344,8 +1372,8 @@ p {
 
 .alert-banner {
   align-items: center;
-  background: #fef9ec;
-  border: 1px solid #fcd34d;
+  background: var(--warning-bg);
+  border: 1px solid var(--warning-border);
   border-radius: 7px;
   display: flex;
   justify-content: space-between;
@@ -1354,12 +1382,12 @@ p {
 }
 
 .alert-text {
-  color: #92400e;
+  color: var(--warning-text);
   font-size: 11.5px;
 }
 
 .alert-link {
-  color: #d97706;
+  color: var(--warning-link);
   font-size: 11px;
   font-weight: 500;
   white-space: nowrap;
@@ -1626,7 +1654,7 @@ p {
 }
 
 .progress-track {
-  background: #f1f5f9;
+  background: var(--surface-container);
   border-radius: 4px;
   height: 4px;
   margin-top: 8px;
@@ -1807,7 +1835,7 @@ p {
 }
 
 .status-pill.pending {
-  background: #fff0d6;
+  background: var(--warning-bg);
   color: var(--secondary);
 }
 
@@ -1973,7 +2001,7 @@ p {
 .btn-danger-sm,
 .btn-ghost-sm {
   align-items: center;
-  background: #ffffff;
+  background: var(--surface-lowest);
   border: 1px solid var(--outline);
   border-radius: 6px;
   color: var(--text-muted);
@@ -2074,7 +2102,7 @@ p {
 .portal-hero,
 .portal-feature,
 .portal-card {
-  background: #ffffff;
+  background: var(--surface-lowest);
   border: 1px solid var(--outline);
   border-radius: 8px;
 }
@@ -2088,7 +2116,7 @@ p {
 }
 
 .expired-card {
-  background: #ffffff;
+  background: var(--surface-lowest);
   border: 1px solid var(--outline);
   border-radius: 8px;
   display: grid;
@@ -2257,7 +2285,7 @@ p {
 }
 
 .role-card {
-  background: #ffffff;
+  background: var(--surface-lowest);
   border: 0;
   border-bottom: 1px solid #f1f5f9;
   color: inherit;
@@ -2305,7 +2333,7 @@ p {
 }
 
 .permission-chips span {
-  background: #ffffff;
+  background: var(--surface-lowest);
   border: 1px solid #eef2f7;
   border-radius: 4px;
   color: var(--text-muted);
@@ -2326,7 +2354,7 @@ p {
 }
 
 .permission-picker > div {
-  background: #ffffff;
+  background: var(--surface-lowest);
   border: 1px solid #f1f5f9;
   border-radius: 8px;
   display: grid;
@@ -2372,7 +2400,7 @@ p {
 
 .settings-editor-card .form-stack input,
 .settings-editor-card .form-stack textarea {
-  background: #ffffff;
+  background: var(--surface-lowest);
 }
 
 .settings-editor-card .form-stack textarea {
