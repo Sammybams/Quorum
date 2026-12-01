@@ -2,7 +2,6 @@ import os
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
-from .database import store
 from .routers import (
     announcements,
     auth,
@@ -36,11 +35,6 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
-
-
-@app.on_event("startup")
-def on_startup():
-    store.ensure_indexes()
 
 
 api_prefix = os.getenv("API_PREFIX", "/api/v1")

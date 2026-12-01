@@ -140,6 +140,13 @@ class MongoStore:
         return self.client[self.database_name(name)][name]
 
     def ensure_indexes(self) -> None:
+        # Nearly every lookup goes through the integer "id" field (find_by_id, next_id,
+        # find_one({"id": ...})). Without this index each of those is a full collection scan.
+        # Not unique: legacy migrations may have left duplicate ids, which find_by_id tolerates.
+        for name in self.collection_names:
+            if name == "counters":
+                continue
+            self.collection(name).create_index([("id", ASCENDING), ("created_at", DESCENDING)])
         self.collection("workspaces").create_index([("slug", ASCENDING)], unique=True)
         self.collection("users").create_index([("email", ASCENDING)], unique=True)
         self.collection("roles").create_index([("workspace_id", ASCENDING), ("key", ASCENDING)], unique=True)
@@ -241,6 +248,9 @@ class MongoStore:
     def increment(self, collection_name: str, filter: dict[str, Any], field: str, amount: float | int) -> Doc | None:
         self.collection(collection_name).update_one(filter, {"$inc": {field: amount}})
         return self.find_one(collection_name, filter)
+
+    def update_many(self, collection_name: str, filter: dict[str, Any], update: dict[str, Any]) -> int:
+        return self.collection(collection_name).update_many(filter, {"$set": update}).modified_count
 
     def delete_one(self, collection_name: str, filter: dict[str, Any]) -> int:
         return self.collection(collection_name).delete_one(filter).deleted_count
