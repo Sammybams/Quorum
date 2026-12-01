@@ -15,12 +15,14 @@ from ..services.google import (
     GOOGLE_SCOPES,
     GoogleIntegrationError,
     build_google_authorization_url,
+    calendar_available,
     exchange_google_code,
     gmail_send_available,
     get_google_profile,
     google_configured,
 )
-from ..services.fireflies import fireflies_configured
+from ..services.fireflies import FirefliesError, list_fireflies_transcripts, verify_fireflies_key
+from ..utils.secret_box import decrypt_secret, encrypt_secret
 
 
 router = APIRouter(prefix="/workspaces/{workspace_id}/integrations", tags=["integrations"])
@@ -41,6 +43,7 @@ def _google_integration_out(workspace_id: int, integration) -> schemas.Integrati
         "meet": "available",
         "drive": "available",
         "gmail": "available" if gmail_send_available(integration) else ("reconnect_required" if integration else "available"),
+        "calendar": "available" if calendar_available(integration) else ("reconnect_required" if integration else "available"),
     }
     return schemas.IntegrationOut(
         provider="google_workspace",
@@ -63,17 +66,106 @@ def list_integrations(
     google = db.find_one("integrations", {"workspace_id": workspace_id, "provider": "google_workspace"})
     return [
         _google_integration_out(workspace_id, google),
-        schemas.IntegrationOut(
-            provider="fireflies",
-            status="configured" if fireflies_configured() else "not_configured",
-            configured=fireflies_configured(),
-            connected_email=None,
-            scopes=[],
-            connected_at=None,
-            expires_at=None,
-            metadata={"mode": "server_key", "import": "transcript_id"},
-        ),
+        _fireflies_integration_out(db.find_one("integrations", {"workspace_id": workspace_id, "provider": "fireflies"})),
     ]
+
+
+def _fireflies_integration_out(integration) -> schemas.IntegrationOut:
+    connected = bool(integration and integration.get("status") == "connected")
+    return schemas.IntegrationOut(
+        provider="fireflies",
+        status="connected" if connected else "not_connected",
+        configured=True,  # per-workspace: nothing to configure on the server
+        connected_email=integration.get("connected_email") if connected else None,
+        scopes=[],
+        connected_at=integration.get("connected_at") if connected else None,
+        expires_at=None,
+        metadata={"connected_name": integration.get("connected_name") or ""} if connected else {},
+    )
+
+
+def fireflies_api_key(db: MongoStore, workspace_id: int) -> str | None:
+    """The workspace's own Fireflies API key, decrypted, or None if not connected."""
+    integration = db.find_one("integrations", {"workspace_id": workspace_id, "provider": "fireflies"})
+    if not integration or integration.get("status") != "connected":
+        return None
+    return decrypt_secret(integration.get("api_key_encrypted"))
+
+
+@router.post("/fireflies", response_model=schemas.IntegrationOut)
+def connect_fireflies(
+    workspace_id: int,
+    payload: schemas.FirefliesConnectRequest,
+    db: MongoStore = Depends(get_db),
+    _membership=Depends(require_workspace_permission("integrations.manage")),
+):
+    api_key = payload.api_key.strip()
+    try:
+        account = verify_fireflies_key(api_key)
+    except FirefliesError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    now = datetime.utcnow()
+    existing = db.find_one("integrations", {"workspace_id": workspace_id, "provider": "fireflies"})
+    values = {
+        "workspace_id": workspace_id,
+        "provider": "fireflies",
+        "status": "connected",
+        "api_key_encrypted": encrypt_secret(api_key),
+        "connected_email": account.email,
+        "connected_name": account.name,
+        "connected_at": now,
+        "updated_at": now,
+    }
+    if existing:
+        existing.update(values)
+        integration = db.save("integrations", existing)
+    else:
+        integration = db.insert("integrations", values)
+    return _fireflies_integration_out(integration)
+
+
+@router.delete("/fireflies", response_model=schemas.AuthStatusResponse)
+def disconnect_fireflies(
+    workspace_id: int,
+    db: MongoStore = Depends(get_db),
+    _membership=Depends(require_workspace_permission("integrations.manage")),
+):
+    db.delete_one("integrations", {"workspace_id": workspace_id, "provider": "fireflies"})
+    return schemas.AuthStatusResponse(message="Fireflies disconnected.")
+
+
+@router.get("/fireflies/transcripts", response_model=list[schemas.FirefliesTranscriptSummaryOut])
+def recent_fireflies_transcripts(
+    workspace_id: int,
+    db: MongoStore = Depends(get_db),
+    _membership=Depends(require_workspace_permission("meetings.manage")),
+):
+    api_key = fireflies_api_key(db, workspace_id)
+    if not api_key:
+        raise HTTPException(status_code=400, detail="Connect Fireflies in Integrations first.")
+    try:
+        transcripts = list_fireflies_transcripts(api_key)
+    except FirefliesError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    return [schemas.FirefliesTranscriptSummaryOut(**item.__dict__) for item in transcripts]
+
+
+@router.get("/status", response_model=schemas.IntegrationStatusOut)
+def integration_status(
+    workspace_id: int,
+    db: MongoStore = Depends(get_db),
+    _membership=Depends(require_workspace_permission("meetings.view")),
+):
+    google = db.find_one("integrations", {"workspace_id": workspace_id, "provider": "google_workspace"})
+    fireflies = db.find_one("integrations", {"workspace_id": workspace_id, "provider": "fireflies"})
+    google_connected = bool(google and google.get("status") == "connected")
+    return schemas.IntegrationStatusOut(
+        google_connected=google_connected,
+        google_calendar=calendar_available(google),
+        google_email=google.get("connected_email") if google_connected else None,
+        fireflies_connected=bool(fireflies and fireflies.get("status") == "connected"),
+    )
 
 
 @router.post("/google/oauth/start", response_model=schemas.GoogleOAuthStartOut)

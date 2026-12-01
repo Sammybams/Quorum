@@ -558,6 +558,17 @@ class FirefliesTranscriptImportRequest(BaseModel):
     transcript_id: str = Field(min_length=2)
 
 
+class FirefliesConnectRequest(BaseModel):
+    api_key: str = Field(min_length=8, max_length=512)
+
+
+class FirefliesTranscriptSummaryOut(BaseModel):
+    id: str
+    title: str | None = None
+    date: datetime | None = None
+    duration_minutes: float | None = None
+
+
 class DashboardCounts(BaseModel):
     members: int
     dues_cycles: int
@@ -725,6 +736,12 @@ class MeetingCreate(BaseModel):
     virtual_link: str | None = None
     agenda: list[str] = Field(default_factory=list)
     quorum_threshold: int | None = None
+    # Scheduling through the workspace's connected Google account
+    schedule_on_google: bool = False
+    invite_members: bool = False
+    add_fireflies_notetaker: bool = False
+    duration_minutes: int = Field(default=60, ge=15, le=600)
+    time_zone: str = Field(default="Africa/Lagos", max_length=64)
 
 
 class MeetingUpdate(BaseModel):
@@ -765,6 +782,18 @@ class MeetingOut(BaseModel):
     attendee_count: int = 0
     created_by_user_id: int | None = None
     created_at: datetime
+    virtual_link_provider: str | None = None
+    calendar_event_link: str | None = None
+    scheduling_warning: str | None = None
+
+
+class IntegrationStatusOut(BaseModel):
+    """What meeting pages need to know; readable by anyone who can view meetings."""
+
+    google_connected: bool
+    google_calendar: bool
+    google_email: str | None = None
+    fireflies_connected: bool
 
 
 class MeetingMinutesOut(BaseModel):
