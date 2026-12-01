@@ -1,6 +1,6 @@
 import Link from "next/link";
 
-import { apiGet } from "@/lib/api";
+import { serverApiGet } from "@/lib/server-api";
 import DashboardGreeting from "./dashboard-greeting";
 
 type Overview = {
@@ -54,24 +54,8 @@ type Overview = {
 };
 
 export default async function DashboardPage({ params }: { params: { workspaceSlug: string } }) {
-  let overview: Overview;
-
-  try {
-    overview = await apiGet<Overview>(`/workspaces/slug/${params.workspaceSlug}/overview`);
-  } catch {
-    return (
-      <section className="empty-state full">
-        <span className="material-symbols-outlined" aria-hidden="true">
-          search_off
-        </span>
-        <h1>Workspace not found</h1>
-        <p>Create a workspace first, then return to its dashboard.</p>
-        <Link href="/register" className="btn-primary">
-          Create workspace
-        </Link>
-      </section>
-    );
-  }
+  // 401 -> session refresh redirect, 404 -> not-found page (handled inside serverApiGet).
+  const overview = await serverApiGet<Overview>(`/workspaces/slug/${params.workspaceSlug}/overview`);
 
   const { workspace, counts } = overview;
   const activeCampaign = overview.active_campaigns.find((campaign) => campaign.status === "active") || null;

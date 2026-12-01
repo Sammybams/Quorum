@@ -44,7 +44,11 @@ def _budget_or_404(db: MongoStore, workspace_id: int, budget_id: int):
 
 
 @router.get("", response_model=list[schemas.BudgetOut])
-def list_budgets(workspace_id: int, db: MongoStore = Depends(get_db)):
+def list_budgets(
+    workspace_id: int,
+    db: MongoStore = Depends(get_db),
+    _membership=Depends(require_workspace_permission("budgets.view")),
+):
     budgets = db.find_many("budgets", {"workspace_id": workspace_id}, sort=[("created_at", DESC)])
     return [_budget_out(db, budget) for budget in budgets]
 
@@ -61,7 +65,12 @@ def create_budget(
 
 
 @router.get("/{budget_id}", response_model=schemas.BudgetDetailOut)
-def get_budget(workspace_id: int, budget_id: int, db: MongoStore = Depends(get_db)):
+def get_budget(
+    workspace_id: int,
+    budget_id: int,
+    db: MongoStore = Depends(get_db),
+    _membership=Depends(require_workspace_permission("budgets.view")),
+):
     budget = _budget_or_404(db, workspace_id, budget_id)
     lines = db.find_many("budget_lines", {"budget_id": budget.id}, sort=[("created_at", DESC)])
     return schemas.BudgetDetailOut(**_budget_out(db, budget).model_dump(), lines=[_line_out(line) for line in lines])
@@ -138,6 +147,7 @@ def export_budget(
     workspace_id: int,
     budget_id: int,
     db: MongoStore = Depends(get_db),
+    _membership=Depends(require_workspace_permission("budgets.view")),
 ):
     budget = _budget_or_404(db, workspace_id, budget_id)
     lines = db.find_many("budget_lines", {"budget_id": budget.id}, sort=[("created_at", DESC)])

@@ -84,7 +84,11 @@ def create_link(
 
 
 @router.get("", response_model=list[schemas.LinkOut])
-def list_links(workspace_id: int, db: MongoStore = Depends(get_db)):
+def list_links(
+    workspace_id: int,
+    db: MongoStore = Depends(get_db),
+    _membership=Depends(require_workspace_permission("dashboard.view")),
+):
     return db.find_many("short_links", {"workspace_id": workspace_id}, sort=[("created_at", DESC)])
 
 
@@ -138,6 +142,7 @@ def link_analytics(
     workspace_id: int,
     link_id: int,
     db: MongoStore = Depends(get_db),
+    _membership=Depends(require_workspace_permission("dashboard.view")),
 ):
     link = _link_or_404(db, workspace_id, link_id)
     start = datetime.utcnow() - timedelta(days=29)

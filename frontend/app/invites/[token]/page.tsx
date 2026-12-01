@@ -106,6 +106,7 @@ export default function InviteAcceptPage({ params }: { params: { token: string }
               <label>
                 Password
                 <input type="password" value={password} onChange={(event) => setPassword(event.target.value)} required />
+                <small>Already have a Quorum account? Enter its current password.</small>
               </label>
               <label>
                 Confirm password

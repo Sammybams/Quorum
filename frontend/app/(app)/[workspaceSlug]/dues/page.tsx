@@ -1,4 +1,4 @@
-import { apiGet } from "@/lib/api";
+import { serverApiGet } from "@/lib/server-api";
 import DuesClient from "./dues-client";
 
 type Workspace = { id: number; slug: string; name: string };
@@ -16,11 +16,11 @@ type DuesPayment = {
 type Member = { id: number; full_name: string; email?: string | null };
 
 export default async function DuesPage({ params }: { params: { workspaceSlug: string } }) {
-  const workspace = await apiGet<Workspace>(`/workspaces/slug/${params.workspaceSlug}`);
+  const workspace = await serverApiGet<Workspace>(`/workspaces/slug/${params.workspaceSlug}`);
   const [cycles, payments, members] = await Promise.all([
-    apiGet<DuesCycle[]>(`/workspaces/${workspace.id}/dues-cycles`),
-    apiGet<DuesPayment[]>(`/workspaces/${workspace.id}/dues-payments`),
-    apiGet<Member[]>(`/workspaces/${workspace.id}/members`),
+    serverApiGet<DuesCycle[]>(`/workspaces/${workspace.id}/dues-cycles`),
+    serverApiGet<DuesPayment[]>(`/workspaces/${workspace.id}/dues-payments`),
+    serverApiGet<Member[]>(`/workspaces/${workspace.id}/members`),
   ]);
 
   return <DuesClient workspace={workspace} initialCycles={cycles} initialPayments={payments} members={members} />;

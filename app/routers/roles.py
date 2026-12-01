@@ -10,7 +10,11 @@ router = APIRouter(prefix="/workspaces/{workspace_id}/roles", tags=["roles"])
 
 
 @router.get("", response_model=list[schemas.RoleOut])
-def list_roles(workspace_id: int, db: MongoStore = Depends(get_db)):
+def list_roles(
+    workspace_id: int,
+    db: MongoStore = Depends(get_db),
+    _membership=Depends(require_workspace_permission("members.view")),
+):
     ensure_default_roles(db, workspace_id)
     roles = db.find_many("roles", {"workspace_id": workspace_id}, sort=[("created_at", ASC)])
     return [_role_out(role) for role in roles]

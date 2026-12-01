@@ -23,6 +23,15 @@ const RESERVED_PATHS = new Set([
   "favicon.ico",
 ]);
 
+const PATHNAME_HEADER = "x-quorum-pathname";
+
+// Forwards the current path so server components can send the user back here after a session refresh.
+function passThrough(request: NextRequest) {
+  const requestHeaders = new Headers(request.headers);
+  requestHeaders.set(PATHNAME_HEADER, `${request.nextUrl.pathname}${request.nextUrl.search}`);
+  return NextResponse.next({ request: { headers: requestHeaders } });
+}
+
 const API_URL = process.env.API_URL || process.env.NEXT_PUBLIC_API_BASE_URL || "http://localhost:8000/api/v1";
 
 export async function middleware(request: NextRequest) {
@@ -40,12 +49,12 @@ export async function middleware(request: NextRequest) {
 
   const segments = pathname.split("/").filter(Boolean);
   if (segments.length !== 1) {
-    return NextResponse.next();
+    return passThrough(request);
   }
 
   const [segment] = segments;
   if (RESERVED_PATHS.has(segment) || segment.includes(".")) {
-    return NextResponse.next();
+    return passThrough(request);
   }
 
   try {
@@ -59,7 +68,7 @@ export async function middleware(request: NextRequest) {
     }
 
     if (!resolveRes.ok) {
-      return NextResponse.next();
+      return passThrough(request);
     }
 
     const resolveData = (await resolveRes.json()) as { destination: string; link_id: number };
@@ -76,7 +85,7 @@ export async function middleware(request: NextRequest) {
 
     return NextResponse.redirect(resolveData.destination, { status: 307 });
   } catch {
-    return NextResponse.next();
+    return passThrough(request);
   }
 }
 

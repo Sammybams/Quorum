@@ -3,22 +3,42 @@ from fastapi import APIRouter, Depends, HTTPException
 from .. import schemas
 from ..database import DESC, MongoStore, get_db
 from ..membership import sync_workspace_members_from_legacy
-from ..rbac import require_workspace_permission
+from ..rbac import ensure_default_roles, get_current_user, require_workspace_permission, require_workspace_permission_by_slug
 from ..security import verify_password
 
 router = APIRouter(prefix="/workspaces", tags=["workspaces"])
 
 
 @router.post("", response_model=schemas.WorkspaceOut)
-def create_workspace(payload: schemas.WorkspaceCreate, db: MongoStore = Depends(get_db)):
-    if db.find_one("workspaces", {"slug": payload.slug}):
+def create_workspace(
+    payload: schemas.WorkspaceCreate,
+    db: MongoStore = Depends(get_db),
+    user=Depends(get_current_user),
+):
+    values = payload.model_dump()
+    values["slug"] = values["slug"].strip().lower()
+    if db.find_one("workspaces", {"slug": values["slug"]}):
         raise HTTPException(status_code=409, detail="Workspace slug already exists")
-    return db.insert("workspaces", payload.model_dump())
+    workspace = db.insert("workspaces", {**values, "owner_user_id": user.id})
+    roles = ensure_default_roles(db, workspace.id)
+    db.insert(
+        "workspace_members",
+        {
+            "workspace_id": workspace.id,
+            "user_id": user.id,
+            "role_id": roles["owner"].id,
+            "dues_status": "paid",
+            "is_general_member": False,
+            "status": "active",
+        },
+    )
+    return workspace
 
 
 @router.get("", response_model=list[schemas.WorkspaceOut])
-def list_workspaces(db: MongoStore = Depends(get_db)):
-    return db.find_many("workspaces", sort=[("created_at", DESC)])
+def list_workspaces(user=Depends(get_current_user)):
+    # Only the caller's own workspaces; never the whole tenant list.
+    return [membership.workspace for membership in user.workspace_memberships if membership.get("workspace")]
 
 
 @router.get("/slug/{slug}", response_model=schemas.WorkspaceOut)
@@ -30,10 +50,12 @@ def get_workspace_by_slug(slug: str, db: MongoStore = Depends(get_db)):
 
 
 @router.get("/slug/{slug}/overview", response_model=schemas.WorkspaceOverview)
-def get_workspace_overview(slug: str, db: MongoStore = Depends(get_db)):
-    workspace = db.find_one("workspaces", {"slug": slug})
-    if not workspace:
-        raise HTTPException(status_code=404, detail="Workspace not found")
+def get_workspace_overview(
+    slug: str,
+    db: MongoStore = Depends(get_db),
+    access=Depends(require_workspace_permission_by_slug("dashboard.view")),
+):
+    workspace, _membership = access
     sync_workspace_members_from_legacy(db, workspace)
 
     active_filter = {"workspace_id": workspace.id, "status": "active"}

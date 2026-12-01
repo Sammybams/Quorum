@@ -171,7 +171,11 @@ def create_announcement(
 
 
 @router.get("", response_model=list[schemas.AnnouncementOut])
-def list_announcements(workspace_id: int, db: MongoStore = Depends(get_db)):
+def list_announcements(
+    workspace_id: int,
+    db: MongoStore = Depends(get_db),
+    _membership=Depends(require_workspace_permission("announcements.view")),
+):
     _workspace_or_404(db, workspace_id)
     _process_scheduled_announcements(db, workspace_id)
     return db.find_many("announcements", {"workspace_id": workspace_id}, sort=[("is_pinned", DESC), ("created_at", DESC)])

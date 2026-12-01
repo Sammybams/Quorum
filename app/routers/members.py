@@ -63,7 +63,11 @@ def create_member(
 
 
 @router.get("", response_model=list[schemas.WorkspaceMemberOut])
-def list_members(workspace_id: int, db: MongoStore = Depends(get_db)):
+def list_members(
+    workspace_id: int,
+    db: MongoStore = Depends(get_db),
+    _membership=Depends(require_workspace_permission("members.view")),
+):
     workspace = db.find_by_id("workspaces", workspace_id)
     if not workspace:
         raise HTTPException(status_code=404, detail="Workspace not found")

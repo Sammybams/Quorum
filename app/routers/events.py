@@ -49,14 +49,27 @@ def create_event(
 
 
 @router.get("", response_model=list[schemas.EventOut])
-def list_events(workspace_id: int, db: MongoStore = Depends(get_db)):
+def list_events(
+    workspace_id: int,
+    db: MongoStore = Depends(get_db),
+    _membership=Depends(require_workspace_permission("events.view")),
+):
     return db.find_many("events", {"workspace_id": workspace_id}, sort=[("created_at", DESC)])
 
 
 @router.get("/{event_id}", response_model=schemas.EventDetailOut)
-def get_event(workspace_id: int, event_id: int, db: MongoStore = Depends(get_db)):
+def get_event(
+    workspace_id: int,
+    event_id: int,
+    db: MongoStore = Depends(get_db),
+    membership=Depends(require_workspace_permission("events.view")),
+):
     event = _event_or_404(db, workspace_id, event_id)
-    attendees = db.find_many("event_attendees", {"event_id": event.id}, sort=[("rsvp_at", DESC)])
+    # Attendee names/emails are only for members who manage attendance.
+    if "events.attendance" in membership.role.permissions:
+        attendees = db.find_many("event_attendees", {"event_id": event.id}, sort=[("rsvp_at", DESC)])
+    else:
+        attendees = []
     return schemas.EventDetailOut(**event, attendees=[_attendee_out(attendee) for attendee in attendees])
 
 

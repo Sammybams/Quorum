@@ -149,19 +149,39 @@ def get_current_user(
     return hydrate_user(db, user)
 
 
+def authorize_workspace_member(db: MongoStore, user: models.User, workspace_id: int, permission: str) -> models.WorkspaceMember:
+    ensure_default_roles(db, workspace_id)
+    membership = db.find_one("workspace_members", {"workspace_id": workspace_id, "user_id": user.id, "status": "active"})
+    if not membership:
+        raise HTTPException(status_code=403, detail="Insufficient permission")
+    hydrate_membership(db, membership)
+    if not membership.role or permission not in membership.role.permissions:
+        raise HTTPException(status_code=403, detail="Insufficient permission")
+    return membership
+
+
 def require_workspace_permission(permission: str):
     def dependency(
         workspace_id: int,
         user: models.User = Depends(get_current_user),
         db: MongoStore = Depends(get_db),
     ) -> models.WorkspaceMember:
-        ensure_default_roles(db, workspace_id)
-        membership = db.find_one("workspace_members", {"workspace_id": workspace_id, "user_id": user.id, "status": "active"})
-        if not membership:
-            raise HTTPException(status_code=403, detail="Insufficient permission")
-        hydrate_membership(db, membership)
-        if not membership.role or permission not in membership.role.permissions:
-            raise HTTPException(status_code=403, detail="Insufficient permission")
-        return membership
+        return authorize_workspace_member(db, user, workspace_id, permission)
+
+    return dependency
+
+
+def require_workspace_permission_by_slug(permission: str):
+    """Same as require_workspace_permission, for routes keyed by workspace slug. Returns (workspace, membership)."""
+
+    def dependency(
+        slug: str,
+        user: models.User = Depends(get_current_user),
+        db: MongoStore = Depends(get_db),
+    ) -> tuple[models.Workspace, models.WorkspaceMember]:
+        workspace = db.find_one("workspaces", {"slug": slug})
+        if not workspace:
+            raise HTTPException(status_code=404, detail="Workspace not found")
+        return workspace, authorize_workspace_member(db, user, workspace.id, permission)
 
     return dependency

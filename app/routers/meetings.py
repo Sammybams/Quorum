@@ -212,7 +212,11 @@ def _generate_minutes_for_meeting(db: MongoStore, meeting, minutes):
 
 
 @router.get("", response_model=list[schemas.MeetingOut])
-def list_meetings(workspace_id: int, db: MongoStore = Depends(get_db)):
+def list_meetings(
+    workspace_id: int,
+    db: MongoStore = Depends(get_db),
+    _membership=Depends(require_workspace_permission("meetings.view")),
+):
     meetings = db.find_many("meetings", {"workspace_id": workspace_id}, sort=[("created_at", DESC)])
     return [_meeting_out(db, meeting) for meeting in meetings]
 
@@ -259,7 +263,12 @@ def create_meeting(
 
 
 @router.get("/{meeting_id}", response_model=schemas.MeetingDetailOut)
-def get_meeting(workspace_id: int, meeting_id: int, db: MongoStore = Depends(get_db)):
+def get_meeting(
+    workspace_id: int,
+    meeting_id: int,
+    db: MongoStore = Depends(get_db),
+    _membership=Depends(require_workspace_permission("meetings.view")),
+):
     meeting = _meeting_or_404(db, workspace_id, meeting_id)
     minutes = db.find_one("meeting_minutes", {"meeting_id": meeting.id})
     action_items = db.find_many("action_items", {"meeting_id": meeting.id}, sort=[("created_at", DESC)])

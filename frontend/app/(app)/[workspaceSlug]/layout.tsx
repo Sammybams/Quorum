@@ -61,8 +61,13 @@ export default function WorkspaceLayout({
   ];
 
   useEffect(() => {
-    setSession(readSession());
-  }, []);
+    const current = readSession();
+    if (!current?.access_token) {
+      router.replace("/login");
+      return;
+    }
+    setSession(current);
+  }, [router]);
 
   useEffect(() => {
     prefetchTargets.forEach((href) => {
