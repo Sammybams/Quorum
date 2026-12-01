@@ -87,7 +87,7 @@ def _schedule_on_google(db: MongoStore, meeting, payload: schemas.MeetingCreate)
             attendee_emails=attendees,
         )
     except GoogleIntegrationError as exc:
-        meeting["scheduling_warning"] = f"Meeting saved, but Google Calendar returned an error: {str(exc)[:160]}"
+        meeting["scheduling_warning"] = f"Meeting saved, but it wasn't added to Google Calendar. {exc}"
         return
 
     meeting["google_event_id"] = event.event_id
@@ -323,8 +323,12 @@ def create_meeting(
     meeting["minutes_id"] = minutes.id
     if payload.schedule_on_google:
         _schedule_on_google(db, meeting, payload)
+    # The warning is for this response only; don't keep it on the stored meeting.
+    warning = meeting.pop("scheduling_warning", None)
     db.save("meetings", meeting)
-    return _meeting_out(db, meeting)
+    out = _meeting_out(db, meeting)
+    out.scheduling_warning = warning
+    return out
 
 
 @router.get("/{meeting_id}", response_model=schemas.MeetingDetailOut)

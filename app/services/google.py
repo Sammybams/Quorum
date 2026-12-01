@@ -336,10 +336,26 @@ def _google_request(url: str, *, method: str = "GET", data: bytes | None = None,
             raw = response.read().decode("utf-8")
     except HTTPError as exc:
         detail = exc.read().decode("utf-8", errors="replace")
-        raise GoogleIntegrationError(detail or str(exc)) from exc
-    except URLError as exc:
-        raise GoogleIntegrationError(str(exc.reason)) from exc
+        raise GoogleIntegrationError(_friendly_google_error(exc.code, detail)) from exc
+    except (URLError, TimeoutError) as exc:
+        raise GoogleIntegrationError("Could not reach Google. Try again in a moment.") from exc
     return json.loads(raw)
+
+
+def _friendly_google_error(status: int, detail: str) -> str:
+    """Turn Google's JSON error bodies into one readable sentence."""
+    if status == 401:
+        return "Google access has expired or was revoked. Reconnect Google in Integrations."
+    message = ""
+    try:
+        payload = json.loads(detail)
+        error = payload.get("error")
+        message = error.get("message", "") if isinstance(error, dict) else str(payload.get("error_description") or error or "")
+    except (ValueError, AttributeError):
+        message = detail
+    if status == 403:
+        return f"Google refused the request: {message or 'permission denied'}. Reconnect Google to grant access."
+    return (message or f"Google returned an error ({status}).")[:240]
 
 
 def _token_bundle(payload: dict) -> GoogleTokenBundle:
