@@ -1,9 +1,10 @@
 "use client";
 
 import Link from "next/link";
-import { Suspense, useEffect, useMemo, useState } from "react";
+import { FormEvent, Suspense, useEffect, useState } from "react";
 import { useSearchParams } from "next/navigation";
 
+import GoogleButton, { GoogleMark } from "@/components/google-button";
 import { apiDelete, apiGet, apiPost } from "@/lib/api";
 
 type Workspace = { id: number; slug: string; name: string };
@@ -18,14 +19,66 @@ type Integration = {
   metadata: Record<string, string>;
 };
 
+const GOOGLE_CAPABILITIES = [
+  { icon: "calendar_month", text: "Schedule meetings on Google Calendar and invite members" },
+  { icon: "videocam", text: "Create a Google Meet link for every meeting" },
+  { icon: "description", text: "Pull Meet transcripts in after the call" },
+  { icon: "mail", text: "Send member invitations from your Gmail" },
+];
+
+const FIREFLIES_CAPABILITIES = [
+  { icon: "graphic_eq", text: "Import transcripts from your own Fireflies account" },
+  { icon: "auto_awesome", text: "Turn them into minutes and action items" },
+  { icon: "event_available", text: "Add the Fireflies notetaker when you schedule a meeting" },
+];
+
+function formatDate(value?: string | null) {
+  if (!value) return null;
+  const date = new Date(value.endsWith("Z") || value.includes("+") ? value : `${value}Z`);
+  return Number.isNaN(date.getTime()) ? null : date.toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" });
+}
+
+function CapabilityList({ items }: { items: { icon: string; text: string }[] }) {
+  return (
+    <ul className="integration-capabilities">
+      {items.map((item) => (
+        <li key={item.text}>
+          <span className="material-symbols-outlined" aria-hidden="true">
+            {item.icon}
+          </span>
+          {item.text}
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+function ConnectedAccount({ email, since }: { email?: string | null; since?: string | null }) {
+  return (
+    <div className="integration-account">
+      <span className="integration-account-avatar" aria-hidden="true">
+        {(email || "?").slice(0, 1).toUpperCase()}
+      </span>
+      <span>
+        <strong>{email || "Connected account"}</strong>
+        {formatDate(since) ? <small>Connected {formatDate(since)}</small> : null}
+      </span>
+    </div>
+  );
+}
+
 function IntegrationsPageContent({ params }: { params: { workspaceSlug: string } }) {
   const searchParams = useSearchParams();
   const [workspace, setWorkspace] = useState<Workspace | null>(null);
-  const [integration, setIntegration] = useState<Integration | null>(null);
+  const [google, setGoogle] = useState<Integration | null>(null);
   const [fireflies, setFireflies] = useState<Integration | null>(null);
-  const [error, setError] = useState<string | null>(searchParams.get("message"));
+  const [error, setError] = useState<string | null>(searchParams.get("status") === "error" ? searchParams.get("message") : null);
+  const [notice, setNotice] = useState<string | null>(
+    searchParams.get("status") === "connected" ? "Google is connected. Meetings can now be scheduled on your calendar." : null,
+  );
   const [loading, setLoading] = useState(true);
-  const [connecting, setConnecting] = useState(false);
+  const [busy, setBusy] = useState<string | null>(null);
+  const [firefliesKey, setFirefliesKey] = useState("");
 
   useEffect(() => {
     async function load() {
@@ -33,7 +86,7 @@ function IntegrationsPageContent({ params }: { params: { workspaceSlug: string }
         const found = await apiGet<Workspace>(`/workspaces/slug/${params.workspaceSlug}`);
         setWorkspace(found);
         const integrations = await apiGet<Integration[]>(`/workspaces/${found.id}/integrations`);
-        setIntegration(integrations.find((item) => item.provider === "google_workspace") || null);
+        setGoogle(integrations.find((item) => item.provider === "google_workspace") || null);
         setFireflies(integrations.find((item) => item.provider === "fireflies") || null);
       } catch (err) {
         setError(err instanceof Error ? err.message : "Unable to load integrations.");
@@ -41,20 +94,17 @@ function IntegrationsPageContent({ params }: { params: { workspaceSlug: string }
         setLoading(false);
       }
     }
-
     load();
   }, [params.workspaceSlug]);
 
-  const needsGoogleReconnect = useMemo(
-    () => integration?.status === "connected" && integration?.metadata?.gmail !== "available",
-    [integration],
-  );
+  const googleConnected = google?.status === "connected";
+  const googleNeedsReconnect =
+    googleConnected && (google?.metadata?.calendar !== "available" || google?.metadata?.gmail !== "available");
+  const firefliesConnected = fireflies?.status === "connected";
 
   async function connectGoogle() {
-    if (!workspace) {
-      return;
-    }
-    setConnecting(true);
+    if (!workspace) return;
+    setBusy("google");
     setError(null);
     try {
       const result = await apiPost<{ authorization_url: string }, Record<string, never>>(
@@ -63,189 +113,192 @@ function IntegrationsPageContent({ params }: { params: { workspaceSlug: string }
       );
       window.location.href = result.authorization_url;
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Unable to start Google connection.");
-      setConnecting(false);
+      setError(err instanceof Error ? err.message : "Unable to start the Google connection.");
+      setBusy(null);
     }
   }
 
   async function disconnectGoogle() {
-    if (!workspace) {
-      return;
-    }
-    setConnecting(true);
+    if (!workspace || !window.confirm("Disconnect Google? New meetings won't be added to Google Calendar.")) return;
+    setBusy("google");
     setError(null);
     try {
       await apiDelete(`/workspaces/${workspace.id}/integrations/google`);
-      setIntegration((current) =>
-        current
-          ? {
-              ...current,
-              status: "not_connected",
-              connected_email: null,
-              connected_at: null,
-              metadata: { ...current.metadata, gmail: "available" },
-            }
-          : current,
-      );
+      setGoogle((current) => (current ? { ...current, status: "not_connected", connected_email: null, connected_at: null } : current));
+      setNotice("Google disconnected.");
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Unable to disconnect Google Workspace.");
+      setError(err instanceof Error ? err.message : "Unable to disconnect Google.");
     } finally {
-      setConnecting(false);
+      setBusy(null);
+    }
+  }
+
+  async function connectFireflies(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!workspace) return;
+    setBusy("fireflies");
+    setError(null);
+    try {
+      const result = await apiPost<Integration, { api_key: string }>(`/workspaces/${workspace.id}/integrations/fireflies`, {
+        api_key: firefliesKey.trim(),
+      });
+      setFireflies(result);
+      setFirefliesKey("");
+      setNotice("Fireflies is connected. You can now import transcripts from any meeting page.");
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Unable to connect Fireflies.");
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  async function disconnectFireflies() {
+    if (!workspace || !window.confirm("Disconnect Fireflies from this workspace?")) return;
+    setBusy("fireflies");
+    setError(null);
+    try {
+      await apiDelete(`/workspaces/${workspace.id}/integrations/fireflies`);
+      setFireflies((current) => (current ? { ...current, status: "not_connected", connected_email: null, connected_at: null } : current));
+      setNotice("Fireflies disconnected.");
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Unable to disconnect Fireflies.");
+    } finally {
+      setBusy(null);
     }
   }
 
   return (
-    <section className="page-stack">
+    <section className="page-stack integrations-page">
       <header className="page-head row">
         <div>
           <p className="eyebrow">Settings</p>
           <h1>Integrations</h1>
-          <p>{workspace?.name || params.workspaceSlug}</p>
+          <p>Connect the tools your exco already uses. Each workspace connects its own accounts.</p>
         </div>
-        <Link href={`/${params.workspaceSlug}/settings/workspace`} className="btn-secondary">
+        <Link href={`/${params.workspaceSlug}/settings/workspace`} className="btn-ghost">
           Workspace settings
         </Link>
       </header>
 
-      {searchParams.get("status") === "connected" ? <p className="status-note">Google Workspace connected.</p> : null}
+      {notice ? <p className="status-note">{notice}</p> : null}
       {error ? <p className="form-error">{error}</p> : null}
 
-      <section className="content-grid">
-        <article className="panel-card">
-          <div className="card-head">
-            <div>
-              <p className="eyebrow">Google Workspace</p>
-              <h2>Meet, Drive, and Gmail</h2>
-            </div>
-            <span className={`status-pill ${integration?.status === "connected" ? "ok" : "pending"}`}>
-              {loading ? "Loading" : integration?.status === "connected" ? "Connected" : "Not connected"}
+      <article className="integration-card">
+        <div className="integration-head">
+          <span className="integration-logo integration-logo-google">
+            <GoogleMark size={26} />
+          </span>
+          <div className="integration-title">
+            <h2>Google Workspace</h2>
+            <p>Calendar, Meet, Drive and Gmail</p>
+          </div>
+          <span className={`integration-status ${googleConnected ? "is-connected" : ""}`}>
+            {loading ? "Checking…" : googleConnected ? "Connected" : "Not connected"}
+          </span>
+        </div>
+
+        <CapabilityList items={GOOGLE_CAPABILITIES} />
+
+        {googleNeedsReconnect ? (
+          <p className="integration-callout">
+            <span className="material-symbols-outlined" aria-hidden="true">
+              info
             </span>
+            Reconnect once to allow calendar scheduling and Gmail invitations. Your existing data stays as it is.
+          </p>
+        ) : null}
+
+        <div className="integration-foot">
+          {googleConnected ? (
+            <ConnectedAccount email={google?.connected_email} since={google?.connected_at} />
+          ) : (
+            <p className="integration-hint">Sign in with the Google account that should own your meeting invites.</p>
+          )}
+          <div className="integration-actions">
+            {google && !google.configured ? (
+              <p className="integration-hint">Google sign-in isn&apos;t available on this Quorum server yet.</p>
+            ) : googleConnected ? (
+              <>
+                {googleNeedsReconnect ? (
+                  <GoogleButton label="Reconnect Google" onClick={connectGoogle} disabled={busy === "google"} />
+                ) : null}
+                <button type="button" className="btn-ghost" onClick={disconnectGoogle} disabled={busy === "google"}>
+                  Disconnect
+                </button>
+              </>
+            ) : (
+              <GoogleButton
+                label={busy === "google" ? "Opening Google…" : "Continue with Google"}
+                onClick={connectGoogle}
+                disabled={loading || busy === "google"}
+              />
+            )}
           </div>
-          <p>Connect a Google account once per workspace to create Meet links, sync transcripts, and send member invitations from the connected Gmail account.</p>
-          <div className="mini-list">
-            <div>
-              <span>Account</span>
-              <strong>{integration?.connected_email || "No account connected"}</strong>
-            </div>
-            <div>
-              <span>Scopes</span>
-              <strong>{integration?.scopes?.length ? integration.scopes.length : 0}</strong>
-            </div>
-            <div>
-              <span>Connected at</span>
-              <strong>{integration?.connected_at || "-"}</strong>
-            </div>
-            <div>
-              <span>Invitations</span>
-              <strong>{needsGoogleReconnect ? "Reconnect Google to grant Gmail sending" : integration?.metadata?.gmail === "available" ? "Send from Gmail" : "Waiting for Google connection"}</strong>
-            </div>
+        </div>
+      </article>
+
+      <article className="integration-card">
+        <div className="integration-head">
+          <span className="integration-logo integration-logo-fireflies">
+            <span className="material-symbols-outlined" aria-hidden="true">
+              graphic_eq
+            </span>
+          </span>
+          <div className="integration-title">
+            <h2>Fireflies.ai</h2>
+            <p>Meeting recorder and transcripts</p>
           </div>
-          {needsGoogleReconnect ? (
-            <div className="status-note">
-              This workspace was connected before Gmail sending was added. Reconnect Google once so Quorum can request the Gmail permission and send invitations from <strong>{integration?.connected_email}</strong>.
-            </div>
-          ) : null}
-          <div className="page-actions">
-            <button type="button" className="btn-primary" onClick={connectGoogle} disabled={connecting || !integration?.configured}>
-              {connecting
-                ? "Opening..."
-                : needsGoogleReconnect
-                  ? "Reconnect for Gmail"
-                  : integration?.status === "connected"
-                    ? "Reconnect Google"
-                    : "Connect Google"}
-            </button>
-            {integration?.status === "connected" ? (
-              <button type="button" className="btn-secondary" onClick={disconnectGoogle} disabled={connecting}>
+          <span className={`integration-status ${firefliesConnected ? "is-connected" : ""}`}>
+            {loading ? "Checking…" : firefliesConnected ? "Connected" : "Not connected"}
+          </span>
+        </div>
+
+        <CapabilityList items={FIREFLIES_CAPABILITIES} />
+
+        {firefliesConnected ? (
+          <div className="integration-foot">
+            <ConnectedAccount email={fireflies?.connected_email} since={fireflies?.connected_at} />
+            <div className="integration-actions">
+              <button type="button" className="btn-ghost" onClick={disconnectFireflies} disabled={busy === "fireflies"}>
                 Disconnect
               </button>
-            ) : null}
-          </div>
-          {!integration?.configured ? (
-            <p className="muted-copy">Set `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, and `GOOGLE_OAUTH_REDIRECT_URI` on the backend before connecting.</p>
-          ) : null}
-        </article>
-
-        <article className="panel-card">
-          <p className="eyebrow">What this unlocks</p>
-          <h2>Connected workflow</h2>
-          <div className="mini-list">
-            <div>
-              <span>Meet</span>
-              <strong>Create meeting links directly from Quorum meetings</strong>
-            </div>
-            <div>
-              <span>Drive</span>
-              <strong>Foundation for transcript and artifact syncing</strong>
-            </div>
-            <div>
-              <span>Gmail</span>
-              <strong>Workspace invitations can come from the connected Google account</strong>
-            </div>
-            <div>
-              <span>Next</span>
-              <strong>Automatic transcript ingestion after meetings</strong>
             </div>
           </div>
-        </article>
-
-        <article className="panel-card">
-          <div className="card-head">
-            <div>
-              <p className="eyebrow">Fireflies</p>
-              <h2>Transcript fallback</h2>
+        ) : (
+          <form className="integration-key-form" onSubmit={connectFireflies}>
+            <label htmlFor="fireflies-key">Your Fireflies API key</label>
+            <div className="integration-key-row">
+              <input
+                id="fireflies-key"
+                type="password"
+                autoComplete="off"
+                placeholder="Paste your API key"
+                value={firefliesKey}
+                onChange={(event) => setFirefliesKey(event.target.value)}
+                required
+                minLength={8}
+              />
+              <button type="submit" className="btn-primary" disabled={busy === "fireflies" || loading}>
+                {busy === "fireflies" ? "Checking…" : "Connect"}
+              </button>
             </div>
-            <span className={`status-pill ${fireflies?.configured ? "ok" : "pending"}`}>
-              {fireflies?.configured ? "Configured" : "Not configured"}
-            </span>
-          </div>
-          <p>Fireflies is available as a server-side fallback. Once configured, admins can import a transcript ID directly into a Quorum meeting and run the same Claude minutes pipeline.</p>
-          <div className="mini-list">
-            <div>
-              <span>Mode</span>
-              <strong>{fireflies?.metadata?.mode || "server_key"}</strong>
-            </div>
-            <div>
-              <span>Import</span>
-              <strong>{fireflies?.metadata?.import || "transcript_id"}</strong>
-            </div>
-          </div>
-          {!fireflies?.configured ? <p className="muted-copy">Set `FIREFLIES_API_KEY` on the backend to enable transcript import.</p> : null}
-        </article>
-      </section>
-    </section>
-  );
-}
-
-function IntegrationsPageFallback({ params }: { params: { workspaceSlug: string } }) {
-  return (
-    <section className="page-stack">
-      <header className="page-head row">
-        <div>
-          <p className="eyebrow">Settings</p>
-          <h1>Integrations</h1>
-          <p>{params.workspaceSlug}</p>
-        </div>
-      </header>
-      <section className="content-grid">
-        <article className="panel-card">
-          <div className="card-head">
-            <div>
-              <p className="eyebrow">Google Workspace</p>
-              <h2>Meet, Drive, and Gmail</h2>
-            </div>
-            <span className="status-pill pending">Loading</span>
-          </div>
-          <p>Loading integration status...</p>
-        </article>
-      </section>
+            <p className="integration-hint">
+              In Fireflies, open{" "}
+              <a href="https://app.fireflies.ai/settings" target="_blank" rel="noreferrer">
+                Settings → Developer settings
+              </a>{" "}
+              and copy your API key. It&apos;s stored encrypted and only used to read this workspace&apos;s transcripts.
+            </p>
+          </form>
+        )}
+      </article>
     </section>
   );
 }
 
 export default function IntegrationsPage({ params }: { params: { workspaceSlug: string } }) {
   return (
-    <Suspense fallback={<IntegrationsPageFallback params={params} />}>
+    <Suspense fallback={<section className="page-stack integrations-page" />}>
       <IntegrationsPageContent params={params} />
     </Suspense>
   );
