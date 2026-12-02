@@ -17,6 +17,7 @@ AI_COMPATIBLE_API_KEY (+ AI_COMPATIBLE_BASE_URL).
 
 from __future__ import annotations
 
+import logging
 import os
 from dataclasses import dataclass
 from datetime import datetime
@@ -25,6 +26,8 @@ from typing import Any, Callable
 from .anthropic_provider import AnthropicProvider
 from .base import AIError, AIProvider, AIRequest, AIResult
 from .openai_provider import compatible_provider, openai_provider, xai_provider
+
+logger = logging.getLogger(__name__)
 
 PROVIDERS: dict[str, AIProvider] = {
     provider.name: provider
@@ -131,6 +134,8 @@ def run(request: AIRequest, *, log_usage: UsageLogger | None = None) -> AIResult
         except AIError as exc:
             exc.provider = exc.provider or provider.name
             errors.append(exc)
+            level = logging.ERROR if exc.kind in {"auth", "billing", "forbidden", "model", "not_configured"} else logging.WARNING
+            logger.log(level, "AI %s failed on %s:%s (%s): %s", request.task, provider.name, model, exc.kind, exc)
             attempt = {"provider": provider.name, "model": model, "ok": False, "error_kind": exc.kind}
         else:
             attempt = {
@@ -146,7 +151,7 @@ def run(request: AIRequest, *, log_usage: UsageLogger | None = None) -> AIResult
             try:
                 log_usage(dict(attempt))
             except Exception:  # usage logging must never break the feature
-                pass
+                logger.exception("Recording AI usage failed")
         if attempt["ok"]:
             result.attempts = attempts
             return result

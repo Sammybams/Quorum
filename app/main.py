@@ -1,8 +1,13 @@
 import os
-from fastapi import FastAPI
-from fastapi.middleware.cors import CORSMiddleware
 
-from .routers import (
+from .observability import RequestLogMiddleware, setup as setup_observability
+
+setup_observability()  # before the routers import, so their start-up warnings are logged
+
+from fastapi import FastAPI  # noqa: E402
+from fastapi.middleware.cors import CORSMiddleware  # noqa: E402
+
+from .routers import (  # noqa: E402
     announcements,
     auth,
     budgets,
@@ -35,6 +40,7 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
+app.add_middleware(RequestLogMiddleware)
 
 
 api_prefix = os.getenv("API_PREFIX", "/api/v1")
