@@ -23,7 +23,7 @@ from ..services.google import (
 )
 from ..services.fireflies import FirefliesError, list_fireflies_transcripts, verify_fireflies_key
 from ..utils.secret_box import decrypt_secret, encrypt_secret
-from ..services.ai import describe
+from ..services.ai import ai_configured
 
 
 router = APIRouter(prefix="/workspaces/{workspace_id}/integrations", tags=["integrations"])
@@ -154,10 +154,10 @@ def recent_fireflies_transcripts(
 @router.get("/ai")
 def ai_status(
     workspace_id: int,
-    _membership=Depends(require_workspace_permission("integrations.manage")),
+    _membership=Depends(require_workspace_permission("meetings.view")),
 ):
-    """Which AI providers and models this server uses, main and backups. Keys are never returned."""
-    return describe()
+    """Whether AI drafting is available. Providers, models and setup stay server-side."""
+    return {"available": ai_configured("meeting_minutes") or ai_configured("report_narrative")}
 
 
 @router.get("/status", response_model=schemas.IntegrationStatusOut)

@@ -19,20 +19,12 @@ type Integration = {
   metadata: Record<string, string>;
 };
 
-type AIStep = {
-  role: "main" | "backup";
-  provider: string;
-  provider_label: string;
-  model: string | null;
-  ready: boolean;
-  problem: string | null;
-};
-type AIStatus = { configured: boolean; tasks: Record<string, AIStep[]> };
+type AIStatus = { available: boolean };
 
-const AI_TASK_LABELS: Record<string, string> = {
-  meeting_minutes: "Meeting minutes",
-  report_narrative: "Audit reports",
-};
+const AI_CAPABILITIES = [
+  { icon: "edit_note", text: "Draft minutes and action items from a meeting transcript" },
+  { icon: "analytics", text: "Write the summary and recommendations in audit reports" },
+];
 
 const GOOGLE_CAPABILITIES = [
   { icon: "calendar_month", text: "Schedule meetings on Google Calendar and invite members" },
@@ -107,7 +99,7 @@ function IntegrationsPageContent({ params }: { params: { workspaceSlug: string }
         // Read-only: the AI setup lives in server settings, so a failure here shouldn't block the page.
         apiGet<AIStatus>(`/workspaces/${found.id}/integrations/ai`)
           .then(setAi)
-          .catch(() => setAi(null));
+          .catch(() => setAi({ available: false }));
       } catch (err) {
         setError(err instanceof Error ? err.message : "Unable to load integrations.");
       } finally {
@@ -321,42 +313,22 @@ function IntegrationsPageContent({ params }: { params: { workspaceSlug: string }
             </span>
           </span>
           <div className="integration-title">
-            <h2>AI provider</h2>
-            <p>Drafts meeting minutes and writes audit reports</p>
+            <h2>AI assistance</h2>
+            <p>Built into Quorum, nothing to connect</p>
           </div>
-          <span className={`integration-status ${ai?.configured ? "is-connected" : ""}`}>
-            {loading || (!ai && !error) ? "Checking…" : ai?.configured ? "Ready" : "Not set up"}
+          <span className={`integration-status ${ai?.available ? "is-connected" : ""}`}>
+            {ai ? (ai.available ? "On" : "Unavailable") : "Checking…"}
           </span>
         </div>
 
-        {ai ? (
-          <div className="ai-routes">
-            {Object.entries(ai.tasks).map(([task, steps]) => (
-              <div key={task} className="ai-route">
-                <strong>{AI_TASK_LABELS[task] || task}</strong>
-                <ol>
-                  {steps.map((step, index) => (
-                    <li key={`${step.provider}-${step.model}-${index}`} className={step.ready ? "" : "is-off"}>
-                      <span className="ai-route-role">{step.role === "main" ? "Main" : "Backup"}</span>
-                      <span className="ai-route-name">
-                        {step.provider_label}
-                        {step.model ? <code>{step.model}</code> : null}
-                      </span>
-                      <span className="ai-route-state">{step.ready ? "Ready" : step.problem}</span>
-                    </li>
-                  ))}
-                </ol>
-              </div>
-            ))}
-          </div>
-        ) : null}
+        <CapabilityList items={AI_CAPABILITIES} />
 
-        <p className="integration-hint">
-          Quorum works with Anthropic (Claude), OpenAI, xAI (Grok) or any OpenAI-compatible service. The server admin picks them
-          with <code>AI_PROVIDER</code>, <code>AI_MODEL</code> and <code>AI_FALLBACKS</code>; if the main provider fails (for
-          example, it runs out of credits), the backups are tried in order. Without any provider, transcripts are kept as
-          drafts you can edit, and reports use Quorum&apos;s standard template.
-        </p>
+        {ai && !ai.available ? (
+          <p className="integration-hint">
+            AI drafting isn&apos;t available right now. Transcripts are kept as drafts you can edit, and reports use Quorum&apos;s
+            standard template.
+          </p>
+        ) : null}
       </article>
     </section>
   );
