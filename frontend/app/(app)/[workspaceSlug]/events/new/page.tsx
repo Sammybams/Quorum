@@ -3,7 +3,9 @@
 import { useRouter } from "next/navigation";
 import { FormEvent, useState } from "react";
 
-import { apiGet, apiPost } from "@/lib/api";
+import CoverPicker from "@/components/events/cover-picker";
+import EventCover from "@/components/events/event-cover";
+import { apiGet, apiPost, apiPut } from "@/lib/api";
 
 type Workspace = { id: number; slug: string; name: string };
 
@@ -26,6 +28,9 @@ export default function NewEventPage({ params }: { params: { workspaceSlug: stri
   const [date, setDate] = useState("");
   const [time, setTime] = useState("");
   const [description, setDescription] = useState("");
+  const [capacity, setCapacity] = useState("");
+  const [cover, setCover] = useState<string | null>(null);
+  const [slugSeed] = useState(() => Date.now().toString(36));
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -36,19 +41,27 @@ export default function NewEventPage({ params }: { params: { workspaceSlug: stri
 
     try {
       const workspace = await apiGet<Workspace>(`/workspaces/slug/${params.workspaceSlug}`);
-      await apiPost(`/workspaces/${workspace.id}/events`, {
-        title,
-        slug: `${slugify(title)}-${Date.now().toString(36)}`,
+      const created = await apiPost<{ id: number }, Record<string, unknown>>(`/workspaces/${workspace.id}/events`, {
+        title: title.trim(),
+        slug: `${slugify(title)}-${slugSeed}`,
         event_type: eventType,
         starts_at: [date, time].filter(Boolean).join(" "),
-        venue: venue || undefined,
-        description: description || undefined,
+        venue: venue.trim() || undefined,
+        description: description.trim() || undefined,
+        capacity: Number(capacity) > 0 ? Number(capacity) : undefined,
         rsvp_enabled: true,
       });
-      router.push(`/${workspace.slug}/events`);
+      let query = "";
+      if (cover) {
+        try {
+          await apiPut(`/workspaces/${workspace.id}/events/${created.id}/cover`, { data_url: cover });
+        } catch {
+          query = "?cover=failed";
+        }
+      }
+      router.push(`/${workspace.slug}/events/${created.id}${query}`);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Unable to create event.");
-    } finally {
       setLoading(false);
     }
   }
@@ -58,7 +71,7 @@ export default function NewEventPage({ params }: { params: { workspaceSlug: stri
       <header className="page-head">
         <p className="eyebrow">Events</p>
         <h1>Create new event</h1>
-        <p>Build and publish an event page in one clean flow.</p>
+        <p>Set the details and a cover. You get a shareable page people can RSVP on.</p>
       </header>
 
       <div className="fund-grid">
@@ -109,6 +122,13 @@ export default function NewEventPage({ params }: { params: { workspaceSlug: stri
             </div>
 
             <label>
+              <span>
+                Capacity <span className="label-optional">(optional)</span>
+              </span>
+              <input type="number" min="1" inputMode="numeric" placeholder="e.g. 150" value={capacity} onChange={(event) => setCapacity(event.target.value)} />
+            </label>
+
+            <label>
               Description
               <textarea
                 rows={5}
@@ -121,9 +141,6 @@ export default function NewEventPage({ params }: { params: { workspaceSlug: stri
             {error ? <p className="form-error">{error}</p> : null}
 
             <div className="form-actions">
-              <button className="btn-secondary" type="button">
-                Save Draft
-              </button>
               <button className="btn-primary" type="submit" disabled={loading}>
                 {loading ? "Creating..." : "Create Event"}
               </button>
@@ -131,14 +148,30 @@ export default function NewEventPage({ params }: { params: { workspaceSlug: stri
           </form>
         </article>
 
-        <article className="panel-card">
-          <p className="eyebrow">Live preview</p>
-          <div className="event-preview">
-            <span className="status-pill ok">{eventType || "Social"} Event</span>
-            <h2>{title || "Event title"}</h2>
-            <p>{venue || "Venue TBD"} {time ? `· ${time}` : ""}</p>
-            <p>{description || "Add a clear title and date first. Most RSVP decisions come from those two fields."}</p>
+        <article className="panel-card event-new-preview">
+          <div className="event-new-preview-head">
+            <div>
+              <h2>Cover</h2>
+              <p className="muted-copy">This is how your event will look when shared. Upload a flyer, or keep the generated poster.</p>
+            </div>
           </div>
+          <EventCover
+            title={title || "Your event title"}
+            slug={`${slugify(title)}-${slugSeed}`}
+            eventType={eventType}
+            startsAt={date ? [date, time].filter(Boolean).join(" ") : null}
+            venue={venue}
+            previewSrc={cover}
+          />
+          <div className="event-admin-cover-actions">
+            <CoverPicker label={cover ? "Change cover" : "Upload a flyer"} onPicked={setCover} onError={setError} className="btn-secondary" />
+            {cover ? (
+              <button type="button" className="btn-ghost" onClick={() => setCover(null)}>
+                Use poster
+              </button>
+            ) : null}
+          </div>
+          <p className="muted-copy event-new-hint">Square images work best (1080 × 1080). JPG, PNG or WebP.</p>
         </article>
       </div>
     </section>

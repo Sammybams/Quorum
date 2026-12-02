@@ -2,12 +2,23 @@
 
 import { FormEvent, useState } from "react";
 
+import AddToCalendar from "@/components/events/add-to-calendar";
 import { apiPost } from "@/lib/api";
 
-export default function PublicEventRsvpForm({ workspaceSlug, eventSlug }: { workspaceSlug: string; eventSlug: string }) {
+type Props = {
+  workspaceSlug: string;
+  eventSlug: string;
+  title: string;
+  startsAt: string;
+  venue?: string | null;
+  description?: string | null;
+  path: string;
+};
+
+export default function PublicEventRsvpForm({ workspaceSlug, eventSlug, title, startsAt, venue, description, path }: Props) {
   const [fullName, setFullName] = useState("");
   const [email, setEmail] = useState("");
-  const [message, setMessage] = useState<string | null>(null);
+  const [confirmedName, setConfirmedName] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
 
@@ -15,15 +26,12 @@ export default function PublicEventRsvpForm({ workspaceSlug, eventSlug }: { work
     event.preventDefault();
     setLoading(true);
     setError(null);
-    setMessage(null);
     try {
       await apiPost(`/public/w/${workspaceSlug}/e/${eventSlug}/rsvp`, {
         full_name: fullName.trim(),
         email: email.trim().toLowerCase(),
       });
-      setMessage("RSVP confirmed.");
-      setFullName("");
-      setEmail("");
+      setConfirmedName(fullName.trim().split(/\s+/)[0] || "you");
     } catch (err) {
       setError(err instanceof Error ? err.message : "Unable to RSVP.");
     } finally {
@@ -31,20 +39,32 @@ export default function PublicEventRsvpForm({ workspaceSlug, eventSlug }: { work
     }
   }
 
+  if (confirmedName) {
+    return (
+      <div className="event-rsvp-done">
+        <span className="event-rsvp-done-icon material-symbols-outlined" aria-hidden="true">
+          check
+        </span>
+        <h3>You&apos;re going, {confirmedName}!</h3>
+        <p>Your spot is saved. Add it to your calendar so you don&apos;t miss it.</p>
+        <AddToCalendar title={title} slug={eventSlug} startsAt={startsAt} venue={venue} description={description} path={path} compact />
+      </div>
+    );
+  }
+
   return (
-    <form className="form-stack" onSubmit={submit}>
+    <form className="event-rsvp-form" onSubmit={submit}>
       <label>
-        Full name
-        <input value={fullName} onChange={(event) => setFullName(event.target.value)} required />
+        <span>Your name</span>
+        <input value={fullName} onChange={(event) => setFullName(event.target.value)} placeholder="e.g. Ada Obi" autoComplete="name" minLength={2} required />
       </label>
       <label>
-        Email
-        <input type="email" value={email} onChange={(event) => setEmail(event.target.value)} required />
+        <span>Email</span>
+        <input type="email" value={email} onChange={(event) => setEmail(event.target.value)} placeholder="you@example.com" autoComplete="email" required />
       </label>
-      {message ? <p className="form-success">{message}</p> : null}
       {error ? <p className="form-error">{error}</p> : null}
-      <button className="btn-primary" disabled={loading} type="submit">
-        {loading ? "Submitting..." : "RSVP"}
+      <button className="btn-primary event-rsvp-submit" disabled={loading} type="submit">
+        {loading ? "Saving your spot…" : "Count me in"}
       </button>
     </form>
   );

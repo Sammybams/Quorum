@@ -189,6 +189,11 @@ class EventUpdate(BaseModel):
     thumbnail_url: str | None = None
 
 
+class EventCoverUpload(BaseModel):
+    # A data URL from the browser (the page resizes the image first), e.g. "data:image/jpeg;base64,...".
+    data_url: str = Field(min_length=32, max_length=4_000_000)
+
+
 class EventAttendeeCreate(BaseModel):
     full_name: str = Field(min_length=2, max_length=120)
     email: str
@@ -208,6 +213,7 @@ class EventAttendeeOut(BaseModel):
 
 class EventDetailOut(EventOut):
     attendees: list[EventAttendeeOut] = Field(default_factory=list)
+    can_view_attendees: bool = False
 
 
 class EventAnalyticsPoint(BaseModel):

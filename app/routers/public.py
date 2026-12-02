@@ -2,7 +2,7 @@ from datetime import datetime
 from urllib.parse import urlparse
 from uuid import uuid4
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Response
 
 from .. import schemas
 from ..database import DESC, MongoStore, get_db
@@ -115,6 +115,19 @@ def _rsvp(db: MongoStore, event, payload: schemas.EventAttendeeCreate) -> schema
         status=attendee.get("status", "registered"),
         rsvp_at=attendee.rsvp_at,
         checked_in_at=attendee.get("checked_in_at"),
+    )
+
+
+@router.get("/events/{event_id}/cover")
+def event_cover(event_id: int, db: MongoStore = Depends(get_db)):
+    cover = db.find_one("event_covers", {"event_id": event_id})
+    if not cover:
+        raise HTTPException(status_code=404, detail="Cover not found")
+    return Response(
+        content=bytes(cover["data"]),
+        media_type=cover.get("content_type", "image/jpeg"),
+        # URLs carry ?v=<upload time>, so a cached copy never goes stale.
+        headers={"Cache-Control": "public, max-age=31536000, immutable", "X-Content-Type-Options": "nosniff"},
     )
 
 

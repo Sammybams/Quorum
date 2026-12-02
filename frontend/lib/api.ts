@@ -38,6 +38,20 @@ export async function apiPatch<TResponse, TPayload>(path: string, payload: TPayl
   return res.json() as Promise<TResponse>;
 }
 
+export async function apiPut<TResponse, TPayload>(path: string, payload: TPayload): Promise<TResponse> {
+  const res = await fetchWithRefresh(`${API_BASE_URL}${path}`, {
+    method: "PUT",
+    headers: { "Content-Type": "application/json", ...authHeaders() },
+    body: JSON.stringify(payload),
+  });
+
+  if (!res.ok) {
+    throw new Error(await readError(res));
+  }
+
+  return res.json() as Promise<TResponse>;
+}
+
 export async function apiDelete(path: string): Promise<void> {
   const res = await fetchWithRefresh(`${API_BASE_URL}${path}`, {
     method: "DELETE",
