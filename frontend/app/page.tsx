@@ -18,7 +18,7 @@ const valueCards = [
   },
   {
     title: "AI assistance",
-    text: "Use Claude to turn transcripts into minutes and action items that leaders can actually work from.",
+    text: "Use AI to turn transcripts into minutes and action items that leaders can actually work from.",
   },
 ];
 
@@ -89,7 +89,7 @@ const workflowCards = [
       { label: "Attendees", value: "14" },
       { label: "Actions", value: "6" },
     ],
-    items: ["Create agenda and quorum flow", "Sync transcript from integrations", "Publish Claude-generated minutes"],
+    items: ["Create agenda and quorum flow", "Sync transcript from integrations", "Publish AI-drafted minutes"],
   },
   {
     title: "Member operations",
@@ -110,7 +110,7 @@ const resourceCards = [
   },
   {
     title: "Meetings to minutes",
-    text: "Run a meeting, sync or paste a transcript, and publish Claude-generated minutes with action items.",
+    text: "Run a meeting, sync or paste a transcript, and publish AI-drafted minutes with action items.",
   },
   {
     title: "Treasury workflows",
@@ -221,7 +221,7 @@ export default function HomePage() {
                   <article className="stitch-app-panel">
                     <div className="stitch-app-panel-head">
                       <strong>Minutes assistant</strong>
-                      <span>Claude ready</span>
+                      <span>AI ready</span>
                     </div>
                     <div className="stitch-mini-chart">
                       <span style={{ height: "36%" }} />
