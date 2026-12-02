@@ -482,25 +482,6 @@ export default function BudgetsPage({ params }: { params: { workspaceSlug: strin
                                 {lineRemaining < 0 ? `${naira(-lineRemaining)} over` : `${naira(lineRemaining)} left`}
                               </small>
                             </div>
-                            <form className="budget-spend-form" onSubmit={(event) => logSpend(event, line.id)}>
-                              <input
-                                type="number"
-                                min="1"
-                                placeholder="Amount"
-                                value={spend[line.id]?.amount || ""}
-                                onChange={(event) => setSpend({ ...spend, [line.id]: { amount: event.target.value, note: spend[line.id]?.note || "" } })}
-                                aria-label={`Spend amount for ${line.name}`}
-                              />
-                              <input
-                                placeholder="What for? (optional)"
-                                value={spend[line.id]?.note || ""}
-                                onChange={(event) => setSpend({ ...spend, [line.id]: { amount: spend[line.id]?.amount || "", note: event.target.value } })}
-                                aria-label={`Spend note for ${line.name}`}
-                              />
-                              <button type="submit" className="btn-secondary" disabled={working || !Number(spend[line.id]?.amount)}>
-                                Log spend
-                              </button>
-                            </form>
                             <div className="budget-line-actions">
                               <button type="button" className="icon-btn" onClick={() => toggleHistory(line.id)} aria-label={`Spend history for ${line.name}`} title="Spend history">
                                 <span className="material-symbols-outlined" aria-hidden="true">
@@ -518,6 +499,33 @@ export default function BudgetsPage({ params }: { params: { workspaceSlug: strin
                                 </span>
                               </button>
                             </div>
+                            <form className="budget-spend-form" onSubmit={(event) => logSpend(event, line.id)}>
+                              <label className="budget-spend-amount">
+                                <span>NGN</span>
+                                <input
+                                  type="number"
+                                  min="1"
+                                  inputMode="decimal"
+                                  placeholder="Amount spent"
+                                  value={spend[line.id]?.amount || ""}
+                                  onChange={(event) => setSpend({ ...spend, [line.id]: { amount: event.target.value, note: spend[line.id]?.note || "" } })}
+                                  aria-label={`Amount spent on ${line.name}`}
+                                />
+                              </label>
+                              <input
+                                className="budget-spend-note"
+                                placeholder="What was it for? e.g. Bus hire (optional)"
+                                value={spend[line.id]?.note || ""}
+                                onChange={(event) => setSpend({ ...spend, [line.id]: { amount: spend[line.id]?.amount || "", note: event.target.value } })}
+                                aria-label={`What the spend on ${line.name} was for (optional)`}
+                              />
+                              <button type="submit" className="btn-secondary" disabled={working || !Number(spend[line.id]?.amount)}>
+                                <span className="material-symbols-outlined" aria-hidden="true">
+                                  add
+                                </span>
+                                Log spend
+                              </button>
+                            </form>
                           </div>
                         )}
 
