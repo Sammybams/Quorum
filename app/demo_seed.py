@@ -601,6 +601,8 @@ def _seed_budgets(db: MongoStore, workspace: models.Workspace) -> None:
         )
 
     if db.find_many("budget_lines", {"budget_id": budget.id}, limit=1):
+        # Repair lines seeded before workspace_id was stored (logging spend on them failed).
+        db.update_many("budget_lines", {"budget_id": budget.id, "workspace_id": {"$exists": False}}, {"workspace_id": workspace.id})
         return
 
     lines = [
@@ -615,6 +617,7 @@ def _seed_budgets(db: MongoStore, workspace: models.Workspace) -> None:
             "budget_lines",
             {
                 "budget_id": budget.id,
+                "workspace_id": workspace.id,
                 "name": name,
                 "planned_amount": planned_amount,
                 "actual_amount": actual_amount,
@@ -626,6 +629,8 @@ def _seed_budgets(db: MongoStore, workspace: models.Workspace) -> None:
                 "expenditures",
                 {
                     "budget_line_id": line.id,
+                    "budget_id": budget.id,
+                    "workspace_id": workspace.id,
                     "amount": actual_amount,
                     "notes": "Demo seeded expenditure",
                     "spent_at": "2026-04-20",
@@ -674,7 +679,7 @@ def _seed_reports(db: MongoStore, workspace: models.Workspace, owner_membership:
 
 
 # Bump when the seed data changes so existing demo workspaces get re-seeded once.
-DEMO_SEED_VERSION = 2
+DEMO_SEED_VERSION = 3
 
 
 def ensure_demo_workspace(db: MongoStore) -> tuple[models.Workspace, models.WorkspaceMember]:
