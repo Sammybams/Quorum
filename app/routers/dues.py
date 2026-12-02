@@ -56,22 +56,31 @@ def create_manual_payment(
     cycle = db.find_one("dues_cycles", {"workspace_id": workspace_id, "id": cycle_id})
     if not cycle:
         raise HTTPException(status_code=404, detail="Dues cycle not found")
+    if payload.member_id is not None and not db.find_one(
+        "workspace_members", {"workspace_id": workspace_id, "id": payload.member_id}
+    ):
+        raise HTTPException(status_code=404, detail="Member not found")
+    if payload.mark_paid and "dues.confirm_payment" not in _membership.role.permissions:
+        raise HTTPException(status_code=403, detail="You can record the payment, but confirming it needs the confirm-payments permission.")
 
+    now = datetime.utcnow()
     payment = db.insert(
         "dues_payments",
         {
             "workspace_id": workspace_id,
             "cycle_id": cycle_id,
             "member_id": payload.member_id,
-            "amount": payload.amount,
+            "amount": payload.amount or cycle.amount,
             "method": payload.method,
             "gateway_ref": payload.gateway_ref,
             "receipt_url": payload.receipt_url,
-            "status": "pending" if payload.method == "manual" else "initiated",
-            "confirmed_by_user_id": None,
-            "confirmed_at": None,
+            "status": "paid" if payload.mark_paid else ("pending" if payload.method == "manual" else "initiated"),
+            "confirmed_by_user_id": _membership.user_id if payload.mark_paid else None,
+            "confirmed_at": now if payload.mark_paid else None,
         },
     )
+    if payload.mark_paid and payload.member_id is not None:
+        db.update_one("workspace_members", {"id": payload.member_id, "workspace_id": workspace_id}, {"dues_status": "paid"})
     return _payment_out(db, payment)
 
 
@@ -87,6 +96,8 @@ def initialize_dues_checkout(
     if not cycle:
         raise HTTPException(status_code=404, detail="Dues cycle not found")
 
+    if not payload.member_id and not (payload.email or "").strip():
+        raise HTTPException(status_code=422, detail="Choose a member (or enter a payer email) to create a payment link.")
     member = None
     if payload.member_id:
         member = db.find_one("workspace_members", {"workspace_id": workspace_id, "id": payload.member_id})
@@ -150,7 +161,7 @@ def confirm_dues_payment(
     payment["confirmed_at"] = datetime.utcnow()
     db.save("dues_payments", payment)
     if payment.get("member_id"):
-        db.update_one("workspace_members", {"id": payment.member_id}, {"dues_status": "paid"})
+        db.update_one("workspace_members", {"id": payment.member_id, "workspace_id": workspace_id}, {"dues_status": "paid"})
     return _payment_out(db, payment)
 
 
