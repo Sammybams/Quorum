@@ -1,4 +1,5 @@
 from concurrent.futures import ThreadPoolExecutor
+from datetime import datetime, timedelta
 
 from fastapi import APIRouter, Depends, HTTPException
 
@@ -67,6 +68,8 @@ def get_workspace_overview(
     wid = workspace.id
     active_filter = {"workspace_id": wid, "status": "active"}
     newest = [("created_at", DESC)]
+    # Event times are wall-clock strings in WAT ("YYYY-MM-DD HH:MM"), which sort as text.
+    today = (datetime.utcnow() + timedelta(hours=1)).strftime("%Y-%m-%d")
     # The queries below are independent, so run them concurrently: the dashboard then costs
     # roughly one database round trip of latency instead of ~20 sequential ones.
     queries = {
@@ -81,7 +84,11 @@ def get_workspace_overview(
         "pending_tasks": lambda: db.count("tasks", {"workspace_id": wid, "status": {"$in": ["todo", "in_progress"]}}),
         "meetings_count": lambda: db.count("meetings", {"workspace_id": wid}),
         "events": lambda: db.find_many("events", {"workspace_id": wid}, sort=newest, limit=4),
-        "payments": lambda: db.find_many("dues_payments", {"workspace_id": wid}, sort=newest, limit=3),
+        "upcoming_events": lambda: db.find_many(
+            "events", {"workspace_id": wid, "starts_at": {"$gte": today}}, sort=[("starts_at", 1)], limit=4
+        ),
+        "payments": lambda: db.find_many("dues_payments", {"workspace_id": wid}, sort=newest, limit=5),
+        "meetings": lambda: db.find_many("meetings", {"workspace_id": wid}, sort=newest, limit=3),
         "announcements_recent": lambda: db.find_many("announcements", {"workspace_id": wid}, sort=newest, limit=3),
         "announcements_published": lambda: db.find_many(
             "announcements",
@@ -102,22 +109,43 @@ def get_workspace_overview(
     latest_report = data["reports"]
     recent_activity = []
 
+    payments = data["payments"]
+    # Names for the payment rows: members and cycles together, then the members' users.
+    member_ids = [p.get("member_id") for p in payments if p.get("member_id")]
+    members_future = _overview_pool.submit(
+        db.find_many, "workspace_members", {"workspace_id": wid, "id": {"$in": member_ids}}
+    )
+    cycles_future = _overview_pool.submit(
+        db.find_many, "dues_cycles", {"workspace_id": wid, "id": {"$in": [p.cycle_id for p in payments]}}
+    )
+    payer_members = {member.id: member for member in members_future.result()} if member_ids else {}
+    user_ids = [m.user_id for m in payer_members.values() if m.get("user_id")]
+    payer_users = {user.id: user for user in db.find_many("users", {"id": {"$in": user_ids}})} if user_ids else {}
+    cycle_names = {cycle.id: cycle.name for cycle in cycles_future.result()}
+
     for event in data["events"][:3]:
         recent_activity.append(
             schemas.RecentActivityItem(
                 type="event",
                 title=event.title,
-                description=f"Event scheduled for {event.starts_at}",
+                description=f"{event.get('rsvp_count', 0)} RSVPs",
                 created_at=event.created_at,
+                entity_id=event.id,
             )
         )
-    for payment in data["payments"]:
+    for payment in payments:
+        member = payer_members.get(payment.get("member_id"))
+        user = payer_users.get(member.get("user_id")) if member else None
         recent_activity.append(
             schemas.RecentActivityItem(
                 type="dues_payment",
-                title="Dues payment recorded",
+                title=cycle_names.get(payment.cycle_id, "Dues payment"),
                 description=f"NGN {payment.amount:,.0f} · {payment.status}",
                 created_at=payment.created_at,
+                entity_id=payment.cycle_id,
+                actor=user.full_name if user else None,
+                amount=payment.amount,
+                status=payment.status,
             )
         )
     for announcement in data["announcements_recent"]:
@@ -127,6 +155,19 @@ def get_workspace_overview(
                 title=announcement.title,
                 description=announcement.get("status", "published").title(),
                 created_at=announcement.created_at,
+                entity_id=announcement.id,
+                status=announcement.get("status", "published"),
+            )
+        )
+    for meeting in data["meetings"]:
+        recent_activity.append(
+            schemas.RecentActivityItem(
+                type="meeting",
+                title=meeting.title,
+                description=f"Scheduled for {meeting.get('scheduled_for', '')}".strip(),
+                created_at=meeting.created_at,
+                entity_id=meeting.id,
+                status=meeting.get("status"),
             )
         )
     if latest_report:
@@ -137,9 +178,11 @@ def get_workspace_overview(
                 title=report.title,
                 description=f"{report.get('overall_grade') or report.get('status', 'pending').title()} report",
                 created_at=report.get("generated_at") or report.created_at,
+                entity_id=report.id,
+                status=report.get("status"),
             )
         )
-    recent_activity = sorted(recent_activity, key=lambda item: item.created_at, reverse=True)[:6]
+    recent_activity = sorted(recent_activity, key=lambda item: item.created_at, reverse=True)[:12]
 
     return schemas.WorkspaceOverview(
         workspace=workspace,
@@ -157,6 +200,7 @@ def get_workspace_overview(
             meetings=data["meetings_count"],
         ),
         recent_events=data["events"],
+        upcoming_events=data["upcoming_events"],
         active_campaigns=data["campaigns"],
         dues_cycles=data["dues_cycles"],
         links=data["links"],
