@@ -12,6 +12,7 @@ Usage:
 
 from __future__ import annotations
 
+import hmac
 import math
 import os
 import threading
@@ -23,6 +24,8 @@ _lock = threading.Lock()
 _buckets: dict[tuple[str, str], tuple[float, int]] = {}  # (scope, key) -> (window_start, count)
 _last_sweep = 0.0
 _ENABLED = os.getenv("RATE_LIMITS", "on").strip().lower() not in {"off", "0", "false"}
+# Shared with the Next.js frontend, whose /api/backend proxy reports each visitor's IP.
+_PROXY_SECRET = os.getenv("INTERNAL_PROXY_SECRET", "")
 
 
 class RateLimited(Exception):
@@ -34,10 +37,19 @@ class RateLimited(Exception):
 def client_ip(request: Request) -> str:
     """The caller's IP.
 
+    Calls from the Quorum frontend's proxy carry the visitor's IP in X-Quorum-Client-IP, trusted
+    only alongside the shared INTERNAL_PROXY_SECRET (otherwise every visitor would share the
+    frontend's IP).
+
     Render's edge runs on Cloudflare, which sets CF-Connecting-IP / True-Client-IP itself
     (a client can't override them). Otherwise use the last X-Forwarded-For entry, the one
     the nearest proxy added; earlier entries can be forged by the client.
     """
+    if _PROXY_SECRET:
+        sent = request.headers.get("x-quorum-proxy-secret", "")
+        forwarded_for = request.headers.get("x-quorum-client-ip", "").strip()
+        if forwarded_for and hmac.compare_digest(sent.encode(), _PROXY_SECRET.encode()):
+            return forwarded_for
     for header in ("cf-connecting-ip", "true-client-ip"):
         value = request.headers.get(header, "").strip()
         if value:
