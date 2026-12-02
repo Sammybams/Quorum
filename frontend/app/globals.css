@@ -29,6 +29,8 @@
   --primary-button: #1b5ef7;
   --on-primary: #ffffff;
   --pill-neutral-text: #475569;
+  /* Sidebar section titles: quieter than links but still readable (4.5:1+). */
+  --nav-section-label: #64748b;
   --success-bg: #dcfce7;
   --success-border: rgba(22, 163, 74, 0.28);
   --success-text: #166534;
@@ -47,6 +49,7 @@
 }
 
 :root[data-theme="dark"] {
+  --nav-section-label: #94a3b8;
   --primary: #72a0ff;
   --primary-container: #2563eb;
   --primary-soft: rgba(37, 99, 235, 0.18);
@@ -1025,6 +1028,26 @@ select:-webkit-autofill {
   min-height: 0;
   overflow-y: auto;
   padding: 8px;
+}
+
+.nav-section {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+
+.nav-section + .nav-section {
+  margin-top: 12px;
+}
+
+.nav-section-label {
+  color: var(--nav-section-label);
+  font-size: 10.5px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  margin: 0;
+  padding: 0 8px 4px;
+  text-transform: uppercase;
 }
 
 .nav-item {
@@ -3609,9 +3632,17 @@ select:-webkit-autofill {
   }
 
   .nav-list {
+    display: flex;
+    overflow: visible;
+  }
+
+  .nav-section {
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
-    overflow: visible;
+  }
+
+  .nav-section-label {
+    grid-column: 1 / -1;
   }
 
   .metrics-grid {
@@ -3694,7 +3725,7 @@ select:-webkit-autofill {
 
   .form-two,
   .metrics-grid,
-  .nav-list {
+  .nav-section {
     grid-template-columns: 1fr;
   }
 

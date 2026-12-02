@@ -9,20 +9,43 @@ import ThemeToggle from "@/components/theme-toggle";
 import { apiPost } from "@/lib/api";
 import { clearSession, readSession, saveSession, type QuorumSession, type QuorumWorkspace } from "@/lib/session";
 
-const navItems = [
-  { label: "Dashboard", icon: "dashboard", href: "dashboard" },
-  { label: "Members", icon: "group", href: "members" },
-  { label: "Events", icon: "event", href: "events" },
-  { label: "Meetings", icon: "groups_3", href: "meetings" },
-  { label: "Fundraising", icon: "payments", href: "campaigns" },
-  { label: "Dues", icon: "receipt_long", href: "dues" },
-  { label: "Budgets", icon: "account_balance", href: "budgets" },
-  { label: "Reports", icon: "analytics", href: "reports" },
-  { label: "Tasks", icon: "checklist", href: "tasks" },
-  { label: "Links", icon: "link", href: "links" },
-  { label: "Announcements", icon: "campaign", href: "announcements" },
-  { label: "Integrations", icon: "hub", href: "settings/integrations" },
-  { label: "Settings", icon: "settings", href: "settings/roles" },
+type NavItem = { label: string; icon: string; href: string };
+
+// Grouped by what a student body does; a section with no title sits at the top.
+const navSections: { title?: string; items: NavItem[] }[] = [
+  { items: [{ label: "Dashboard", icon: "dashboard", href: "dashboard" }] },
+  {
+    title: "Community",
+    items: [
+      { label: "Members", icon: "group", href: "members" },
+      { label: "Events", icon: "event", href: "events" },
+      { label: "Announcements", icon: "campaign", href: "announcements" },
+      { label: "Links", icon: "link", href: "links" },
+    ],
+  },
+  {
+    title: "Governance",
+    items: [
+      { label: "Meetings", icon: "groups_3", href: "meetings" },
+      { label: "Tasks", icon: "checklist", href: "tasks" },
+      { label: "Reports", icon: "analytics", href: "reports" },
+    ],
+  },
+  {
+    title: "Finance",
+    items: [
+      { label: "Dues", icon: "receipt_long", href: "dues" },
+      { label: "Fundraising", icon: "payments", href: "campaigns" },
+      { label: "Budgets", icon: "account_balance", href: "budgets" },
+    ],
+  },
+  {
+    title: "Workspace",
+    items: [
+      { label: "Integrations", icon: "hub", href: "settings/integrations" },
+      { label: "Settings", icon: "settings", href: "settings/roles" },
+    ],
+  },
 ];
 
 export default function WorkspaceLayout({
@@ -156,29 +179,34 @@ export default function WorkspaceLayout({
         </Link>
 
         <nav className="nav-list" aria-label="Workspace">
-          {navItems.map((item) => {
-            const href = `${base}/${item.href}`;
-            // "Settings" covers every settings page except Integrations, which has its own entry.
-            const isActive =
-              item.href === "settings/roles"
-                ? pathname.startsWith(`${base}/settings/`) && !pathname.startsWith(`${base}/settings/integrations`)
-                : pathname === href || pathname.startsWith(`${href}/`);
+          {navSections.map((section) => (
+            <div key={section.title || "home"} className="nav-section" role="group" aria-label={section.title}>
+              {section.title ? <p className="nav-section-label">{section.title}</p> : null}
+              {section.items.map((item) => {
+                const href = `${base}/${item.href}`;
+                // "Settings" covers every settings page except Integrations, which has its own entry.
+                const isActive =
+                  item.href === "settings/roles"
+                    ? pathname.startsWith(`${base}/settings/`) && !pathname.startsWith(`${base}/settings/integrations`)
+                    : pathname === href || pathname.startsWith(`${href}/`);
 
-            return (
-              <Link
-                key={item.href}
-                className={`nav-item ${isActive ? "active" : ""}`}
-                href={href}
-                prefetch
-                aria-current={isActive ? "page" : undefined}
-              >
-                <span className="material-symbols-outlined" aria-hidden="true">
-                  {item.icon}
-                </span>
-                <span>{item.label}</span>
-              </Link>
-            );
-          })}
+                return (
+                  <Link
+                    key={item.href}
+                    className={`nav-item ${isActive ? "active" : ""}`}
+                    href={href}
+                    prefetch
+                    aria-current={isActive ? "page" : undefined}
+                  >
+                    <span className="material-symbols-outlined" aria-hidden="true">
+                      {item.icon}
+                    </span>
+                    <span>{item.label}</span>
+                  </Link>
+                );
+              })}
+            </div>
+          ))}
         </nav>
 
         <div className="side-nav-actions">
