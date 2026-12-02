@@ -66,7 +66,7 @@ def create_member(
     return _member_out(db, membership)
 
 
-def _member_filter(db: MongoStore, workspace_id: int, q: str | None) -> dict:
+def member_filter(db: MongoStore, workspace_id: int, q: str | None) -> dict:
     query: dict = {"workspace_id": workspace_id}
     if q and q.strip():
         user_ids = db.collection("workspace_members").distinct("user_id", {"workspace_id": workspace_id})
@@ -77,7 +77,7 @@ def _member_filter(db: MongoStore, workspace_id: int, q: str | None) -> dict:
     return query
 
 
-def _members_out(db: MongoStore, memberships) -> list[schemas.WorkspaceMemberOut]:
+def members_out(db: MongoStore, memberships) -> list[schemas.WorkspaceMemberOut]:
     users = db.find_by_ids("users", (m.user_id for m in memberships))
     roles = db.find_by_ids("roles", (m.role_id for m in memberships))
     return [
@@ -94,7 +94,7 @@ def _workspace_or_404(db: MongoStore, workspace_id: int):
     return workspace
 
 
-_MEMBER_SORT = [("joined_at", DESC), ("created_at", DESC), ("id", DESC)]  # id keeps pages stable on ties
+MEMBER_SORT = [("joined_at", DESC), ("created_at", DESC), ("id", DESC)]  # id keeps pages stable on ties
 
 
 @router.get("", response_model=schemas.Page[schemas.WorkspaceMemberOut])
@@ -106,10 +106,10 @@ def list_members(
     _membership=Depends(require_workspace_permission("members.view")),
 ):
     sync_workspace_members_from_legacy(db, _workspace_or_404(db, workspace_id))
-    query = _member_filter(db, workspace_id, q)
-    memberships = db.find_many("workspace_members", query, sort=_MEMBER_SORT, limit=page.limit, skip=page.offset)
+    query = member_filter(db, workspace_id, q)
+    memberships = db.find_many("workspace_members", query, sort=MEMBER_SORT, limit=page.limit, skip=page.offset)
     return schemas.Page(
-        items=_members_out(db, memberships), total=db.count("workspace_members", query), limit=page.limit, offset=page.offset
+        items=members_out(db, memberships), total=db.count("workspace_members", query), limit=page.limit, offset=page.offset
     )
 
 
@@ -122,11 +122,11 @@ def export_members(
     """Every member as CSV (the list page only loads one page at a time)."""
     workspace = _workspace_or_404(db, workspace_id)
     sync_workspace_members_from_legacy(db, workspace)
-    memberships = db.find_many("workspace_members", {"workspace_id": workspace_id}, sort=_MEMBER_SORT)
+    memberships = db.find_many("workspace_members", {"workspace_id": workspace_id}, sort=MEMBER_SORT)
     buffer = io.StringIO()
     writer = csv.writer(buffer)
     writer.writerow(["Name", "Level", "Role", "Dues", "Email"])
-    for member in _members_out(db, memberships):
+    for member in members_out(db, memberships):
         writer.writerow([member.full_name, member.level or "", member.role, member.dues_status, member.email])
     return Response(
         content=buffer.getvalue(),

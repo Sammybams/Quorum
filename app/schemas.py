@@ -160,6 +160,44 @@ class DuesPaymentOut(BaseModel):
     created_at: datetime
 
 
+class DuesRosterEntry(BaseModel):
+    member_id: int
+    full_name: str
+    email: str | None = None
+    status: Literal["paid", "pending", "unpaid"]
+    # The payment to confirm when status is "pending".
+    pending_payment_id: int | None = None
+
+
+class DuesRosterCounts(BaseModel):
+    all: int = 0
+    paid: int = 0
+    pending: int = 0
+    unpaid: int = 0
+
+
+class DuesRosterPage(Page[DuesRosterEntry]):
+    """Members for one cycle, unpaid first. `counts` ignores the status filter so the tabs stay filled."""
+
+    counts: DuesRosterCounts
+
+
+class DuesCycleSummary(BaseModel):
+    cycle_id: int
+    paid_members: int
+    pending_members: int
+    collected: float
+    expected: float
+
+
+class DuesSummaryOut(BaseModel):
+    member_count: int
+    total_collected: float
+    paid_payments: int
+    pending_payments: int
+    cycles: list[DuesCycleSummary]
+
+
 class DuesPaymentCheckoutResponse(BaseModel):
     payment: DuesPaymentOut
     payment_reference: str
