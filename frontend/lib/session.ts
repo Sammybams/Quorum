@@ -6,9 +6,10 @@ export type QuorumSession = {
   member_role: string;
   user_id?: number;
   role_key?: string;
+  token_type?: string;
+  /** Only on sessions saved by older versions; tokens now live in httpOnly cookies. */
   access_token?: string;
   refresh_token?: string;
-  token_type?: string;
   workspaces?: QuorumWorkspace[];
 };
 
@@ -23,25 +24,21 @@ export type QuorumWorkspace = {
 
 const SESSION_KEY = "quorum_session";
 const LAST_WORKSPACE_KEY = "quorum_last_workspace";
-// Mirrors the access token into a cookie so server-rendered workspace pages can call the API as the user.
+// Cookie set (httpOnly) by /api/backend when the user signs in; server components read it.
 export const ACCESS_TOKEN_COOKIE = "quorum_access_token";
 
-function writeAccessTokenCookie(token: string | undefined) {
-  const secure = window.location.protocol === "https:" ? "; Secure" : "";
-  if (token) {
-    document.cookie = `${ACCESS_TOKEN_COOKIE}=${encodeURIComponent(token)}; Path=/; Max-Age=${60 * 60 * 24}; SameSite=Lax${secure}`;
-  } else {
-    document.cookie = `${ACCESS_TOKEN_COOKIE}=; Path=/; Max-Age=0; SameSite=Lax${secure}`;
-  }
-}
-
+/**
+ * Stores who is signed in and to which workspace, for the UI. The tokens themselves are
+ * kept in httpOnly cookies by /api/backend and never stored here.
+ */
 export function saveSession(session: QuorumSession) {
   if (typeof window === "undefined") {
     return;
   }
 
-  window.localStorage.setItem(SESSION_KEY, JSON.stringify(session));
-  writeAccessTokenCookie(session.access_token);
+  // eslint-disable-next-line @typescript-eslint/no-unused-vars
+  const { access_token, refresh_token, ...profile } = session;
+  window.localStorage.setItem(SESSION_KEY, JSON.stringify(profile));
   if (session.workspace_slug) {
     window.localStorage.setItem(LAST_WORKSPACE_KEY, session.workspace_slug);
   }
@@ -71,11 +68,6 @@ export function clearSession() {
   }
 
   window.localStorage.removeItem(SESSION_KEY);
-  writeAccessTokenCookie(undefined);
-}
-
-export function readAccessToken(): string | null {
-  return readSession()?.access_token || null;
 }
 
 export function readLastWorkspaceSlug(): string {

@@ -1,6 +1,7 @@
 import { clearSession, readSession, saveSession, type QuorumSession } from "./session";
 
-const API_BASE_URL = process.env.NEXT_PUBLIC_API_BASE_URL || "http://localhost:8000/api/v1";
+// Everything goes through the Next.js proxy, which adds the sign-in cookie (see app/api/backend).
+const API_BASE_URL = "/api/backend";
 
 export async function apiGet<T>(path: string): Promise<T> {
   const res = await fetchWithRefresh(`${API_BASE_URL}${path}`, { cache: "no-store", headers: authHeaders() });
@@ -84,7 +85,7 @@ async function readError(res: Response) {
 
 async function fetchWithRefresh(input: string, init: RequestInit, allowRefresh = true): Promise<Response> {
   const res = await fetch(input, init);
-  if (res.status !== 401 || !allowRefresh || typeof window === "undefined") {
+  if (res.status !== 401 || !allowRefresh || typeof window === "undefined" || input.endsWith("/auth/login")) {
     return res;
   }
 
@@ -93,19 +94,7 @@ async function fetchWithRefresh(input: string, init: RequestInit, allowRefresh =
     return res;
   }
 
-  const nextHeaders = new Headers(init.headers || {});
-  const auth = authHeaders();
-  if (auth instanceof Headers) {
-    auth.forEach((value, key) => nextHeaders.set(key, value));
-  } else {
-    Object.entries(auth).forEach(([key, value]) => {
-      if (typeof value === "string") {
-        nextHeaders.set(key, value);
-      }
-    });
-  }
-
-  return fetchWithRefresh(input, { ...init, headers: nextHeaders }, false);
+  return fetchWithRefresh(input, init, false);
 }
 
 let refreshInFlight: Promise<boolean> | null = null;
@@ -123,15 +112,12 @@ export function refreshSession(): Promise<boolean> {
 
 async function doRefreshSession(): Promise<boolean> {
   const session = readSession();
-  if (!session?.refresh_token) {
-    clearSession();
-    return false;
-  }
-
+  // The refresh token is in an httpOnly cookie. A session saved by an older version still has
+  // it in localStorage: send it once so the proxy can move it into the cookie.
   const res = await fetch(`${API_BASE_URL}/auth/refresh-token`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ refresh_token: session.refresh_token }),
+    body: JSON.stringify(session?.refresh_token ? { refresh_token: session.refresh_token } : {}),
   });
 
   if (!res.ok) {
@@ -141,9 +127,9 @@ async function doRefreshSession(): Promise<boolean> {
 
   const refreshed = (await res.json()) as QuorumSession;
   saveSession({
-    ...session,
+    ...(session || {}),
     ...refreshed,
-    workspaces: refreshed.workspaces || session.workspaces,
+    workspaces: refreshed.workspaces || session?.workspaces,
   });
   return true;
 }
@@ -163,17 +149,9 @@ export async function apiDownload(path: string, filename: string): Promise<void>
   URL.revokeObjectURL(url);
 }
 
+// The proxy attaches the sign-in cookie; nothing to add here. Kept so call sites stay simple.
 function authHeaders(): HeadersInit {
-  if (typeof window === "undefined") {
-    return {};
-  }
-
-  try {
-    const token = readSession()?.access_token;
-    return token ? { Authorization: `Bearer ${token}` } : {};
-  } catch {
-    return {};
-  }
+  return {};
 }
 
 /** Ask the Next server to drop its cached copy of an event's public page (best effort). */

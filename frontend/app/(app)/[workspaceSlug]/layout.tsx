@@ -85,7 +85,7 @@ export default function WorkspaceLayout({
 
   useEffect(() => {
     const current = readSession();
-    if (!current?.access_token) {
+    if (!current?.workspace_slug) {
       router.replace("/login");
       return;
     }
@@ -126,15 +126,11 @@ export default function WorkspaceLayout({
   }, []);
 
   async function signOut() {
-    if (session?.refresh_token || session?.access_token) {
-      try {
-        await apiPost("/auth/logout", {
-          refresh_token: session?.refresh_token,
-          access_token: session?.access_token,
-        });
-      } catch {
-        // Best effort logout; local signout still proceeds.
-      }
+    try {
+      // The proxy revokes the tokens in the cookies and clears them.
+      await apiPost("/auth/logout", session?.refresh_token ? { refresh_token: session.refresh_token } : {});
+    } catch {
+      // Best effort logout; local signout still proceeds.
     }
     clearSession();
     router.push("/login");
