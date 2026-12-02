@@ -7,6 +7,7 @@ from ..database import DESC, MongoStore, get_db
 from ..membership import sync_workspace_members_from_legacy
 from ..rbac import ensure_default_roles, get_current_user, hydrate_user, require_workspace_permission, require_workspace_permission_by_slug
 from ..security import verify_password
+from ..utils.urls import validate_public_slug
 
 router = APIRouter(prefix="/workspaces", tags=["workspaces"])
 # Shared pool for fanning out independent read queries (pymongo clients are thread-safe).
@@ -20,7 +21,7 @@ def create_workspace(
     user=Depends(get_current_user),
 ):
     values = payload.model_dump()
-    values["slug"] = values["slug"].strip().lower()
+    values["slug"] = validate_public_slug(values["slug"], kind="workspace")
     if db.find_one("workspaces", {"slug": values["slug"]}):
         raise HTTPException(status_code=409, detail="Workspace slug already exists")
     workspace = db.insert("workspaces", {**values, "owner_user_id": user.id})
@@ -195,10 +196,12 @@ def update_workspace(
         raise HTTPException(status_code=404, detail="Workspace not found")
 
     values = payload.model_dump(exclude_unset=True)
-    if values.get("slug") and values["slug"] != workspace.slug:
-        if db.find_one("workspaces", {"slug": values["slug"]}):
-            raise HTTPException(status_code=409, detail="Workspace slug already exists")
-        workspace["slug"] = values["slug"].strip().lower()
+    if values.get("slug"):
+        new_slug = validate_public_slug(values["slug"], kind="workspace")
+        if new_slug != workspace.slug:
+            if db.find_one("workspaces", {"slug": new_slug}):
+                raise HTTPException(status_code=409, detail="Workspace slug already exists")
+            workspace["slug"] = new_slug
     if "name" in values and values["name"] is not None:
         workspace["name"] = values["name"].strip()
     if "description" in values:

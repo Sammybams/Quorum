@@ -9,6 +9,7 @@ from ..database import MongoStore, get_db
 from ..demo_seed import ensure_demo_workspace
 from ..membership import sync_workspace_members_from_legacy
 from ..rbac import ensure_default_roles, get_current_user, hydrate_user
+from ..utils.urls import validate_public_slug
 from ..security import (
     create_access_token,
     create_email_token,
@@ -168,7 +169,7 @@ def _create_password_reset(db: MongoStore, user: models.User) -> None:
 
 @router.post("/register", response_model=schemas.AuthLoginResponse, status_code=201)
 def register(payload: schemas.AuthRegisterRequest, db: MongoStore = Depends(get_db)):
-    workspace_slug = payload.workspace_slug.strip().lower()
+    workspace_slug = validate_public_slug(payload.workspace_slug, kind="workspace")
     admin_email = payload.admin_email.strip().lower()
 
     if db.find_one("workspaces", {"slug": workspace_slug}):

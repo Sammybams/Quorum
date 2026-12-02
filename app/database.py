@@ -159,10 +159,23 @@ class MongoStore:
         self.collection("password_reset_tokens").create_index([("token", ASCENDING)], unique=True)
         self.collection("invitations").create_index([("token", ASCENDING)], unique=True)
         self.collection("invite_links").create_index([("token", ASCENDING)], unique=True)
-        self.collection("events").create_index([("slug", ASCENDING)], unique=True)
-        self.collection("event_attendees").create_index([("event_id", ASCENDING), ("member_id", ASCENDING)], unique=True, sparse=True)
+        # Event and campaign slugs are unique per workspace (public URLs are /{workspace}/e/{slug}
+        # and /{workspace}/donate/{slug}). Drop the old platform-wide unique indexes first.
+        self._drop_index_if_exists("events", "slug_1")
+        self._drop_index_if_exists("campaigns", "slug_1")
+        self.collection("events").create_index([("workspace_id", ASCENDING), ("slug", ASCENDING)], unique=True)
+        self.collection("events").create_index([("slug", ASCENDING)])
+        # One RSVP per member per event. Partial (not sparse): guests have no member_id, and a sparse
+        # compound index still indexes them as null, so the second guest RSVP used to fail.
+        self._drop_index_if_exists("event_attendees", "event_id_1_member_id_1", unless_partial=True)
+        self.collection("event_attendees").create_index(
+            [("event_id", ASCENDING), ("member_id", ASCENDING)],
+            unique=True,
+            partialFilterExpression={"member_id": {"$type": "number"}},
+        )
         self.collection("event_attendees").create_index([("event_id", ASCENDING), ("email", ASCENDING)], unique=True, sparse=True)
-        self.collection("campaigns").create_index([("slug", ASCENDING)], unique=True)
+        self.collection("campaigns").create_index([("workspace_id", ASCENDING), ("slug", ASCENDING)], unique=True)
+        self.collection("campaigns").create_index([("slug", ASCENDING)])
         self.collection("contributions").create_index([("gateway_ref", ASCENDING)], unique=True, sparse=True)
         self.collection("dues_payments").create_index([("gateway_ref", ASCENDING)], unique=True, sparse=True)
         self.collection("budgets").create_index([("workspace_id", ASCENDING), ("created_at", DESCENDING)])
@@ -178,6 +191,14 @@ class MongoStore:
         self.collection("notifications").create_index([("workspace_id", ASCENDING), ("user_id", ASCENDING), ("created_at", DESCENDING)])
         self.collection("reports").create_index([("workspace_id", ASCENDING), ("created_at", DESCENDING)])
         self.collection("reports").create_index([("workspace_id", ASCENDING), ("status", ASCENDING)])
+
+    def _drop_index_if_exists(self, collection_name: str, index_name: str, unless_partial: bool = False) -> None:
+        info = self.collection(collection_name).index_information().get(index_name)
+        if info is None:
+            return
+        if unless_partial and info.get("partialFilterExpression"):
+            return
+        self.collection(collection_name).drop_index(index_name)
 
     def next_id(self, collection_name: str) -> int:
         counter = self.collection("counters").find_one_and_update(

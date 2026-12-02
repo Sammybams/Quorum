@@ -7,33 +7,9 @@ from .. import schemas
 from ..database import DESC, MongoStore, get_db
 from ..rbac import require_workspace_permission
 from ..utils.revalidate import revalidate_path
-from ..utils.slugify import slugify, unique_slug
+from ..utils.urls import validate_public_slug
 
 router = APIRouter(prefix="/workspaces/{workspace_id}/links", tags=["links"])
-
-RESERVED_SLUGS = {
-    "api",
-    "dashboard",
-    "login",
-    "register",
-    "signup",
-    "settings",
-    "members",
-    "events",
-    "dues",
-    "fundraising",
-    "campaigns",
-    "announcements",
-    "links",
-    "portal",
-    "donate",
-    "e",
-    "r",
-    "link-expired",
-    "_next",
-    "favicon.ico",
-}
-
 
 def _validate_destination(url: str) -> str:
     parsed = urlparse(url)
@@ -43,10 +19,7 @@ def _validate_destination(url: str) -> str:
 
 
 def _normalize_slug(raw_slug: str) -> str:
-    slug = slugify(raw_slug)
-    if slug in RESERVED_SLUGS:
-        raise HTTPException(status_code=400, detail="That slug is reserved")
-    return slug
+    return validate_public_slug(raw_slug, kind="short link")
 
 
 def _link_or_404(db: MongoStore, workspace_id: int, link_id: int):
@@ -66,7 +39,10 @@ def create_link(
     if not db.find_by_id("workspaces", workspace_id):
         raise HTTPException(status_code=404, detail="Workspace not found")
 
-    slug = unique_slug(db.collection("short_links"), _normalize_slug(payload.slug))
+    slug = _normalize_slug(payload.slug)
+    # Short links are platform-wide; say so instead of silently renaming to "slug-2".
+    if db.find_one("short_links", {"slug": slug}):
+        raise HTTPException(status_code=409, detail=f"The short link '{slug}' is already taken. Try another name.")
     destination_url = _validate_destination(payload.destination_url)
     link = db.insert(
         "short_links",

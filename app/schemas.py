@@ -322,13 +322,9 @@ class LinkOut(LinkCreate):
     @computed_field
     @property
     def short_url(self) -> str:
-        base_url = (
-            os.getenv("APP_URL")
-            or os.getenv("PUBLIC_APP_URL")
-            or os.getenv("FRONTEND_URL")
-            or "http://localhost:3000"
-        )
-        return f"{base_url.rstrip('/')}/{self.slug}"
+        from .utils.urls import app_base_url
+
+        return f"{app_base_url()}/{self.slug}"
 
     model_config = {"from_attributes": True}
 
