@@ -19,7 +19,12 @@ type Integration = {
   metadata: Record<string, string>;
 };
 
-type AIStatus = { available: boolean };
+type AIUsage = { used: number; limit: number; remaining: number; resets_on: string };
+type AIStatus = { available: boolean; usage?: AIUsage };
+
+function resetDate(value: string) {
+  return new Date(`${value}T00:00:00Z`).toLocaleDateString(undefined, { day: "numeric", month: "long", timeZone: "UTC" });
+}
 
 const AI_CAPABILITIES = [
   { icon: "edit_note", text: "Draft minutes and action items from a meeting transcript" },
@@ -328,6 +333,35 @@ function IntegrationsPageContent({ params }: { params: { workspaceSlug: string }
             AI drafting isn&apos;t available right now. Transcripts are kept as drafts you can edit, and reports use Quorum&apos;s
             standard template.
           </p>
+        ) : null}
+
+        {ai?.available && ai.usage ? (
+          <div className="ai-usage">
+            <div className="ai-usage-row">
+              <span>AI drafts this month</span>
+              <strong>
+                {ai.usage.used} of {ai.usage.limit}
+              </strong>
+            </div>
+            <div
+              className="ai-usage-bar"
+              role="progressbar"
+              aria-label="AI drafts used this month"
+              aria-valuemin={0}
+              aria-valuemax={ai.usage.limit}
+              aria-valuenow={Math.min(ai.usage.used, ai.usage.limit)}
+            >
+              <span
+                className={ai.usage.remaining === 0 ? "is-full" : ""}
+                style={{ width: `${ai.usage.limit ? Math.min(100, (ai.usage.used / ai.usage.limit) * 100) : 100}%` }}
+              />
+            </div>
+            <p className="integration-hint">
+              {ai.usage.remaining === 0
+                ? `All used. Minutes stay as editable drafts and reports use the standard template until ${resetDate(ai.usage.resets_on)}.`
+                : `Each AI-written set of minutes or report uses one. Resets on ${resetDate(ai.usage.resets_on)}.`}
+            </p>
+          </div>
         ) : null}
       </article>
     </section>

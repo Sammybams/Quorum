@@ -6353,3 +6353,39 @@ select:-webkit-autofill {
     display: none;
   }
 }
+
+.ai-usage {
+  display: grid;
+  gap: 0.5rem;
+  margin-top: 0.25rem;
+}
+
+.ai-usage-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  font-size: 0.9rem;
+}
+
+.ai-usage-bar {
+  height: 6px;
+  border-radius: 999px;
+  background: var(--surface-highest);
+  overflow: hidden;
+}
+
+.ai-usage-bar span {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--primary);
+}
+
+.ai-usage-bar span.is-full {
+  background: var(--error);
+}
+
+.muted-copy.is-over-limit {
+  color: var(--error);
+  font-weight: 600;
+}
