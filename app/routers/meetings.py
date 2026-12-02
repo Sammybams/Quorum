@@ -3,7 +3,8 @@ from datetime import datetime
 from fastapi import APIRouter, Depends, HTTPException
 
 from .. import schemas
-from ..database import DESC, MongoStore, get_db
+from ..database import DESC, MongoStore, get_db, store
+from ..jobs import INTERRUPTED_MESSAGE, is_stale, new_job_id, run_in_background
 from ..rbac import require_workspace_permission
 from ..services.ai import MAX_TRANSCRIPT_CHARS, AIError, ai_block_message, ai_configured, generate_meeting_minutes, usage_logger
 from ..services.fireflies import FirefliesError, fetch_fireflies_transcript
@@ -229,14 +230,22 @@ def _fallback_minutes(minutes, transcript: str, error_message: str | None = None
     minutes["generated_by_model"] = None
     minutes["generated_at"] = datetime.utcnow() if not error_message else None
     minutes["generation_error"] = error_message
+    minutes["generation_job"] = None
     minutes["updated_at"] = datetime.utcnow()
     return minutes
 
 
-def _generate_minutes_for_meeting(db: MongoStore, meeting, minutes, user_id: int | None = None):
+def _generate_minutes_for_meeting(db: MongoStore, meeting, minutes, user_id: int | None = None, *, restart: bool = True):
+    """Start drafting minutes. Quick checks happen now; the AI call runs as a background job.
+
+    `restart=False` (the Regenerate button) leaves a job that is already running alone.
+    """
     transcript = (meeting.get("transcript") or "").strip()
     if not transcript:
         raise HTTPException(status_code=400, detail="Upload a transcript before generating minutes")
+
+    if minutes.get("ai_status") == "generating" and not restart and not is_stale(minutes.get("generation_started_at")):
+        return minutes  # already being drafted; don't start (and pay for) a second run
 
     if not ai_configured("meeting_minutes"):
         minutes = _fallback_minutes(minutes, transcript)
@@ -253,6 +262,25 @@ def _generate_minutes_for_meeting(db: MongoStore, meeting, minutes, user_id: int
         minutes = _fallback_minutes(minutes, transcript, limited)
         return db.save("meeting_minutes", minutes)
 
+    job_id = new_job_id()
+    minutes["ai_status"] = "generating"
+    minutes["generation_job"] = job_id
+    minutes["generation_started_at"] = datetime.utcnow()
+    minutes["generation_error"] = None
+    minutes["updated_at"] = datetime.utcnow()
+    db.save("meeting_minutes", minutes)
+    run_in_background("meeting_minutes", _draft_minutes_job, meeting.id, job_id, user_id)
+    return db.find_one("meeting_minutes", {"meeting_id": meeting.id})
+
+
+def _draft_minutes_job(meeting_id: int, job_id: str, user_id: int | None) -> None:
+    """Runs in the background: ask the AI for minutes and store them, unless a newer job took over."""
+    db = store
+    meeting = db.find_by_id("meetings", meeting_id)
+    minutes = db.find_one("meeting_minutes", {"meeting_id": meeting_id})
+    if not meeting or not minutes or minutes.get("generation_job") != job_id:
+        return
+    transcript = (meeting.get("transcript") or "").strip()
     try:
         draft = generate_meeting_minutes(
             transcript=transcript,
@@ -261,35 +289,53 @@ def _generate_minutes_for_meeting(db: MongoStore, meeting, minutes, user_id: int
             member_roster=_member_roster(db, meeting.workspace_id),
             log_usage=usage_logger(db, meeting.workspace_id, user_id),
         )
-        minutes["summary"] = draft.summary
-        minutes["content"] = draft.content
-        minutes["attendance_summary"] = draft.attendance_summary
-        minutes["decisions"] = draft.decisions
-        minutes["ai_status"] = "generated"
-        minutes["generated_by_model"] = draft.model
-        minutes["generated_by_provider"] = draft.provider
-        minutes["generated_at"] = datetime.utcnow()
-        minutes["generation_error"] = None
-        minutes["updated_at"] = datetime.utcnow()
-        minutes = db.save("meeting_minutes", minutes)
-
-        _delete_generated_meeting_actions(db, meeting.workspace_id, meeting.id)
-        for item in draft.action_items:
-            _create_action_item_and_task(
-                db,
-                workspace_id=meeting.workspace_id,
-                meeting_id=meeting.id,
-                created_by_user_id=meeting.get("created_by_user_id"),
-                description=item.description,
-                assigned_to_member_id=item.assigned_to_member_id,
-                due_date=item.due_date,
-                priority=item.priority,
-                generated_by="ai",
-            )
-        return minutes
     except AIError as exc:
-        minutes = _fallback_minutes(minutes, transcript, str(exc)[:240])
-        return db.save("meeting_minutes", minutes)
+        minutes = db.find_one("meeting_minutes", {"meeting_id": meeting_id})
+        if minutes and minutes.get("generation_job") == job_id:
+            minutes = _fallback_minutes(minutes, transcript, str(exc)[:240])
+            minutes["generation_job"] = None
+            db.save("meeting_minutes", minutes)
+        return
+
+    minutes = db.find_one("meeting_minutes", {"meeting_id": meeting_id})
+    if not minutes or minutes.get("generation_job") != job_id:
+        return  # superseded by a newer transcript while we waited
+    minutes["summary"] = draft.summary
+    minutes["content"] = draft.content
+    minutes["attendance_summary"] = draft.attendance_summary
+    minutes["decisions"] = draft.decisions
+    minutes["ai_status"] = "generated"
+    minutes["generated_by_model"] = draft.model
+    minutes["generated_by_provider"] = draft.provider
+    minutes["generated_at"] = datetime.utcnow()
+    minutes["generation_error"] = None
+    minutes["generation_job"] = None
+    minutes["updated_at"] = datetime.utcnow()
+    db.save("meeting_minutes", minutes)
+
+    _delete_generated_meeting_actions(db, meeting.workspace_id, meeting.id)
+    for item in draft.action_items:
+        _create_action_item_and_task(
+            db,
+            workspace_id=meeting.workspace_id,
+            meeting_id=meeting.id,
+            created_by_user_id=meeting.get("created_by_user_id"),
+            description=item.description,
+            assigned_to_member_id=item.assigned_to_member_id,
+            due_date=item.due_date,
+            priority=item.priority,
+            generated_by="ai",
+        )
+
+
+def _expire_stale_minutes(db: MongoStore, minutes):
+    """A draft left "generating" by a restart is marked failed so it can be retried."""
+    if minutes and minutes.get("ai_status") == "generating" and is_stale(minutes.get("generation_started_at")):
+        minutes["ai_status"] = "generation_failed"
+        minutes["generation_error"] = INTERRUPTED_MESSAGE
+        minutes["generation_job"] = None
+        minutes = db.save("meeting_minutes", minutes)
+    return minutes
 
 
 @router.get("", response_model=list[schemas.MeetingOut])
@@ -357,7 +403,7 @@ def get_meeting(
     _membership=Depends(require_workspace_permission("meetings.view")),
 ):
     meeting = _meeting_or_404(db, workspace_id, meeting_id)
-    minutes = db.find_one("meeting_minutes", {"meeting_id": meeting.id})
+    minutes = _expire_stale_minutes(db, db.find_one("meeting_minutes", {"meeting_id": meeting.id}))
     action_items = db.find_many("action_items", {"meeting_id": meeting.id}, sort=[("created_at", DESC)])
     return schemas.MeetingDetailOut(
         **_meeting_out(db, meeting).model_dump(),
@@ -425,7 +471,7 @@ def generate_minutes(
     minutes = db.find_one("meeting_minutes", {"meeting_id": meeting.id})
     if not minutes:
         raise HTTPException(status_code=404, detail="Meeting minutes not found")
-    minutes = _generate_minutes_for_meeting(db, meeting, minutes, membership.user_id)
+    minutes = _generate_minutes_for_meeting(db, meeting, minutes, membership.user_id, restart=False)
     action_items = db.find_many("action_items", {"meeting_id": meeting.id}, sort=[("created_at", DESC)])
     return schemas.MeetingDetailOut(
         **_meeting_out(db, meeting).model_dump(),

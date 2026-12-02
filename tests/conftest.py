@@ -36,7 +36,7 @@ if not _REAL_MONGODB:
 import pytest  # noqa: E402
 from fastapi.testclient import TestClient  # noqa: E402
 
-from app import rate_limit  # noqa: E402
+from app import jobs, rate_limit  # noqa: E402
 from app.database import store  # noqa: E402
 from app.main import app  # noqa: E402
 
@@ -46,6 +46,7 @@ def fresh_state():
     saved_env = dict(os.environ)
     store.delete_all_collections()
     rate_limit.reset()
+    jobs.INLINE = True  # background jobs finish before the request returns (see test_ai_jobs.py)
     yield
     os.environ.clear()
     os.environ.update(saved_env)
