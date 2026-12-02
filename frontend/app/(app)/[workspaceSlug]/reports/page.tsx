@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { FormEvent, useEffect, useMemo, useState } from "react";
 
+import { aiErrorText } from "@/lib/ai-error";
 import { apiGet, apiPost } from "@/lib/api";
 
 type Workspace = { id: number; slug: string; name: string };
@@ -468,7 +469,12 @@ export default function ReportsPage({ params }: { params: { workspaceSlug: strin
                   </section>
                 ) : null}
 
-                {selected.generation_error ? <p className="status-note">AI fallback used: {selected.generation_error}</p> : null}
+                {selected.generation_error ? (
+                  <p className="status-note is-warning">
+                    The written summary uses Quorum&apos;s standard template because the AI wasn&apos;t available.{" "}
+                    {aiErrorText(selected.generation_error)}
+                  </p>
+                ) : null}
               </div>
             )}
           </article>
