@@ -290,7 +290,7 @@ export default function WorkspaceLayout({
                     <span className="material-symbols-outlined" aria-hidden="true">
                       hub
                     </span>
-                    Connect Google
+                    Integrations
                   </Link>
                   <button type="button" onClick={signOut}>
                     <span className="material-symbols-outlined" aria-hidden="true">

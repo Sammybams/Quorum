@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { FormEvent, useEffect, useMemo, useState } from "react";
 
+import { GoogleMark } from "@/components/google-button";
 import { apiGet, apiPost } from "@/lib/api";
 
 type Workspace = { id: number; slug: string; name: string };
@@ -154,6 +155,24 @@ export default function MembersClient({
     }
   }
 
+  function exportCsv() {
+    const escape = (value: string | null | undefined) => {
+      const text = (value ?? "").replace(/"/g, '""');
+      return /[",\n]/.test(text) ? `"${text}"` : text;
+    };
+    const rows = [
+      ["Name", "Level", "Role", "Dues", "Email"],
+      ...members.map((member) => [member.full_name, member.level, member.role, member.dues_status, member.email]),
+    ];
+    const csv = rows.map((row) => row.map(escape).join(",")).join("\n");
+    const url = URL.createObjectURL(new Blob([csv], { type: "text/csv;charset=utf-8" }));
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = `${workspace.slug}-members.csv`;
+    link.click();
+    URL.revokeObjectURL(url);
+  }
+
   return (
     <section className="page-stack">
       <header className="page-head row">
@@ -165,19 +184,16 @@ export default function MembersClient({
           </p>
         </div>
         <div className="page-actions">
-          <Link href={`/${workspace.slug}/settings/integrations`} className="btn-ghost">
-            <span className="material-symbols-outlined" aria-hidden="true">
-              hub
-            </span>
-            Connect Google
-          </Link>
           <button type="button" className="btn-secondary" onClick={() => setInviteOpen(true)}>
             <span className="material-symbols-outlined" aria-hidden="true">
               person_add
             </span>
             Invite
           </button>
-          <button type="button" className="btn-ghost">
+          <button type="button" className="btn-ghost" onClick={exportCsv} disabled={members.length === 0}>
+            <span className="material-symbols-outlined" aria-hidden="true">
+              download
+            </span>
             Export CSV
           </button>
         </div>
@@ -289,9 +305,6 @@ export default function MembersClient({
             <div className="invite-link-box">
               <span>{inviteUrl || "No bulk invite link yet. Generate one to copy a /join link."}</span>
               <div className="invite-link-actions">
-                <Link href={`/${workspace.slug}/settings/integrations`} className="btn-ghost">
-                  Connect Google
-                </Link>
                 <button type="button" className="btn-secondary" onClick={createInviteLink} disabled={loading || !roleId}>
                   {inviteUrl ? "Regenerate link" : "Generate link"}
                 </button>
@@ -336,6 +349,14 @@ export default function MembersClient({
                   onChange={(event) => setNote(event.target.value)}
                 />
               </label>
+
+              <p className="invite-gmail-hint">
+                <GoogleMark size={16} />
+                <span>
+                  Invites are sent from your Gmail when Google is connected.{" "}
+                  <Link href={`/${workspace.slug}/settings/integrations`}>Manage in Integrations</Link>
+                </span>
+              </p>
 
               {error ? <p className="form-error">{error}</p> : null}
 
