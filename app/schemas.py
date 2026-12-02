@@ -1,5 +1,7 @@
 import os
 from datetime import datetime
+from typing import Literal
+
 from pydantic import BaseModel, Field, computed_field
 
 
@@ -842,7 +844,28 @@ class BudgetUpdate(BaseModel):
     name: str | None = Field(default=None, min_length=2, max_length=180)
     description: str | None = None
     period_label: str | None = None
-    status: str | None = None
+    status: Literal["draft", "active", "closed"] | None = None
+
+
+class BudgetLineUpdate(BaseModel):
+    name: str | None = Field(default=None, min_length=2, max_length=180)
+    planned_amount: float | None = Field(default=None, gt=0)
+    notes: str | None = None
+
+
+class ExpenditureUpdate(BaseModel):
+    amount: float | None = Field(default=None, gt=0)
+    notes: str | None = None
+    spent_at: str | None = None
+
+
+class ExpenditureOut(BaseModel):
+    id: int
+    budget_line_id: int
+    amount: float
+    notes: str | None = None
+    spent_at: str | None = None
+    created_at: datetime
 
 
 class BudgetLineCreate(BaseModel):
