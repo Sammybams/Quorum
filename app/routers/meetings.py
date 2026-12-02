@@ -301,19 +301,8 @@ def _draft_minutes_job(meeting_id: int, job_id: str, user_id: int | None) -> Non
     minutes = db.find_one("meeting_minutes", {"meeting_id": meeting_id})
     if not minutes or minutes.get("generation_job") != job_id:
         return  # superseded by a newer transcript while we waited
-    minutes["summary"] = draft.summary
-    minutes["content"] = draft.content
-    minutes["attendance_summary"] = draft.attendance_summary
-    minutes["decisions"] = draft.decisions
-    minutes["ai_status"] = "generated"
-    minutes["generated_by_model"] = draft.model
-    minutes["generated_by_provider"] = draft.provider
-    minutes["generated_at"] = datetime.utcnow()
-    minutes["generation_error"] = None
-    minutes["generation_job"] = None
-    minutes["updated_at"] = datetime.utcnow()
-    db.save("meeting_minutes", minutes)
 
+    # Action items first: the page stops polling once it sees "generated", so they must already exist.
     _delete_generated_meeting_actions(db, meeting.workspace_id, meeting.id)
     for item in draft.action_items:
         _create_action_item_and_task(
@@ -327,6 +316,22 @@ def _draft_minutes_job(meeting_id: int, job_id: str, user_id: int | None) -> Non
             priority=item.priority,
             generated_by="ai",
         )
+
+    minutes = db.find_one("meeting_minutes", {"meeting_id": meeting_id})
+    if not minutes or minutes.get("generation_job") != job_id:
+        return  # superseded meanwhile; the newer job replaces these action items when it finishes
+    minutes["summary"] = draft.summary
+    minutes["content"] = draft.content
+    minutes["attendance_summary"] = draft.attendance_summary
+    minutes["decisions"] = draft.decisions
+    minutes["ai_status"] = "generated"
+    minutes["generated_by_model"] = draft.model
+    minutes["generated_by_provider"] = draft.provider
+    minutes["generated_at"] = datetime.utcnow()
+    minutes["generation_error"] = None
+    minutes["generation_job"] = None
+    minutes["updated_at"] = datetime.utcnow()
+    db.save("meeting_minutes", minutes)
 
 
 def _expire_stale_minutes(db: MongoStore, minutes):
