@@ -12,8 +12,23 @@ export type EventPublic = {
   thumbnail_url: string | null;
   workspace_name: string;
   workspace_slug: string;
+  /** Canonical public path, e.g. /{workspace}/e/{slug} */
+  path: string;
 };
 
+/** Workspace-scoped lookup used by /{workspace}/e/{slug} pages. */
+export async function getWorkspaceEvent(workspaceSlug: string, slug: string): Promise<EventPublic | null> {
+  try {
+    const res = await fetch(`${API_URL}/public/w/${encodeURIComponent(workspaceSlug)}/e/${encodeURIComponent(slug)}`, { next: { revalidate: 60 } });
+    if (res.status === 404) return null;
+    if (!res.ok) throw new Error(`Failed to fetch event: ${res.status}`);
+    return res.json();
+  } catch {
+    return null;
+  }
+}
+
+/** Legacy lookup by slug only (old /e/{slug} links); the result's `path` is where to redirect. */
 export async function getEventBySlug(slug: string): Promise<EventPublic | null> {
   try {
     const res = await fetch(`${API_URL}/public/e/${slug}`, { next: { revalidate: 60 } });

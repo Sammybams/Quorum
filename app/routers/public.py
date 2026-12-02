@@ -7,6 +7,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from .. import schemas
 from ..database import DESC, MongoStore, get_db
 from ..payments import PaymentInitializationError, initialize_paystack_transaction, payment_callback_url
+from ..utils.urls import campaign_path, event_path
 from .campaigns import _contribution_out, _stream_out
 
 router = APIRouter(prefix="/public", tags=["public"])
@@ -43,12 +44,31 @@ def _is_expired(short_link) -> bool:
     return expires_at < datetime.utcnow()
 
 
-@router.get("/e/{event_slug}")
-def get_public_event(event_slug: str, db: MongoStore = Depends(get_db)):
-    event = db.find_one("events", {"slug": event_slug})
+def _workspace_or_404(db: MongoStore, workspace_slug: str):
+    workspace = db.find_one("workspaces", {"slug": workspace_slug})
+    if not workspace:
+        raise HTTPException(status_code=404, detail="Workspace not found")
+    return workspace
+
+
+def _scoped_event_or_404(db: MongoStore, workspace_slug: str, event_slug: str):
+    workspace = _workspace_or_404(db, workspace_slug)
+    event = db.find_one("events", {"workspace_id": workspace.id, "slug": event_slug})
     if not event:
         raise HTTPException(status_code=404, detail="Event not found")
-    workspace = db.find_by_id("workspaces", event.workspace_id)
+    return workspace, event
+
+
+def _legacy_event_or_404(db: MongoStore, event_slug: str):
+    # Old /e/{slug} URLs: slugs used to be platform-unique, so the oldest match is the original owner.
+    matches = db.find_many("events", {"slug": event_slug}, sort=[("created_at", 1)], limit=1)
+    if not matches:
+        raise HTTPException(status_code=404, detail="Event not found")
+    event = matches[0]
+    return db.find_by_id("workspaces", event.workspace_id), event
+
+
+def _event_public_out(workspace, event) -> dict:
     return {
         "title": event.title,
         "slug": event.slug,
@@ -61,64 +81,85 @@ def get_public_event(event_slug: str, db: MongoStore = Depends(get_db)):
         "thumbnail_url": event.get("thumbnail_url"),
         "workspace_name": workspace.name if workspace else "Quorum",
         "workspace_slug": workspace.slug if workspace else "",
+        "path": event_path(workspace.slug, event.slug) if workspace else None,
     }
 
 
-@router.post("/e/{event_slug}/rsvp", response_model=schemas.EventAttendeeOut, status_code=201)
-def public_event_rsvp(event_slug: str, payload: schemas.EventAttendeeCreate, db: MongoStore = Depends(get_db)):
-    event = db.find_one("events", {"slug": event_slug})
-    if not event:
-        raise HTTPException(status_code=404, detail="Event not found")
+def _rsvp(db: MongoStore, event, payload: schemas.EventAttendeeCreate) -> schemas.EventAttendeeOut:
     if not event.get("rsvp_enabled", True):
         raise HTTPException(status_code=400, detail="RSVP is disabled for this event")
 
     attendee = db.find_one("event_attendees", {"event_id": event.id, "email": payload.email.strip().lower()})
-    if attendee:
-        return schemas.EventAttendeeOut(
-            id=attendee.id,
-            event_id=attendee.event_id,
-            workspace_id=attendee.workspace_id,
-            member_id=attendee.get("member_id"),
-            full_name=attendee.full_name,
-            email=attendee.email,
-            status=attendee.get("status", "registered"),
-            rsvp_at=attendee.rsvp_at,
-            checked_in_at=attendee.get("checked_in_at"),
+    if attendee is None:
+        attendee = db.insert(
+            "event_attendees",
+            {
+                "event_id": event.id,
+                "workspace_id": event.workspace_id,
+                # No member_id for guests (the field is left out, not null).
+                "full_name": payload.full_name.strip(),
+                "email": payload.email.strip().lower(),
+                "status": "registered",
+                "rsvp_at": datetime.utcnow(),
+                "checked_in_at": None,
+            },
         )
-
-    attendee = db.insert(
-        "event_attendees",
-        {
-            "event_id": event.id,
-            "workspace_id": event.workspace_id,
-            "member_id": None,
-            "full_name": payload.full_name.strip(),
-            "email": payload.email.strip().lower(),
-            "status": "registered",
-            "rsvp_at": datetime.utcnow(),
-            "checked_in_at": None,
-        },
-    )
-    db.increment("events", {"id": event.id}, "rsvp_count", 1)
+        db.increment("events", {"id": event.id}, "rsvp_count", 1)
     return schemas.EventAttendeeOut(
         id=attendee.id,
         event_id=attendee.event_id,
         workspace_id=attendee.workspace_id,
-        member_id=None,
+        member_id=attendee.get("member_id"),
         full_name=attendee.full_name,
         email=attendee.email,
-        status=attendee.status,
+        status=attendee.get("status", "registered"),
         rsvp_at=attendee.rsvp_at,
         checked_in_at=attendee.get("checked_in_at"),
     )
 
 
-@router.get("/donate/{campaign_slug}")
-def get_public_campaign(campaign_slug: str, db: MongoStore = Depends(get_db)):
-    campaign = db.find_one("campaigns", {"slug": campaign_slug})
+@router.get("/w/{workspace_slug}/e/{event_slug}")
+def get_workspace_event(workspace_slug: str, event_slug: str, db: MongoStore = Depends(get_db)):
+    workspace, event = _scoped_event_or_404(db, workspace_slug, event_slug)
+    return _event_public_out(workspace, event)
+
+
+@router.post("/w/{workspace_slug}/e/{event_slug}/rsvp", response_model=schemas.EventAttendeeOut, status_code=201)
+def workspace_event_rsvp(workspace_slug: str, event_slug: str, payload: schemas.EventAttendeeCreate, db: MongoStore = Depends(get_db)):
+    _workspace, event = _scoped_event_or_404(db, workspace_slug, event_slug)
+    return _rsvp(db, event, payload)
+
+
+@router.get("/e/{event_slug}")
+def get_public_event(event_slug: str, db: MongoStore = Depends(get_db)):
+    """Legacy (pre-workspace-scoped) lookup, kept so old shared links still resolve."""
+    workspace, event = _legacy_event_or_404(db, event_slug)
+    return _event_public_out(workspace, event)
+
+
+@router.post("/e/{event_slug}/rsvp", response_model=schemas.EventAttendeeOut, status_code=201)
+def public_event_rsvp(event_slug: str, payload: schemas.EventAttendeeCreate, db: MongoStore = Depends(get_db)):
+    _workspace, event = _legacy_event_or_404(db, event_slug)
+    return _rsvp(db, event, payload)
+
+
+def _scoped_campaign_or_404(db: MongoStore, workspace_slug: str, campaign_slug: str):
+    workspace = _workspace_or_404(db, workspace_slug)
+    campaign = db.find_one("campaigns", {"workspace_id": workspace.id, "slug": campaign_slug})
     if not campaign:
         raise HTTPException(status_code=404, detail="Campaign not found")
-    workspace = db.find_by_id("workspaces", campaign.workspace_id)
+    return workspace, campaign
+
+
+def _legacy_campaign_or_404(db: MongoStore, campaign_slug: str):
+    matches = db.find_many("campaigns", {"slug": campaign_slug}, sort=[("created_at", 1)], limit=1)
+    if not matches:
+        raise HTTPException(status_code=404, detail="Campaign not found")
+    campaign = matches[0]
+    return db.find_by_id("workspaces", campaign.workspace_id), campaign
+
+
+def _campaign_public_out(db: MongoStore, workspace, campaign) -> dict:
     streams = db.find_many("funding_streams", {"campaign_id": campaign.id})
     contributions = db.find_many("contributions", {"campaign_id": campaign.id, "status": "confirmed"})
     confirmed_contributors = {
@@ -135,20 +176,13 @@ def get_public_campaign(campaign_slug: str, db: MongoStore = Depends(get_db)):
         "workspace_name": workspace.name,
         "workspace_slug": workspace.slug,
         "workspace": {"name": workspace.name, "slug": workspace.slug},
+        "path": campaign_path(workspace.slug, campaign.slug),
         "funding_streams": [_stream_out(db, stream).model_dump() for stream in streams],
         "contributor_count": len(confirmed_contributors),
     }
 
 
-@router.post("/donate/{campaign_slug}/submissions", response_model=schemas.PublicContributionResponse)
-def submit_public_contribution(
-    campaign_slug: str,
-    payload: schemas.PublicContributionCreate,
-    db: MongoStore = Depends(get_db),
-):
-    campaign = db.find_one("campaigns", {"slug": campaign_slug})
-    if not campaign:
-        raise HTTPException(status_code=404, detail="Campaign not found")
+def _submit_contribution(db: MongoStore, workspace, campaign, payload: schemas.PublicContributionCreate) -> schemas.PublicContributionResponse:
     if campaign.status != "active":
         raise HTTPException(status_code=400, detail="Campaign is not accepting contributions")
 
@@ -168,7 +202,7 @@ def submit_public_contribution(
                 email=payload.contributor_email,
                 amount=payload.amount,
                 reference=reference,
-                callback_url=payment_callback_url(f"/donate/{campaign.slug}"),
+                callback_url=payment_callback_url(campaign_path(workspace.slug, campaign.slug)),
                 metadata={
                     "type": "campaign_contribution",
                     "campaign_id": campaign.id,
@@ -205,6 +239,36 @@ def submit_public_contribution(
         checkout_url=checkout.authorization_url if checkout else None,
         access_code=checkout.access_code if checkout else None,
     )
+
+
+@router.get("/w/{workspace_slug}/donate/{campaign_slug}")
+def get_workspace_campaign(workspace_slug: str, campaign_slug: str, db: MongoStore = Depends(get_db)):
+    workspace, campaign = _scoped_campaign_or_404(db, workspace_slug, campaign_slug)
+    return _campaign_public_out(db, workspace, campaign)
+
+
+@router.post("/w/{workspace_slug}/donate/{campaign_slug}/submissions", response_model=schemas.PublicContributionResponse)
+def submit_workspace_contribution(
+    workspace_slug: str,
+    campaign_slug: str,
+    payload: schemas.PublicContributionCreate,
+    db: MongoStore = Depends(get_db),
+):
+    workspace, campaign = _scoped_campaign_or_404(db, workspace_slug, campaign_slug)
+    return _submit_contribution(db, workspace, campaign, payload)
+
+
+@router.get("/donate/{campaign_slug}")
+def get_public_campaign(campaign_slug: str, db: MongoStore = Depends(get_db)):
+    """Legacy (pre-workspace-scoped) lookup, kept so old shared links still resolve."""
+    workspace, campaign = _legacy_campaign_or_404(db, campaign_slug)
+    return _campaign_public_out(db, workspace, campaign)
+
+
+@router.post("/donate/{campaign_slug}/submissions", response_model=schemas.PublicContributionResponse)
+def submit_public_contribution(campaign_slug: str, payload: schemas.PublicContributionCreate, db: MongoStore = Depends(get_db)):
+    workspace, campaign = _legacy_campaign_or_404(db, campaign_slug)
+    return _submit_contribution(db, workspace, campaign, payload)
 
 
 @router.get("/portal/{workspace_slug}")

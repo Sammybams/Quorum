@@ -4,7 +4,7 @@ import { FormEvent, useState } from "react";
 
 import { apiPost } from "@/lib/api";
 
-export default function PublicEventRsvpForm({ eventSlug }: { eventSlug: string }) {
+export default function PublicEventRsvpForm({ workspaceSlug, eventSlug }: { workspaceSlug: string; eventSlug: string }) {
   const [fullName, setFullName] = useState("");
   const [email, setEmail] = useState("");
   const [message, setMessage] = useState<string | null>(null);
@@ -17,7 +17,7 @@ export default function PublicEventRsvpForm({ eventSlug }: { eventSlug: string }
     setError(null);
     setMessage(null);
     try {
-      await apiPost(`/public/e/${eventSlug}/rsvp`, {
+      await apiPost(`/public/w/${workspaceSlug}/e/${eventSlug}/rsvp`, {
         full_name: fullName.trim(),
         email: email.trim().toLowerCase(),
       });

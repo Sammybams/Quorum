@@ -5,6 +5,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from .. import schemas
 from ..database import DESC, MongoStore, get_db
 from ..rbac import require_workspace_permission
+from ..utils.urls import normalize_slug
 
 router = APIRouter(prefix="/workspaces/{workspace_id}/events", tags=["events"])
 
@@ -39,12 +40,16 @@ def create_event(
 ):
     if not db.find_by_id("workspaces", workspace_id):
         raise HTTPException(status_code=404, detail="Workspace not found")
-    if db.find_one("events", {"slug": payload.slug}):
-        raise HTTPException(status_code=409, detail="Event slug already exists")
+    values = payload.model_dump()
+    values["slug"] = normalize_slug(values["slug"])
+    if not values["slug"]:
+        raise HTTPException(status_code=422, detail="Event address must contain letters or numbers")
+    if db.find_one("events", {"workspace_id": workspace_id, "slug": values["slug"]}):
+        raise HTTPException(status_code=409, detail="This workspace already has an event at that address")
 
     return db.insert(
         "events",
-        {"workspace_id": workspace_id, "rsvp_count": 0, "created_by_user_id": membership.user_id, **payload.model_dump()},
+        {"workspace_id": workspace_id, "rsvp_count": 0, "created_by_user_id": membership.user_id, **values},
     )
 
 

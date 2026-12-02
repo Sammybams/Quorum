@@ -1,10 +1,12 @@
 import { ImageResponse } from "next/og";
-import { getEventBySlug, formatEventDateShort } from "@/lib/api/events";
+import { getEventBySlug, getWorkspaceEvent, formatEventDateShort } from "@/lib/api/events";
 
 export const runtime = "edge";
 
-export async function GET(_request: Request, { params }: { params: { slug: string } }) {
-  const event = await getEventBySlug(params.slug);
+export async function GET(request: Request, { params }: { params: { slug: string } }) {
+  const host = new URL(request.url).host;
+  const workspaceSlug = new URL(request.url).searchParams.get("w");
+  const event = workspaceSlug ? await getWorkspaceEvent(workspaceSlug, params.slug) : await getEventBySlug(params.slug);
   if (!event) {
     return new Response("Event not found", { status: 404 });
   }
@@ -32,7 +34,7 @@ export async function GET(_request: Request, { params }: { params: { slug: strin
           <div style={{ background: "#1B5EF7", borderRadius: 10, padding: "8px 16px", color: "white", fontSize: 18, fontWeight: 700 }}>
             Q
           </div>
-          <span style={{ color: "#94A3B8", fontSize: 18 }}>{event.workspace_name} · quorum.ng</span>
+          <span style={{ color: "#94A3B8", fontSize: 18 }}>{event.workspace_name} · {host}</span>
         </div>
         <div style={{ display: "flex", marginBottom: 20 }}>
           <span style={{ background: "#1B5EF726", border: "1px solid #1B5EF750", borderRadius: 20, padding: "6px 18px", color: "#60A5FA", fontSize: 16 }}>

@@ -1,9 +1,11 @@
 import Link from "next/link";
+import { headers } from "next/headers";
 
 const APP_URL = process.env.NEXT_PUBLIC_APP_URL || "http://localhost:3000";
 
 export default function LinkExpiredPage({ searchParams }: { searchParams: { slug?: string } }) {
   const slug = searchParams.slug;
+  const host = headers().get("host") || APP_URL.replace(/^https?:\/\//, "");
 
   return (
     <main className="public-page expired-page">
@@ -14,11 +16,11 @@ export default function LinkExpiredPage({ searchParams }: { searchParams: { slug
         <h1>This link has expired</h1>
         {slug ? (
           <p className="muted">
-            <strong>quorum.ng/{slug}</strong> is no longer active.
+            <strong>{host}/{slug}</strong> is no longer active.
           </p>
         ) : null}
         <p>The organisation that shared this link may have updated or removed it.</p>
-        <Link href={APP_URL} className="btn-primary">
+        <Link href="/" className="btn-primary">
           Go to Quorum
         </Link>
       </div>

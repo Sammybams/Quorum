@@ -9,6 +9,8 @@ export type CampaignPublic = {
   progress_pct: number;
   workspace_name: string;
   workspace_slug: string;
+  /** Canonical public path, e.g. /{workspace}/donate/{slug} */
+  path: string;
   workspace: { name: string; slug: string };
   funding_streams: Array<{
     id: number;
@@ -20,6 +22,19 @@ export type CampaignPublic = {
   contributor_count: number;
 };
 
+/** Workspace-scoped lookup used by /{workspace}/donate/{slug} pages. */
+export async function getWorkspaceCampaign(workspaceSlug: string, slug: string): Promise<CampaignPublic | null> {
+  try {
+    const res = await fetch(`${API_URL}/public/w/${encodeURIComponent(workspaceSlug)}/donate/${encodeURIComponent(slug)}`, { next: { revalidate: 60 } });
+    if (res.status === 404) return null;
+    if (!res.ok) throw new Error(`Failed to fetch campaign: ${res.status}`);
+    return res.json();
+  } catch {
+    return null;
+  }
+}
+
+/** Legacy lookup by slug only (old /donate/{slug} links); the result's `path` is where to redirect. */
 export async function getCampaignBySlug(slug: string): Promise<CampaignPublic | null> {
   try {
     const res = await fetch(`${API_URL}/public/donate/${slug}`, { next: { revalidate: 60 } });

@@ -3,6 +3,7 @@ from datetime import datetime, timedelta
 from . import models
 from .database import MongoStore
 from .rbac import ensure_default_roles
+from .utils.urls import app_base_url, campaign_path
 from .services.reports import compile_report_snapshot, fallback_report_narrative
 
 
@@ -320,31 +321,30 @@ def _seed_campaigns(db: MongoStore, workspace: models.Workspace, memberships: li
 
 
 def _seed_links(db: MongoStore, workspace: models.Workspace) -> None:
-    if db.find_many("short_links", {"workspace_id": workspace.id}, limit=1):
-        return
-
-    db.insert(
-        "short_links",
-        {
-            "workspace_id": workspace.id,
-            "slug": "efc-levy",
-            "destination_url": "https://quorum.ng/portal/engineering-faculty-council-demo",
-            "title": "Pay leadership levy",
-            "click_count": 184,
-            "is_active": True,
-        },
-    )
-    db.insert(
-        "short_links",
-        {
-            "workspace_id": workspace.id,
-            "slug": "efc-sponsor",
-            "destination_url": "https://quorum.ng/donate/efc-engineering-week-fund",
-            "title": "Sponsor Engineering Week",
-            "click_count": 96,
-            "is_active": True,
-        },
-    )
+    # Destinations point at this deployment's own public pages (the demo used to point at an
+    # unregistered domain, so the links redirected nowhere).
+    base = app_base_url()
+    link_specs = [
+        ("efc-levy", f"{base}/portal/{workspace.slug}", "Pay leadership levy", 184),
+        ("efc-sponsor", f"{base}{campaign_path(workspace.slug, 'efc-engineering-week-fund')}", "Sponsor Engineering Week", 96),
+    ]
+    for slug, destination, title, clicks in link_specs:
+        existing = db.find_one("short_links", {"slug": slug})
+        if existing:
+            if existing.get("workspace_id") == workspace.id and existing.get("destination_url") != destination:
+                db.update_one("short_links", {"id": existing.id}, {"destination_url": destination})
+            continue
+        db.insert(
+            "short_links",
+            {
+                "workspace_id": workspace.id,
+                "slug": slug,
+                "destination_url": destination,
+                "title": title,
+                "click_count": clicks,
+                "is_active": True,
+            },
+        )
 
 
 def _seed_announcements(db: MongoStore, workspace: models.Workspace) -> None:
@@ -674,7 +674,7 @@ def _seed_reports(db: MongoStore, workspace: models.Workspace, owner_membership:
 
 
 # Bump when the seed data changes so existing demo workspaces get re-seeded once.
-DEMO_SEED_VERSION = 1
+DEMO_SEED_VERSION = 2
 
 
 def ensure_demo_workspace(db: MongoStore) -> tuple[models.Workspace, models.WorkspaceMember]:

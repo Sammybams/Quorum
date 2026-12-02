@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, useTransition } from "react";
+import { useAppHost } from "@/lib/use-app-host";
 import { useRouter } from "next/navigation";
 import QRCodeDownload from "@/components/QRCodeDownload";
 import { apiDelete, apiPost } from "@/lib/api";
@@ -12,6 +13,7 @@ type Props = {
 };
 
 export default function LinksClient({ links, workspaceId }: Props) {
+  const appHost = useAppHost();
   const router = useRouter();
   const [isPending, startTransition] = useTransition();
   const [showModal, setShowModal] = useState(false);
@@ -169,7 +171,7 @@ export default function LinksClient({ links, workspaceId }: Props) {
               <div className="field">
                 <label htmlFor="slug">Slug</label>
                 <div className="input-prefix-wrap">
-                  <span className="input-prefix">quorum.ng/</span>
+                  <span className="input-prefix">{appHost}/</span>
                   <input id="slug" name="slug" type="text" required pattern="[a-zA-Z0-9- ]+" placeholder="annual-dinner" className="input-with-prefix" autoComplete="off" />
                 </div>
                 <p className="field-hint">Letters, numbers, spaces, and hyphens are accepted.</p>

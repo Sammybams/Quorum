@@ -1,10 +1,12 @@
 import { ImageResponse } from "next/og";
-import { getCampaignBySlug, formatNaira } from "@/lib/api/campaigns";
+import { getCampaignBySlug, getWorkspaceCampaign, formatNaira } from "@/lib/api/campaigns";
 
 export const runtime = "edge";
 
-export async function GET(_request: Request, { params }: { params: { slug: string } }) {
-  const campaign = await getCampaignBySlug(params.slug);
+export async function GET(request: Request, { params }: { params: { slug: string } }) {
+  const host = new URL(request.url).host;
+  const workspaceSlug = new URL(request.url).searchParams.get("w");
+  const campaign = workspaceSlug ? await getWorkspaceCampaign(workspaceSlug, params.slug) : await getCampaignBySlug(params.slug);
   if (!campaign) {
     return new Response("Campaign not found", { status: 404 });
   }
@@ -32,7 +34,7 @@ export async function GET(_request: Request, { params }: { params: { slug: strin
           <div style={{ background: "#1B5EF7", borderRadius: 10, padding: "8px 16px", color: "white", fontSize: 18, fontWeight: 700 }}>
             Q
           </div>
-          <span style={{ color: "#94A3B8", fontSize: 18 }}>{campaign.workspace_name} · quorum.ng</span>
+          <span style={{ color: "#94A3B8", fontSize: 18 }}>{campaign.workspace_name} · {host}</span>
         </div>
         <div style={{ display: "flex", marginBottom: 20 }}>
           <span style={{ background: "#16a34a26", border: "1px solid #16a34a50", borderRadius: 20, padding: "6px 18px", color: "#4ADE80", fontSize: 16 }}>

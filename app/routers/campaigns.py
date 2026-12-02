@@ -5,6 +5,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from .. import models, schemas
 from ..database import DESC, MongoStore, get_db
 from ..rbac import require_workspace_permission
+from ..utils.urls import normalize_slug
 
 router = APIRouter(prefix="/workspaces/{workspace_id}/campaigns", tags=["campaigns"])
 
@@ -93,9 +94,13 @@ def create_campaign(
 ):
     if not db.find_by_id("workspaces", workspace_id):
         raise HTTPException(status_code=404, detail="Workspace not found")
-    if db.find_one("campaigns", {"slug": payload.slug}):
-        raise HTTPException(status_code=409, detail="Campaign slug already exists")
-    return db.insert("campaigns", {"workspace_id": workspace_id, "raised_amount": 0, "status": "active", **payload.model_dump()})
+    values = payload.model_dump()
+    values["slug"] = normalize_slug(values["slug"])
+    if not values["slug"]:
+        raise HTTPException(status_code=422, detail="Campaign address must contain letters or numbers")
+    if db.find_one("campaigns", {"workspace_id": workspace_id, "slug": values["slug"]}):
+        raise HTTPException(status_code=409, detail="This workspace already has a campaign at that address")
+    return db.insert("campaigns", {"workspace_id": workspace_id, "raised_amount": 0, "status": "active", **values})
 
 
 @router.get("", response_model=list[schemas.CampaignOut])
