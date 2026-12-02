@@ -5,6 +5,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from .. import schemas
 from ..database import DESC, MongoStore, get_db, store
 from ..jobs import INTERRUPTED_MESSAGE, is_stale, new_job_id, run_in_background
+from ..pagination import PageParams, page_params
 from ..rbac import require_workspace_permission
 from ..services.ai import MAX_TRANSCRIPT_CHARS, AIError, ai_block_message, ai_configured, generate_meeting_minutes, usage_logger
 from ..services.fireflies import FirefliesError, fetch_fireflies_transcript
@@ -338,14 +339,18 @@ def _expire_stale_minutes(db: MongoStore, minutes):
     return minutes
 
 
-@router.get("", response_model=list[schemas.MeetingOut])
+@router.get("", response_model=schemas.Page[schemas.MeetingOut])
 def list_meetings(
     workspace_id: int,
+    page: PageParams = Depends(page_params),
     db: MongoStore = Depends(get_db),
     _membership=Depends(require_workspace_permission("meetings.view")),
 ):
-    meetings = db.find_many("meetings", {"workspace_id": workspace_id}, sort=[("created_at", DESC)])
-    return [_meeting_out(db, meeting) for meeting in meetings]
+    query = {"workspace_id": workspace_id}
+    meetings = db.find_many("meetings", query, sort=[("created_at", DESC), ("id", DESC)], limit=page.limit, skip=page.offset)
+    return schemas.Page(
+        items=[_meeting_out(db, meeting) for meeting in meetings], total=db.count("meetings", query), limit=page.limit, offset=page.offset
+    )
 
 
 @router.post("", response_model=schemas.MeetingOut, status_code=201)

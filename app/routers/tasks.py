@@ -1,22 +1,25 @@
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Query
 
 from .. import schemas
 from ..database import DESC, MongoStore, get_db
+from ..pagination import PageParams, page_params
 from ..rbac import get_current_user, require_workspace_permission
 
 router = APIRouter(prefix="/workspaces/{workspace_id}/tasks", tags=["tasks"])
 
 
-def _task_out(db: MongoStore, task) -> schemas.TaskOut:
-    member = db.find_by_id("workspace_members", task.get("assigned_to_member_id"))
-    user = db.find_by_id("users", member.user_id) if member else None
+def _task_out(db: MongoStore, task, assignee_name: str | None | bool = False) -> schemas.TaskOut:
+    if assignee_name is False:  # not looked up by the caller
+        member = db.find_by_id("workspace_members", task.get("assigned_to_member_id"))
+        user = db.find_by_id("users", member.user_id) if member else None
+        assignee_name = user.full_name if user else None
     return schemas.TaskOut(
         id=task.id,
         workspace_id=task.workspace_id,
         title=task.title,
         description=task.get("description"),
         assigned_to_member_id=task.get("assigned_to_member_id"),
-        assigned_to_name=user.full_name if user else None,
+        assigned_to_name=assignee_name,
         due_date=task.get("due_date"),
         priority=task.get("priority", "medium"),
         status=task.get("status", "todo"),
@@ -27,14 +30,31 @@ def _task_out(db: MongoStore, task) -> schemas.TaskOut:
     )
 
 
-@router.get("", response_model=list[schemas.TaskOut])
+def _tasks_out(db: MongoStore, tasks) -> list[schemas.TaskOut]:
+    """Two queries for the whole page instead of two per task."""
+    members = db.find_by_ids("workspace_members", (task.get("assigned_to_member_id") for task in tasks))
+    users = db.find_by_ids("users", (member.user_id for member in members.values()))
+    out = []
+    for task in tasks:
+        member = members.get(task.get("assigned_to_member_id"))
+        user = users.get(member.user_id) if member else None
+        out.append(_task_out(db, task, user.full_name if user else None))
+    return out
+
+
+@router.get("", response_model=schemas.Page[schemas.TaskOut])
 def list_tasks(
     workspace_id: int,
+    status: str | None = Query(None, max_length=40, description="Only tasks with this status."),
+    page: PageParams = Depends(page_params),
     db: MongoStore = Depends(get_db),
     _membership=Depends(require_workspace_permission("tasks.view")),
 ):
-    tasks = db.find_many("tasks", {"workspace_id": workspace_id}, sort=[("created_at", DESC)])
-    return [_task_out(db, task) for task in tasks]
+    query: dict = {"workspace_id": workspace_id}
+    if status:
+        query["status"] = status
+    tasks = db.find_many("tasks", query, sort=[("created_at", DESC), ("id", DESC)], limit=page.limit, skip=page.offset)
+    return schemas.Page(items=_tasks_out(db, tasks), total=db.count("tasks", query), limit=page.limit, offset=page.offset)
 
 
 @router.get("/my", response_model=list[schemas.TaskOut])

@@ -5,6 +5,7 @@ import { useAppHost } from "@/lib/use-app-host";
 import { FormEvent, useEffect, useState } from "react";
 
 import { apiGet, apiPatch, apiPost } from "@/lib/api";
+import type { Page } from "@/lib/paging";
 
 type Workspace = { id: number; name: string; slug: string; description?: string };
 type Member = { id: number; full_name: string; email?: string | null; role: string };
@@ -47,7 +48,7 @@ export default function WorkspaceSettingsPage({ params }: { params: { workspaceS
         setSlug(found.slug);
         setDescription(found.description || "");
         const [loadedMembers, loadedRoles] = await Promise.all([
-          apiGet<Member[]>(`/workspaces/${found.id}/members`),
+          apiGet<Page<Member>>(`/workspaces/${found.id}/members?limit=200`).then((page) => page.items),
           apiGet<Role[]>(`/workspaces/${found.id}/roles`),
         ]);
         setMembers(loadedMembers);

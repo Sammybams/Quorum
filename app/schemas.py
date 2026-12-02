@@ -1,8 +1,19 @@
 import os
 from datetime import datetime
-from typing import Literal
+from typing import Generic, Literal, TypeVar
 
 from pydantic import BaseModel, Field, computed_field, field_validator
+
+T = TypeVar("T")
+
+
+class Page(BaseModel, Generic[T]):
+    """One page of a list. `total` counts every match, not just this page."""
+
+    items: list[T]
+    total: int
+    limit: int
+    offset: int
 
 
 class WorkspaceBase(BaseModel):
@@ -229,7 +240,10 @@ class EventAttendeeOut(BaseModel):
 
 
 class EventDetailOut(EventOut):
+    # The most recent RSVPs only; page through the rest with GET .../attendees.
     attendees: list[EventAttendeeOut] = Field(default_factory=list)
+    attendee_count: int = 0
+    checked_in_count: int = 0
     can_view_attendees: bool = False
 
 

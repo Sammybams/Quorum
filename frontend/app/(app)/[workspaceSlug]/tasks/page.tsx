@@ -1,3 +1,5 @@
+import Pager from "@/components/pager";
+import { pageNumber, pageQuery, PAGE_SIZE, type Page } from "@/lib/paging";
 import { serverApiGet } from "@/lib/server-api";
 
 type Workspace = { id: number; slug: string; name: string };
@@ -10,9 +12,17 @@ type Task = {
   status: string;
 };
 
-export default async function TasksPage({ params }: { params: { workspaceSlug: string } }) {
+export default async function TasksPage({
+  params,
+  searchParams,
+}: {
+  params: { workspaceSlug: string };
+  searchParams?: Record<string, string | string[] | undefined>;
+}) {
   const workspace = await serverApiGet<Workspace>(`/workspaces/slug/${params.workspaceSlug}`);
-  const tasks = await serverApiGet<Task[]>(`/workspaces/${workspace.id}/tasks`);
+  const page = pageNumber(searchParams);
+  const tasksPage = await serverApiGet<Page<Task>>(`/workspaces/${workspace.id}/tasks?${pageQuery(page)}`);
+  const tasks = tasksPage.items;
 
   return (
     <section className="page-stack">
@@ -56,6 +66,7 @@ export default async function TasksPage({ params }: { params: { workspaceSlug: s
             </table>
           </div>
         )}
+        <Pager page={page} pageSize={PAGE_SIZE} total={tasksPage.total} basePath={`/${workspace.slug}/tasks`} noun="tasks" />
       </article>
     </section>
   );
