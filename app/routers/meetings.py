@@ -5,7 +5,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from .. import schemas
 from ..database import DESC, MongoStore, get_db
 from ..rbac import require_workspace_permission
-from ..services.ai import AIError, ai_configured, generate_meeting_minutes, usage_logger
+from ..services.ai import AIError, ai_configured, ai_rate_limit_message, generate_meeting_minutes, usage_logger
 from ..services.fireflies import FirefliesError, fetch_fireflies_transcript
 from .integrations import fireflies_api_key
 from ..services.google import (
@@ -240,6 +240,11 @@ def _generate_minutes_for_meeting(db: MongoStore, meeting, minutes, user_id: int
 
     if not ai_configured("meeting_minutes"):
         minutes = _fallback_minutes(minutes, transcript)
+        return db.save("meeting_minutes", minutes)
+
+    limited = ai_rate_limit_message(meeting.workspace_id, user_id)
+    if limited:
+        minutes = _fallback_minutes(minutes, transcript, limited)
         return db.save("meeting_minutes", minutes)
 
     try:

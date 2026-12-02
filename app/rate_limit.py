@@ -1,0 +1,104 @@
+"""Small in-process rate limiter.
+
+Fixed windows per key, kept in memory. That is enough to stop password guessing, email
+bombing and form spam on a single Render instance; with several worker processes each
+keeps its own counts, so the effective limit is (limit x workers). Move the counters to
+Redis or MongoDB if Quorum ever runs on many instances.
+
+Usage:
+    enforce(request, "login-ip", limit=10, window=900)              # per client IP
+    enforce(request, "login-email", limit=5, window=900, key=email) # per account
+"""
+
+from __future__ import annotations
+
+import math
+import os
+import threading
+import time
+
+from fastapi import HTTPException, Request
+
+_lock = threading.Lock()
+_buckets: dict[tuple[str, str], tuple[float, int]] = {}  # (scope, key) -> (window_start, count)
+_last_sweep = 0.0
+_ENABLED = os.getenv("RATE_LIMITS", "on").strip().lower() not in {"off", "0", "false"}
+
+
+class RateLimited(Exception):
+    def __init__(self, retry_after: int):
+        super().__init__(f"Rate limited; retry after {retry_after}s")
+        self.retry_after = retry_after
+
+
+def client_ip(request: Request) -> str:
+    """The caller's IP.
+
+    Render's edge runs on Cloudflare, which sets CF-Connecting-IP / True-Client-IP itself
+    (a client can't override them). Otherwise use the last X-Forwarded-For entry, the one
+    the nearest proxy added; earlier entries can be forged by the client.
+    """
+    for header in ("cf-connecting-ip", "true-client-ip"):
+        value = request.headers.get(header, "").strip()
+        if value:
+            return value
+    forwarded = request.headers.get("x-forwarded-for", "")
+    if forwarded:
+        last = forwarded.split(",")[-1].strip()
+        if last:
+            return last
+    return request.client.host if request.client else "unknown"
+
+
+def hit(scope: str, key: str, limit: int, window: int) -> None:
+    """Count one use of `key` in `scope`; raise RateLimited past `limit` per `window` seconds."""
+    if not _ENABLED:
+        return
+    now = time.monotonic()
+    with _lock:
+        _sweep(now)
+        start, count = _buckets.get((scope, key), (now, 0))
+        if now - start >= window:
+            start, count = now, 0
+        if count >= limit:
+            raise RateLimited(max(1, math.ceil(window - (now - start))))
+        _buckets[(scope, key)] = (start, count + 1)
+
+
+def enforce(request: Request, scope: str, *, limit: int, window: int, key: str | None = None, message: str | None = None) -> None:
+    """`hit` for a route: turns a breach into a 429 with Retry-After and a readable message."""
+    try:
+        hit(scope, key if key is not None else client_ip(request), limit, window)
+    except RateLimited as exc:
+        raise HTTPException(
+            status_code=429,
+            detail=message or f"Too many attempts. Try again in {wait_text(exc.retry_after)}.",
+            headers={"Retry-After": str(exc.retry_after)},
+        ) from exc
+
+
+def wait_text(seconds: int) -> str:
+    if seconds < 90:
+        return "a minute"
+    minutes = math.ceil(seconds / 60)
+    if minutes < 90:
+        return f"{minutes} minutes"
+    hours = math.ceil(minutes / 60)
+    return f"{hours} hours"
+
+
+def reset() -> None:
+    """Clear all counters (tests)."""
+    with _lock:
+        _buckets.clear()
+
+
+def _sweep(now: float) -> None:
+    # Drop buckets idle for over a day so memory stays bounded. Called with the lock held.
+    global _last_sweep
+    if now - _last_sweep < 300:
+        return
+    _last_sweep = now
+    for bucket_key, (start, _count) in list(_buckets.items()):
+        if now - start > 86_400:
+            del _buckets[bucket_key]

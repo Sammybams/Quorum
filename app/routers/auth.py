@@ -1,8 +1,9 @@
 import re
 from datetime import datetime
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Request
 
+from ..rate_limit import enforce
 from ..email import send_password_reset_email, send_verification_email
 from .. import models, schemas
 from ..database import MongoStore, get_db
@@ -168,7 +169,8 @@ def _create_password_reset(db: MongoStore, user: models.User) -> None:
 
 
 @router.post("/register", response_model=schemas.AuthLoginResponse, status_code=201)
-def register(payload: schemas.AuthRegisterRequest, db: MongoStore = Depends(get_db)):
+def register(request: Request, payload: schemas.AuthRegisterRequest, db: MongoStore = Depends(get_db)):
+    enforce(request, "register", limit=10, window=3600)
     workspace_slug = validate_public_slug(payload.workspace_slug, kind="workspace")
     admin_email = payload.admin_email.strip().lower()
 
@@ -228,7 +230,11 @@ def register(payload: schemas.AuthRegisterRequest, db: MongoStore = Depends(get_
 
 
 @router.post("/login", response_model=schemas.AuthLoginResponse)
-def login(payload: schemas.AuthLoginRequest, db: MongoStore = Depends(get_db)):
+def login(request: Request, payload: schemas.AuthLoginRequest, db: MongoStore = Depends(get_db)):
+    # Per network (campuses share NAT, so keep this generous) and per account.
+    enforce(request, "login-ip", limit=60, window=900)
+    enforce(request, "login-email", limit=8, window=900, key=payload.email.strip().lower(),
+            message="Too many sign-in attempts for this account. Wait 15 minutes or reset your password.")
     email = payload.email.strip().lower()
     workspace_slug = payload.workspace_slug.strip().lower() if payload.workspace_slug else None
 
@@ -286,7 +292,8 @@ def login(payload: schemas.AuthLoginRequest, db: MongoStore = Depends(get_db)):
 
 
 @router.post("/demo-login", response_model=schemas.AuthLoginResponse)
-def demo_login(db: MongoStore = Depends(get_db)):
+def demo_login(request: Request, db: MongoStore = Depends(get_db)):
+    enforce(request, "demo-login", limit=30, window=3600)
     workspace, membership = ensure_demo_workspace(db)
     return _auth_response(db, workspace, membership)
 
@@ -301,7 +308,8 @@ def me(user: models.User = Depends(get_current_user), db: MongoStore = Depends(g
 
 
 @router.post("/refresh-token", response_model=schemas.AuthLoginResponse)
-def refresh_token(payload: schemas.RefreshTokenRequest, db: MongoStore = Depends(get_db)):
+def refresh_token(request: Request, payload: schemas.RefreshTokenRequest, db: MongoStore = Depends(get_db)):
+    enforce(request, "refresh", limit=240, window=900)
     refresh_payload = decode_signed_token(payload.refresh_token, expected_type="refresh")
     if not refresh_payload:
         raise HTTPException(status_code=401, detail="Invalid or expired refresh token")
@@ -377,7 +385,10 @@ def logout(payload: schemas.LogoutRequest, db: MongoStore = Depends(get_db)):
 
 
 @router.post("/forgot-password", response_model=schemas.AuthStatusResponse)
-def forgot_password(payload: schemas.ForgotPasswordRequest, db: MongoStore = Depends(get_db)):
+def forgot_password(request: Request, payload: schemas.ForgotPasswordRequest, db: MongoStore = Depends(get_db)):
+    enforce(request, "forgot-ip", limit=10, window=3600)
+    enforce(request, "forgot-email", limit=3, window=3600, key=payload.email.strip().lower(),
+            message="A reset link was already sent recently. Check your inbox, or try again in an hour.")
     user = db.find_one("users", {"email": payload.email.strip().lower()})
     if user:
         _create_password_reset(db, user)
@@ -385,7 +396,8 @@ def forgot_password(payload: schemas.ForgotPasswordRequest, db: MongoStore = Dep
 
 
 @router.post("/reset-password", response_model=schemas.AuthStatusResponse)
-def reset_password(payload: schemas.ResetPasswordRequest, db: MongoStore = Depends(get_db)):
+def reset_password(request: Request, payload: schemas.ResetPasswordRequest, db: MongoStore = Depends(get_db)):
+    enforce(request, "reset-password", limit=20, window=3600)
     token_payload = decode_signed_token(payload.token, expected_type="password_reset")
     if not token_payload:
         raise HTTPException(status_code=400, detail="Invalid or expired reset token")
@@ -403,7 +415,8 @@ def reset_password(payload: schemas.ResetPasswordRequest, db: MongoStore = Depen
 
 
 @router.post("/verify-email", response_model=schemas.AuthStatusResponse)
-def verify_email(payload: schemas.VerifyEmailRequest, db: MongoStore = Depends(get_db)):
+def verify_email(request: Request, payload: schemas.VerifyEmailRequest, db: MongoStore = Depends(get_db)):
+    enforce(request, "verify-email", limit=30, window=3600)
     token_payload = decode_signed_token(payload.token, expected_type="email_verification")
     if not token_payload:
         raise HTTPException(status_code=400, detail="Invalid or expired verification token")
