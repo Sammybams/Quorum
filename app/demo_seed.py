@@ -190,6 +190,7 @@ def _seed_dues(db: MongoStore, workspace: models.Workspace, memberships: list[mo
 
 def _seed_events(db: MongoStore, workspace: models.Workspace, memberships: list[models.WorkspaceMember]) -> None:
     if db.find_many("events", {"workspace_id": workspace.id}, limit=1):
+        _repair_event_attendees(db, workspace, memberships)
         return
 
     event_specs = [
@@ -238,6 +239,44 @@ def _seed_events(db: MongoStore, workspace: models.Workspace, memberships: list[
                 "checked_in_at": datetime.utcnow() - timedelta(days=4, minutes=30 - index) if index < 5 else None,
             },
         )
+    _repair_event_attendees(db, workspace, memberships)
+
+
+def _repair_event_attendees(db: MongoStore, workspace: models.Workspace, memberships: list[models.WorkspaceMember]) -> None:
+    """Older seeds set rsvp_count on the review event without creating anyone, so the admin page
+    said "5 RSVPs" next to an empty attendee list. Add the RSVPs and make every count match reality."""
+    review = db.find_one("events", {"workspace_id": workspace.id, "slug": "efc-treasury-welfare-review"})
+    if review and not db.count("event_attendees", {"event_id": review.id}):
+        users = db.find_by_ids("users", [membership.user_id for membership in memberships])
+        for index, membership in enumerate(memberships[:5]):
+            user = users.get(membership.user_id)
+            db.insert(
+                "event_attendees",
+                {
+                    "event_id": review.id,
+                    "workspace_id": workspace.id,
+                    "member_id": membership.id,
+                    "full_name": user.full_name if user else f"Member {membership.id}",
+                    "email": user.email if user else f"member-{membership.id}@example.com",
+                    "status": "registered",
+                    "rsvp_at": datetime.utcnow() - timedelta(days=2, hours=index * 3),
+                    "checked_in_at": None,
+                },
+            )
+    # The seed used fixed May 2026 dates, so the demo had no upcoming event to RSVP to. Keep the town
+    # hall in the past (it has check-ins) and move the review ahead, unless someone edited the dates.
+    if review and review.get("starts_at") == "2026-05-11 18:00":
+        upcoming = (datetime.utcnow() + timedelta(days=14)).strftime("%Y-%m-%d 18:00")
+        db.update_one("events", {"id": review.id}, {"starts_at": upcoming})
+    town_hall = db.find_one("events", {"workspace_id": workspace.id, "slug": "efc-engineering-week-town-hall"})
+    if town_hall and town_hall.get("starts_at") == "2026-05-04 16:00":
+        past = (datetime.utcnow() - timedelta(days=4)).strftime("%Y-%m-%d 16:00")
+        db.update_one("events", {"id": town_hall.id}, {"starts_at": past})
+
+    for event in db.find_many("events", {"workspace_id": workspace.id}):
+        actual = db.count("event_attendees", {"event_id": event.id})
+        if event.get("rsvp_count") != actual:
+            db.update_one("events", {"id": event.id}, {"rsvp_count": actual})
 
 
 def _seed_campaigns(db: MongoStore, workspace: models.Workspace, memberships: list[models.WorkspaceMember]) -> None:
@@ -679,7 +718,7 @@ def _seed_reports(db: MongoStore, workspace: models.Workspace, owner_membership:
 
 
 # Bump when the seed data changes so existing demo workspaces get re-seeded once.
-DEMO_SEED_VERSION = 3
+DEMO_SEED_VERSION = 4
 
 
 def ensure_demo_workspace(db: MongoStore) -> tuple[models.Workspace, models.WorkspaceMember]:
