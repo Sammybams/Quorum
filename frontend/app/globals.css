@@ -5387,21 +5387,23 @@ select:-webkit-autofill {
 
 /* ---------- Admin event detail ---------- */
 
-.event-back-link {
+.back-link {
   align-items: center;
   color: var(--text-muted);
   display: inline-flex;
   font-size: 13px;
   font-weight: 500;
+  align-self: flex-start;
   gap: 4px;
   justify-self: start;
+  margin-bottom: -6px;
 }
 
-.event-back-link .material-symbols-outlined {
+.back-link .material-symbols-outlined {
   font-size: 18px;
 }
 
-.event-back-link:hover {
+.back-link:hover {
   color: var(--primary);
 }
 

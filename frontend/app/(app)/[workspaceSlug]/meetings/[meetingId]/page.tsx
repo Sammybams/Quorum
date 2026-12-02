@@ -2,6 +2,7 @@
 
 import { FormEvent, useEffect, useState } from "react";
 
+import BackLink from "@/components/back-link";
 import { apiGet, apiPost } from "@/lib/api";
 
 type Workspace = { id: number; slug: string; name: string };
@@ -279,6 +280,7 @@ export default function MeetingDetailPage({ params }: { params: { workspaceSlug:
 
   return (
     <section className="page-stack">
+      <BackLink href={`/${params.workspaceSlug}/meetings`} label="All meetings" />
       <header className="page-head row">
         <div>
           <p className="eyebrow">Meeting</p>

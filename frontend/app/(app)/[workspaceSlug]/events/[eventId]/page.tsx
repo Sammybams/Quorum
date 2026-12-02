@@ -1,8 +1,8 @@
 "use client";
 
-import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
 
+import BackLink from "@/components/back-link";
 import CoverPicker from "@/components/events/cover-picker";
 import EditEventModal from "@/components/events/edit-event-modal";
 import EventCover from "@/components/events/event-cover";
@@ -170,12 +170,7 @@ export default function EventDetailPage({ params }: { params: { workspaceSlug: s
 
   return (
     <section className="page-stack event-admin">
-      <Link href={`/${workspace.slug}/events`} className="event-back-link">
-        <span className="material-symbols-outlined" aria-hidden="true">
-          arrow_back
-        </span>
-        All events
-      </Link>
+      <BackLink href={`/${workspace.slug}/events`} label="All events" />
 
       <header className="event-admin-hero">
         <div className="event-admin-cover">
