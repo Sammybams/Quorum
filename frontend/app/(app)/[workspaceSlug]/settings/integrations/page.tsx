@@ -190,7 +190,7 @@ function IntegrationsPageContent({ params }: { params: { workspaceSlug: string }
           </span>
           <div className="integration-title">
             <h2>Google Workspace</h2>
-            <p>Calendar, Meet, Drive and Gmail</p>
+            <p>Calendar, Meet, Docs and Gmail</p>
           </div>
           <span className={`integration-status ${googleConnected ? "is-connected" : ""}`}>
             {loading ? "Checking…" : googleConnected ? "Connected" : "Not connected"}

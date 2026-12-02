@@ -76,16 +76,21 @@ The app currently requests:
 1. `openid`
 2. `email`
 3. `profile`
-4. `https://www.googleapis.com/auth/drive.readonly`
-5. `https://www.googleapis.com/auth/documents.readonly`
-6. `https://www.googleapis.com/auth/meetings.space.created`
-7. `https://www.googleapis.com/auth/meetings.space.readonly`
+4. `https://www.googleapis.com/auth/documents.readonly` (reads Meet transcript docs)
+5. `https://www.googleapis.com/auth/meetings.space.created`
+6. `https://www.googleapis.com/auth/meetings.space.readonly`
+7. `https://www.googleapis.com/auth/gmail.send` (member invitations from the connected Gmail)
+8. `https://www.googleapis.com/auth/calendar.events` (schedule meetings with Meet links and invites)
 
-These are defined in [app/services/google.py](/Users/sam/Documents/quorum/app/services/google.py:17).
+These are defined in `GOOGLE_SCOPES` in `app/services/google.py`. `drive.readonly` was removed: the
+Drive API is never called, and it is a restricted scope that would require a paid security assessment
+during Google's OAuth verification. Add it back only together with a Drive feature that needs it
+(for example, the Drive-watch ingestion described below).
 
-### Important Difference From The Spec
+### Note On Older Sections
 
-The spec assumes Gmail sending is part of the same OAuth connection. The current code does **not** yet request `gmail.send`, and it does **not** yet send invitations through Gmail. Invitation email is still SMTP-based through [app/email.py](/Users/sam/Documents/quorum/app/email.py:15).
+Earlier versions of this document said Gmail sending was not implemented. It now is: invitations go
+through the connected Gmail when available and fall back to SMTP (`app/email.py`).
 
 That means:
 

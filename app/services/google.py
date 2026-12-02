@@ -21,11 +21,13 @@ load_dotenv()
 GOOGLE_GMAIL_SEND_SCOPE = "https://www.googleapis.com/auth/gmail.send"
 GOOGLE_CALENDAR_EVENTS_SCOPE = "https://www.googleapis.com/auth/calendar.events"
 
+# Keep this list to what the code actually calls: every sensitive scope must be justified in Google's
+# OAuth verification, and restricted scopes (e.g. drive.readonly) would also need a paid security
+# assessment. Meet transcripts are read through the Docs API, so documents.readonly is enough.
 GOOGLE_SCOPES = [
     "openid",
     "email",
     "profile",
-    "https://www.googleapis.com/auth/drive.readonly",
     "https://www.googleapis.com/auth/documents.readonly",
     "https://www.googleapis.com/auth/meetings.space.created",
     "https://www.googleapis.com/auth/meetings.space.readonly",

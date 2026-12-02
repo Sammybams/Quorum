@@ -67,7 +67,7 @@ Quorum brings together the core workflows student leaders usually scatter across
 ### Integrations and AI
 - Google OAuth
 - Gmail invite sending
-- Google Meet/Drive integration scaffolding
+- Google Calendar scheduling with Meet links, and Meet transcript sync
 - Fireflies transcript ingestion path
 - Anthropic minutes generation
 
