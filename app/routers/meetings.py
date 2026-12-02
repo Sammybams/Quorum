@@ -5,7 +5,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from .. import schemas
 from ..database import DESC, MongoStore, get_db
 from ..rbac import require_workspace_permission
-from ..services.anthropic import AnthropicGenerationError, anthropic_configured, generate_meeting_minutes
+from ..services.ai import AIError, ai_configured, generate_meeting_minutes, usage_logger
 from ..services.fireflies import FirefliesError, fetch_fireflies_transcript
 from .integrations import fireflies_api_key
 from ..services.google import (
@@ -163,11 +163,16 @@ def _member_roster(db: MongoStore, workspace_id: int) -> list[dict]:
     return roster
 
 
+AI_GENERATED_TAGS = ("ai", "anthropic", "claude")
+
+
 def _delete_generated_meeting_actions(db: MongoStore, workspace_id: int, meeting_id: int) -> None:
-    db.delete_many("action_items", {"workspace_id": workspace_id, "meeting_id": meeting_id, "generated_by": "anthropic"})
+    # "anthropic" is how AI-made items were tagged before the provider-neutral layer.
+    generated = {"$in": list(AI_GENERATED_TAGS)}
+    db.delete_many("action_items", {"workspace_id": workspace_id, "meeting_id": meeting_id, "generated_by": generated})
     db.delete_many(
         "tasks",
-        {"workspace_id": workspace_id, "linked_module": "meeting", "linked_id": meeting_id, "generated_by": "anthropic"},
+        {"workspace_id": workspace_id, "linked_module": "meeting", "linked_id": meeting_id, "generated_by": generated},
     )
 
 
@@ -228,12 +233,12 @@ def _fallback_minutes(minutes, transcript: str, error_message: str | None = None
     return minutes
 
 
-def _generate_minutes_for_meeting(db: MongoStore, meeting, minutes):
+def _generate_minutes_for_meeting(db: MongoStore, meeting, minutes, user_id: int | None = None):
     transcript = (meeting.get("transcript") or "").strip()
     if not transcript:
         raise HTTPException(status_code=400, detail="Upload a transcript before generating minutes")
 
-    if not anthropic_configured():
+    if not ai_configured("meeting_minutes"):
         minutes = _fallback_minutes(minutes, transcript)
         return db.save("meeting_minutes", minutes)
 
@@ -243,6 +248,7 @@ def _generate_minutes_for_meeting(db: MongoStore, meeting, minutes):
             meeting_title=meeting.title,
             agenda=meeting.get("agenda", []),
             member_roster=_member_roster(db, meeting.workspace_id),
+            log_usage=usage_logger(db, meeting.workspace_id, user_id),
         )
         minutes["summary"] = draft.summary
         minutes["content"] = draft.content
@@ -250,6 +256,7 @@ def _generate_minutes_for_meeting(db: MongoStore, meeting, minutes):
         minutes["decisions"] = draft.decisions
         minutes["ai_status"] = "generated"
         minutes["generated_by_model"] = draft.model
+        minutes["generated_by_provider"] = draft.provider
         minutes["generated_at"] = datetime.utcnow()
         minutes["generation_error"] = None
         minutes["updated_at"] = datetime.utcnow()
@@ -266,10 +273,10 @@ def _generate_minutes_for_meeting(db: MongoStore, meeting, minutes):
                 assigned_to_member_id=item.assigned_to_member_id,
                 due_date=item.due_date,
                 priority=item.priority,
-                generated_by="anthropic",
+                generated_by="ai",
             )
         return minutes
-    except AnthropicGenerationError as exc:
+    except AIError as exc:
         minutes = _fallback_minutes(minutes, transcript, str(exc)[:240])
         return db.save("meeting_minutes", minutes)
 
@@ -368,7 +375,7 @@ def upload_transcript(
     meeting_id: int,
     payload: schemas.TranscriptUpload,
     db: MongoStore = Depends(get_db),
-    _membership=Depends(require_workspace_permission("meetings.manage")),
+    membership=Depends(require_workspace_permission("meetings.manage")),
 ):
     meeting = _meeting_or_404(db, workspace_id, meeting_id)
     meeting["transcript"] = payload.transcript.strip()
@@ -378,7 +385,7 @@ def upload_transcript(
 
     minutes = db.find_one("meeting_minutes", {"meeting_id": meeting.id})
     if minutes:
-        minutes = _generate_minutes_for_meeting(db, meeting, minutes)
+        minutes = _generate_minutes_for_meeting(db, meeting, minutes, membership.user_id)
     else:
         minutes = None
 
@@ -395,13 +402,13 @@ def generate_minutes(
     workspace_id: int,
     meeting_id: int,
     db: MongoStore = Depends(get_db),
-    _membership=Depends(require_workspace_permission("meetings.manage")),
+    membership=Depends(require_workspace_permission("meetings.manage")),
 ):
     meeting = _meeting_or_404(db, workspace_id, meeting_id)
     minutes = db.find_one("meeting_minutes", {"meeting_id": meeting.id})
     if not minutes:
         raise HTTPException(status_code=404, detail="Meeting minutes not found")
-    minutes = _generate_minutes_for_meeting(db, meeting, minutes)
+    minutes = _generate_minutes_for_meeting(db, meeting, minutes, membership.user_id)
     action_items = db.find_many("action_items", {"meeting_id": meeting.id}, sort=[("created_at", DESC)])
     return schemas.MeetingDetailOut(
         **_meeting_out(db, meeting).model_dump(),
@@ -500,7 +507,7 @@ def sync_google_transcript(
     workspace_id: int,
     meeting_id: int,
     db: MongoStore = Depends(get_db),
-    _membership=Depends(require_workspace_permission("meetings.manage")),
+    membership=Depends(require_workspace_permission("meetings.manage")),
 ):
     meeting = _meeting_or_404(db, workspace_id, meeting_id)
     if not meeting.get("google_space_name"):
@@ -534,7 +541,7 @@ def sync_google_transcript(
     db.save("meetings", meeting)
     minutes = db.find_one("meeting_minutes", {"meeting_id": meeting.id})
     if minutes:
-        minutes = _generate_minutes_for_meeting(db, meeting, minutes)
+        minutes = _generate_minutes_for_meeting(db, meeting, minutes, membership.user_id)
     action_items = db.find_many("action_items", {"meeting_id": meeting.id}, sort=[("created_at", DESC)])
     return schemas.MeetingDetailOut(
         **_meeting_out(db, meeting).model_dump(),
@@ -549,7 +556,7 @@ def import_fireflies_transcript(
     meeting_id: int,
     payload: schemas.FirefliesTranscriptImportRequest,
     db: MongoStore = Depends(get_db),
-    _membership=Depends(require_workspace_permission("meetings.manage")),
+    membership=Depends(require_workspace_permission("meetings.manage")),
 ):
     meeting = _meeting_or_404(db, workspace_id, meeting_id)
     try:
@@ -569,7 +576,7 @@ def import_fireflies_transcript(
     db.save("meetings", meeting)
     minutes = db.find_one("meeting_minutes", {"meeting_id": meeting.id})
     if minutes:
-        minutes = _generate_minutes_for_meeting(db, meeting, minutes)
+        minutes = _generate_minutes_for_meeting(db, meeting, minutes, membership.user_id)
     action_items = db.find_many("action_items", {"meeting_id": meeting.id}, sort=[("created_at", DESC)])
     return schemas.MeetingDetailOut(
         **_meeting_out(db, meeting).model_dump(),

@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import json
 from datetime import date, datetime, time, timedelta
 from statistics import mean
 from typing import Any
@@ -8,7 +7,7 @@ from typing import Any
 from dotenv import load_dotenv
 
 from ..database import MongoStore
-from .claude import ClaudeError, ask_claude, claude_configured, claude_model
+from .ai import AIError, ai_configured, generate_report_narrative as _ai_report_narrative
 
 
 load_dotenv()
@@ -81,12 +80,8 @@ class ReportGenerationError(RuntimeError):
     pass
 
 
-def report_model() -> str:
-    return claude_model("ANTHROPIC_REPORT_MODEL")
-
-
 def report_ai_configured() -> bool:
-    return claude_configured()
+    return ai_configured("report_narrative")
 
 
 def compile_report_snapshot(
@@ -267,27 +262,18 @@ def fallback_report_narrative(snapshot: dict[str, Any], context_notes: str | Non
     }
 
 
-def generate_report_narrative(snapshot: dict[str, Any], context_notes: str | None = None) -> dict[str, Any]:
+def generate_report_narrative(
+    snapshot: dict[str, Any],
+    context_notes: str | None = None,
+    log_usage: Any = None,
+) -> dict[str, Any]:
     if not report_ai_configured():
         return fallback_report_narrative(snapshot, context_notes)
-
-    prompt = (
-        "Generate a student-body audit report from this structured data.\n"
-        "Use the metric scores and targets already provided instead of recalculating them.\n"
-        "If a category is weak, be explicit about it.\n"
-        "Context notes from the workspace should influence tone and recommendations where relevant.\n\n"
-        f"Context notes: {context_notes or 'None provided.'}\n\n"
-        f"Snapshot JSON:\n{json.dumps(snapshot, ensure_ascii=True)}"
-    )
     try:
-        reply = ask_claude(prompt=prompt, system=REPORT_SYSTEM_PROMPT, model=report_model(), max_tokens=16000, effort="medium")
-        narrative = _parse_json_object(reply.text)
-    except ClaudeError as exc:
+        result = _ai_report_narrative(system=REPORT_SYSTEM_PROMPT, snapshot=snapshot, context_notes=context_notes, log_usage=log_usage)
+    except AIError as exc:
         raise ReportGenerationError(str(exc)) from exc
-    except ValueError as exc:
-        raise ReportGenerationError("The AI reply wasn't in the expected format.") from exc
-    if not isinstance(narrative, dict):
-        raise ReportGenerationError("The AI reply wasn't in the expected format.")
+    narrative = result.data
     fallback = fallback_report_narrative(snapshot, context_notes)
     return {
         "executive_summary": _string_list(narrative.get("executive_summary"))[:3] or fallback["executive_summary"],
@@ -607,7 +593,7 @@ def _ai_usage_metrics(context: dict[str, Any]) -> list[dict[str, Any]]:
             task
             for task in tasks
             if task.get("linked_module") == "meeting"
-            and task.get("generated_by") in {"anthropic", "claude"}
+            and task.get("generated_by") in {"ai", "anthropic", "claude"}
             and task.get("linked_id") in meeting_ids
         ]
     )
@@ -783,14 +769,3 @@ def _category_verdict(title: str, category_score: float) -> str:
     if category_score >= 4.0:
         return f"{title} showed activity, but the results were inconsistent and below the standard expected of a disciplined student leadership team."
     return f"{title} was a weak point this period and needs direct corrective attention from the next leadership cycle."
-
-
-def _parse_json_object(value: str) -> dict[str, Any]:
-    cleaned = value.strip()
-    if cleaned.startswith("{") and cleaned.endswith("}"):
-        return json.loads(cleaned)
-    start = cleaned.find("{")
-    end = cleaned.rfind("}")
-    if start >= 0 and end > start:
-        return json.loads(cleaned[start : end + 1])
-    raise ReportGenerationError("Could not parse report JSON from Anthropic response.")

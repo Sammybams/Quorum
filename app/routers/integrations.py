@@ -23,6 +23,7 @@ from ..services.google import (
 )
 from ..services.fireflies import FirefliesError, list_fireflies_transcripts, verify_fireflies_key
 from ..utils.secret_box import decrypt_secret, encrypt_secret
+from ..services.ai import describe
 
 
 router = APIRouter(prefix="/workspaces/{workspace_id}/integrations", tags=["integrations"])
@@ -148,6 +149,15 @@ def recent_fireflies_transcripts(
     except FirefliesError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     return [schemas.FirefliesTranscriptSummaryOut(**item.__dict__) for item in transcripts]
+
+
+@router.get("/ai")
+def ai_status(
+    workspace_id: int,
+    _membership=Depends(require_workspace_permission("integrations.manage")),
+):
+    """Which AI providers and models this server uses, main and backups. Keys are never returned."""
+    return describe()
 
 
 @router.get("/status", response_model=schemas.IntegrationStatusOut)

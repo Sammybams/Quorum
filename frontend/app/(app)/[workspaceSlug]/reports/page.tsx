@@ -229,7 +229,7 @@ export default function ReportsPage({ params }: { params: { workspaceSlug: strin
           <div className="card-head compact">
             <div>
               <h2>Generate report</h2>
-              <p>Compile the period, score each category, then let Claude write the audit narrative.</p>
+              <p>Compile the period, score each category, then let AI write the audit narrative.</p>
             </div>
           </div>
 
@@ -277,7 +277,7 @@ export default function ReportsPage({ params }: { params: { workspaceSlug: strin
             </div>
 
             <label>
-              Context notes for Claude
+              Context notes for the AI
               <textarea
                 rows={5}
                 value={contextNotes}

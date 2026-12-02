@@ -7,6 +7,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from .. import schemas
 from ..database import DESC, MongoStore, get_db
 from ..rbac import require_workspace_permission
+from ..services.ai import usage_logger
 from ..services.reports import (
     ReportGenerationError,
     compile_report_snapshot,
@@ -136,7 +137,7 @@ def generate_report(
 
     generation_error = None
     try:
-        narrative = generate_report_narrative(snapshot, payload.context_notes)
+        narrative = generate_report_narrative(snapshot, payload.context_notes, usage_logger(db, workspace_id, membership.user_id))
     except ReportGenerationError as exc:
         generation_error = str(exc)[:240]
         narrative = fallback_report_narrative(snapshot, payload.context_notes)

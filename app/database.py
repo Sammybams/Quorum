@@ -85,6 +85,7 @@ class MongoStore:
         "tasks": "engagement",
         "notifications": "engagement",
         "reports": "engagement",
+        "ai_usage": "engagement",
         "counters": "platform",
     }
 
@@ -121,6 +122,7 @@ class MongoStore:
         "tasks",
         "notifications",
         "reports",
+        "ai_usage",
         "counters",
     ]
 
@@ -194,6 +196,7 @@ class MongoStore:
         self.collection("notifications").create_index([("workspace_id", ASCENDING), ("user_id", ASCENDING), ("created_at", DESCENDING)])
         self.collection("reports").create_index([("workspace_id", ASCENDING), ("created_at", DESCENDING)])
         self.collection("reports").create_index([("workspace_id", ASCENDING), ("status", ASCENDING)])
+        self.collection("ai_usage").create_index([("workspace_id", ASCENDING), ("created_at", DESCENDING)])
 
     def _drop_index_if_exists(self, collection_name: str, index_name: str, unless_partial: bool = False) -> None:
         info = self.collection(collection_name).index_information().get(index_name)

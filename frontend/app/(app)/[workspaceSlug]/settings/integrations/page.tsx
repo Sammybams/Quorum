@@ -19,6 +19,21 @@ type Integration = {
   metadata: Record<string, string>;
 };
 
+type AIStep = {
+  role: "main" | "backup";
+  provider: string;
+  provider_label: string;
+  model: string | null;
+  ready: boolean;
+  problem: string | null;
+};
+type AIStatus = { configured: boolean; tasks: Record<string, AIStep[]> };
+
+const AI_TASK_LABELS: Record<string, string> = {
+  meeting_minutes: "Meeting minutes",
+  report_narrative: "Audit reports",
+};
+
 const GOOGLE_CAPABILITIES = [
   { icon: "calendar_month", text: "Schedule meetings on Google Calendar and invite members" },
   { icon: "videocam", text: "Create a Google Meet link for every meeting" },
@@ -79,6 +94,7 @@ function IntegrationsPageContent({ params }: { params: { workspaceSlug: string }
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState<string | null>(null);
   const [firefliesKey, setFirefliesKey] = useState("");
+  const [ai, setAi] = useState<AIStatus | null>(null);
 
   useEffect(() => {
     async function load() {
@@ -88,6 +104,10 @@ function IntegrationsPageContent({ params }: { params: { workspaceSlug: string }
         const integrations = await apiGet<Integration[]>(`/workspaces/${found.id}/integrations`);
         setGoogle(integrations.find((item) => item.provider === "google_workspace") || null);
         setFireflies(integrations.find((item) => item.provider === "fireflies") || null);
+        // Read-only: the AI setup lives in server settings, so a failure here shouldn't block the page.
+        apiGet<AIStatus>(`/workspaces/${found.id}/integrations/ai`)
+          .then(setAi)
+          .catch(() => setAi(null));
       } catch (err) {
         setError(err instanceof Error ? err.message : "Unable to load integrations.");
       } finally {
@@ -291,6 +311,52 @@ function IntegrationsPageContent({ params }: { params: { workspaceSlug: string }
             </p>
           </form>
         )}
+      </article>
+
+      <article className="integration-card">
+        <div className="integration-head">
+          <span className="integration-logo integration-logo-ai">
+            <span className="material-symbols-outlined" aria-hidden="true">
+              auto_awesome
+            </span>
+          </span>
+          <div className="integration-title">
+            <h2>AI provider</h2>
+            <p>Drafts meeting minutes and writes audit reports</p>
+          </div>
+          <span className={`integration-status ${ai?.configured ? "is-connected" : ""}`}>
+            {loading || (!ai && !error) ? "Checking…" : ai?.configured ? "Ready" : "Not set up"}
+          </span>
+        </div>
+
+        {ai ? (
+          <div className="ai-routes">
+            {Object.entries(ai.tasks).map(([task, steps]) => (
+              <div key={task} className="ai-route">
+                <strong>{AI_TASK_LABELS[task] || task}</strong>
+                <ol>
+                  {steps.map((step, index) => (
+                    <li key={`${step.provider}-${step.model}-${index}`} className={step.ready ? "" : "is-off"}>
+                      <span className="ai-route-role">{step.role === "main" ? "Main" : "Backup"}</span>
+                      <span className="ai-route-name">
+                        {step.provider_label}
+                        {step.model ? <code>{step.model}</code> : null}
+                      </span>
+                      <span className="ai-route-state">{step.ready ? "Ready" : step.problem}</span>
+                    </li>
+                  ))}
+                </ol>
+              </div>
+            ))}
+          </div>
+        ) : null}
+
+        <p className="integration-hint">
+          Quorum works with Anthropic (Claude), OpenAI, xAI (Grok) or any OpenAI-compatible service. The server admin picks them
+          with <code>AI_PROVIDER</code>, <code>AI_MODEL</code> and <code>AI_FALLBACKS</code>; if the main provider fails (for
+          example, it runs out of credits), the backups are tried in order. Without any provider, transcripts are kept as
+          drafts you can edit, and reports use Quorum&apos;s standard template.
+        </p>
       </article>
     </section>
   );

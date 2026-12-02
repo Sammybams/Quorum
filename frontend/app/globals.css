@@ -3805,6 +3805,89 @@ select:-webkit-autofill {
   font-size: 26px;
 }
 
+.integration-logo-ai {
+  background: linear-gradient(135deg, #0f766e, #2563eb);
+  border-color: transparent;
+  color: #ffffff;
+}
+
+.integration-logo-ai .material-symbols-outlined {
+  font-size: 24px;
+}
+
+.ai-routes {
+  display: grid;
+  gap: 12px;
+  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+}
+
+.ai-route {
+  border: 1px solid var(--outline);
+  border-radius: 8px;
+  padding: 10px 12px;
+}
+
+.ai-route > strong {
+  display: block;
+  font-size: 0.86rem;
+  font-weight: 600;
+  margin-bottom: 6px;
+}
+
+.ai-route ol {
+  display: grid;
+  gap: 6px;
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.ai-route li {
+  align-items: center;
+  display: grid;
+  font-size: 0.82rem;
+  gap: 8px;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+}
+
+.ai-route-role {
+  background: var(--surface-container);
+  border-radius: 999px;
+  color: var(--text-muted);
+  font-size: 0.72rem;
+  font-weight: 600;
+  padding: 1px 8px;
+}
+
+.ai-route-name {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  min-width: 0;
+}
+
+.ai-route-name code,
+.integration-hint code {
+  background: var(--surface-container);
+  border-radius: 4px;
+  font-size: 0.78rem;
+  padding: 0 5px;
+}
+
+.ai-route-state {
+  color: var(--success-text);
+  font-size: 0.78rem;
+  font-weight: 500;
+}
+
+.ai-route li.is-off .ai-route-state {
+  color: var(--warning-text);
+}
+
+.ai-route li.is-off .ai-route-name {
+  color: var(--text-muted);
+}
+
 .integration-title h2 {
   font-size: 1.05rem;
   margin: 0 0 2px;
