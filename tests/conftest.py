@@ -13,7 +13,7 @@ for _key in list(os.environ):
         del os.environ[_key]
 os.environ["MONGODB_CONNECTION_STRING"] = "mongodb://mock"
 os.environ["PAYSTACK_SECRET_KEY"] = "sk_test_x"
-os.environ.setdefault("APP_SECRET", "test-secret-not-for-production-0123456789abcdef")
+os.environ.setdefault("APP_SECRET", "unit-tests-only-not-a-real-secret")
 
 import dotenv  # noqa: E402
 

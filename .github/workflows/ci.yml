@@ -17,7 +17,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
-          python-version-file: .python-version
+          python-version: "3.13"  # Render pins 3.13.4 in .python-version; CI takes the latest 3.13
           cache: pip
           cache-dependency-path: |
             requirements.txt
