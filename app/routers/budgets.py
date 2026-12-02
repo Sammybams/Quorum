@@ -146,6 +146,132 @@ def log_expenditure(
     return _line_out(line)
 
 
+def _line_or_404(db: MongoStore, workspace_id: int, budget_id: int, line_id: int):
+    _budget_or_404(db, workspace_id, budget_id)
+    line = db.find_one("budget_lines", {"id": line_id, "budget_id": budget_id})
+    if not line:
+        raise HTTPException(status_code=404, detail="Budget line not found")
+    return line
+
+
+def _expenditure_out(item) -> schemas.ExpenditureOut:
+    return schemas.ExpenditureOut(
+        id=item.id,
+        budget_line_id=item.budget_line_id,
+        amount=float(item.get("amount", 0)),
+        notes=item.get("notes"),
+        spent_at=item.get("spent_at"),
+        created_at=item.created_at,
+    )
+
+
+@router.delete("/{budget_id}", status_code=204)
+def delete_budget(
+    workspace_id: int,
+    budget_id: int,
+    db: MongoStore = Depends(get_db),
+    _membership=Depends(require_workspace_permission("budgets.manage")),
+):
+    budget = _budget_or_404(db, workspace_id, budget_id)
+    line_ids = [line.id for line in db.find_many("budget_lines", {"budget_id": budget.id})]
+    if line_ids:
+        db.delete_many("expenditures", {"budget_line_id": {"$in": line_ids}})
+    db.delete_many("budget_lines", {"budget_id": budget.id})
+    db.delete_one("budgets", {"id": budget.id, "workspace_id": workspace_id})
+    return Response(status_code=204)
+
+
+@router.patch("/{budget_id}/lines/{line_id}", response_model=schemas.BudgetLineOut)
+def update_budget_line(
+    workspace_id: int,
+    budget_id: int,
+    line_id: int,
+    payload: schemas.BudgetLineUpdate,
+    db: MongoStore = Depends(get_db),
+    _membership=Depends(require_workspace_permission("budgets.manage")),
+):
+    line = _line_or_404(db, workspace_id, budget_id, line_id)
+    values = payload.model_dump(exclude_unset=True)
+    if "name" in values and values["name"] is not None:
+        values["name"] = values["name"].strip()
+    values = {key: value for key, value in values.items() if value is not None or key == "notes"}
+    if not values:
+        return _line_out(line)
+    return _line_out(db.update_one("budget_lines", {"id": line.id}, values))
+
+
+@router.delete("/{budget_id}/lines/{line_id}", status_code=204)
+def delete_budget_line(
+    workspace_id: int,
+    budget_id: int,
+    line_id: int,
+    db: MongoStore = Depends(get_db),
+    _membership=Depends(require_workspace_permission("budgets.manage")),
+):
+    line = _line_or_404(db, workspace_id, budget_id, line_id)
+    db.delete_many("expenditures", {"budget_line_id": line.id})
+    db.delete_one("budget_lines", {"id": line.id})
+    return Response(status_code=204)
+
+
+@router.get("/{budget_id}/lines/{line_id}/expenditures", response_model=list[schemas.ExpenditureOut])
+def list_expenditures(
+    workspace_id: int,
+    budget_id: int,
+    line_id: int,
+    db: MongoStore = Depends(get_db),
+    _membership=Depends(require_workspace_permission("budgets.view")),
+):
+    line = _line_or_404(db, workspace_id, budget_id, line_id)
+    items = db.find_many("expenditures", {"budget_line_id": line.id}, sort=[("created_at", DESC)])
+    return [_expenditure_out(item) for item in items]
+
+
+def _expenditure_or_404(db: MongoStore, line, expenditure_id: int):
+    item = db.find_one("expenditures", {"id": expenditure_id, "budget_line_id": line.id})
+    if not item:
+        raise HTTPException(status_code=404, detail="Spend entry not found")
+    return item
+
+
+@router.patch("/{budget_id}/lines/{line_id}/expenditures/{expenditure_id}", response_model=schemas.BudgetLineOut)
+def update_expenditure(
+    workspace_id: int,
+    budget_id: int,
+    line_id: int,
+    expenditure_id: int,
+    payload: schemas.ExpenditureUpdate,
+    db: MongoStore = Depends(get_db),
+    _membership=Depends(require_workspace_permission("budgets.manage")),
+):
+    line = _line_or_404(db, workspace_id, budget_id, line_id)
+    item = _expenditure_or_404(db, line, expenditure_id)
+    values = payload.model_dump(exclude_unset=True)
+    delta = 0.0
+    if values.get("amount") is not None:
+        delta = float(values["amount"]) - float(item.get("amount", 0))
+    db.update_one("expenditures", {"id": item.id}, {k: v for k, v in values.items() if v is not None or k == "notes"})
+    if delta:
+        line = db.increment("budget_lines", {"id": line.id}, "actual_amount", delta)
+    return _line_out(line)
+
+
+@router.delete("/{budget_id}/lines/{line_id}/expenditures/{expenditure_id}", response_model=schemas.BudgetLineOut)
+def delete_expenditure(
+    workspace_id: int,
+    budget_id: int,
+    line_id: int,
+    expenditure_id: int,
+    db: MongoStore = Depends(get_db),
+    _membership=Depends(require_workspace_permission("budgets.manage")),
+):
+    line = _line_or_404(db, workspace_id, budget_id, line_id)
+    item = _expenditure_or_404(db, line, expenditure_id)
+    db.delete_one("expenditures", {"id": item.id})
+    line = db.increment("budget_lines", {"id": line.id}, "actual_amount", -float(item.get("amount", 0)))
+    return _line_out(line)
+
+
 @router.get("/{budget_id}/export")
 def export_budget(
     workspace_id: int,
