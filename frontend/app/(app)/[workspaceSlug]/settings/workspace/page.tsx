@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { useAppHost } from "@/lib/use-app-host";
 import { FormEvent, useEffect, useState } from "react";
 
 import { apiGet, apiPatch, apiPost } from "@/lib/api";
@@ -20,6 +21,7 @@ function slugify(value: string) {
 }
 
 export default function WorkspaceSettingsPage({ params }: { params: { workspaceSlug: string } }) {
+  const appHost = useAppHost();
   const [workspace, setWorkspace] = useState<Workspace | null>(null);
   const [name, setName] = useState("");
   const [slug, setSlug] = useState("");
@@ -148,7 +150,7 @@ export default function WorkspaceSettingsPage({ params }: { params: { workspaceS
             <label>
               Workspace slug
               <span className="slug-field">
-                <span>quorum.ng/</span>
+                <span>{appHost}/</span>
                 <input value={slug} onChange={(event) => setSlug(slugify(event.target.value))} required />
               </span>
             </label>
@@ -168,7 +170,7 @@ export default function WorkspaceSettingsPage({ params }: { params: { workspaceS
           <p className="eyebrow">Public portal</p>
           <h2>{name || "Workspace name"}</h2>
           <p>{description || "Your public portal tagline will appear here."}</p>
-          <div className="portal-preview">quorum.ng/{slug || "workspace"}</div>
+          <div className="portal-preview">{appHost}/portal/{slug || "workspace"}</div>
         </article>
 
         <article className="panel-card">

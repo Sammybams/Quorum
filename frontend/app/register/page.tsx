@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { useAppHost } from "@/lib/use-app-host";
 import { FormEvent, useEffect, useMemo, useState } from "react";
 
 import BrandWordmark from "@/components/brand-wordmark";
@@ -19,6 +20,7 @@ function slugify(input: string) {
 }
 
 export default function RegisterPage() {
+  const appHost = useAppHost();
   const [step, setStep] = useState(1);
   const [organizationName, setOrganizationName] = useState("");
   const [university, setUniversity] = useState("");
@@ -140,8 +142,8 @@ export default function RegisterPage() {
               check_circle
             </span>
             <h2>{createdSession.workspace_name}</h2>
-            <p>Your workspace lives at:</p>
-            <div className="portal-preview">quorum.ng/{createdSession.workspace_slug}</div>
+            <p>Your public portal lives at:</p>
+            <div className="portal-preview">{appHost}/portal/{createdSession.workspace_slug}</div>
             <div className="form-actions">
               <Link href="/login" className="btn-ghost">
                 Back to login
@@ -331,7 +333,7 @@ export default function RegisterPage() {
                 <label>
                   Workspace slug
                   <span className="slug-field">
-                    <span>quorum.ng/</span>
+                    <span>{appHost}/</span>
                     <input
                       type="text"
                       value={workspaceSlug}

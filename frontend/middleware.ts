@@ -1,27 +1,61 @@
 import { NextRequest, NextResponse } from "next/server";
 
+// Top-level pages that are never short links. Keep in sync with RESERVED_TOP_LEVEL in
+// app/utils/urls.py (the backend refuses these names for workspaces and short links).
 const RESERVED_PATHS = new Set([
-  "api",
-  "e",
-  "donate",
-  "portal",
-  "r",
-  "link-expired",
-  "dashboard",
-  "login",
-  "register",
-  "signup",
-  "settings",
-  "members",
-  "events",
-  "dues",
-  "fundraising",
-  "campaigns",
-  "announcements",
-  "links",
   "_next",
+  "about",
+  "admin",
+  "announcements",
+  "api",
+  "app",
+  "auth",
+  "budgets",
+  "campaigns",
+  "dashboard",
+  "donate",
+  "dues",
+  "e",
+  "events",
   "favicon.ico",
+  "forgot-password",
+  "fundraising",
+  "help",
+  "invites",
+  "join",
+  "link-expired",
+  "links",
+  "login",
+  "logout",
+  "meetings",
+  "members",
+  "payments",
+  "portal",
+  "pricing",
+  "privacy",
+  "public",
+  "r",
+  "register",
+  "report",
+  "reports",
+  "reset-password",
+  "robots.txt",
+  "session",
+  "settings",
+  "signup",
+  "sitemap.xml",
+  "static",
+  "support",
+  "tasks",
+  "terms",
+  "verify-email",
+  "w",
+  "www",
 ]);
+
+// Optional: serve each workspace portal on its own subdomain ({workspace}.example.com) once a
+// custom domain with wildcard DNS is set up. Off unless NEXT_PUBLIC_ROOT_DOMAIN is configured.
+const ROOT_DOMAIN = (process.env.NEXT_PUBLIC_ROOT_DOMAIN || "").toLowerCase();
 
 const PATHNAME_HEADER = "x-quorum-pathname";
 
@@ -37,11 +71,12 @@ const API_URL = process.env.API_URL || process.env.NEXT_PUBLIC_API_BASE_URL || "
 export async function middleware(request: NextRequest) {
   const { pathname } = request.nextUrl;
   const hostname = request.headers.get("host") ?? "";
-  const isQuorumSubdomain =
-    hostname.endsWith(".quorum.ng") && hostname !== "quorum.ng" && hostname !== "www.quorum.ng";
+  const host = hostname.toLowerCase().split(":")[0];
+  const isWorkspaceSubdomain =
+    Boolean(ROOT_DOMAIN) && host.endsWith(`.${ROOT_DOMAIN}`) && host !== `www.${ROOT_DOMAIN}`;
 
-  if (isQuorumSubdomain) {
-    const workspace = hostname.replace(".quorum.ng", "");
+  if (isWorkspaceSubdomain) {
+    const workspace = host.slice(0, -(ROOT_DOMAIN.length + 1));
     const url = request.nextUrl.clone();
     url.pathname = `/portal/${workspace}${pathname === "/" ? "" : pathname}`;
     return NextResponse.rewrite(url);
