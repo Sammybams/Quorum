@@ -614,6 +614,11 @@ class RecentActivityItem(BaseModel):
     title: str
     description: str
     created_at: datetime
+    # What the item points at, so the dashboard can link to it.
+    entity_id: int | None = None
+    actor: str | None = None
+    amount: float | None = None
+    status: str | None = None
 
 
 class ReportMetricOut(BaseModel):
@@ -710,6 +715,7 @@ class WorkspaceOverview(BaseModel):
     workspace: WorkspaceOut
     counts: DashboardCounts
     recent_events: list[EventOut]
+    upcoming_events: list[EventOut] = Field(default_factory=list)
     active_campaigns: list[CampaignOut]
     dues_cycles: list[DuesCycleOut]
     links: list[LinkOut]
