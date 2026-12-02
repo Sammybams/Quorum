@@ -164,7 +164,8 @@ def get_workspace_overview(
             schemas.RecentActivityItem(
                 type="meeting",
                 title=meeting.title,
-                description=f"Scheduled for {meeting.get('scheduled_for', '')}".strip(),
+                # The raw wall-clock time; the dashboard formats it.
+                description=meeting.get("scheduled_for") or "",
                 created_at=meeting.created_at,
                 entity_id=meeting.id,
                 status=meeting.get("status"),
