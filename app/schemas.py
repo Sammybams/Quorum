@@ -2,7 +2,7 @@ import os
 from datetime import datetime
 from typing import Literal
 
-from pydantic import BaseModel, Field, computed_field
+from pydantic import BaseModel, Field, computed_field, field_validator
 
 
 class WorkspaceBase(BaseModel):
@@ -157,6 +157,18 @@ class DuesPaymentCheckoutResponse(BaseModel):
     provider: str = "paystack"
 
 
+def _clean_location_url(value: str | None) -> str | None:
+    """Map links are optional and must be plain web links (no javascript: or data: URLs)."""
+    if value is None:
+        return None
+    value = value.strip()
+    if not value:
+        return None
+    if not value.lower().startswith(("https://", "http://")) or any(char.isspace() for char in value):
+        raise ValueError("Map link must be a web address starting with https://")
+    return value
+
+
 class EventCreate(BaseModel):
     title: str
     slug: str
@@ -165,8 +177,11 @@ class EventCreate(BaseModel):
     venue: str | None = None
     description: str | None = None
     rsvp_enabled: bool = True
-    capacity: int | None = None
+    capacity: int | None = Field(default=None, ge=1)
     thumbnail_url: str | None = None
+    location_url: str | None = Field(default=None, max_length=500)
+
+    _check_location_url = field_validator("location_url")(_clean_location_url)
 
 
 class EventOut(EventCreate):
@@ -185,8 +200,10 @@ class EventUpdate(BaseModel):
     venue: str | None = None
     description: str | None = None
     rsvp_enabled: bool | None = None
-    capacity: int | None = None
-    thumbnail_url: str | None = None
+    capacity: int | None = Field(default=None, ge=1)
+    location_url: str | None = Field(default=None, max_length=500)
+
+    _check_location_url = field_validator("location_url")(_clean_location_url)
 
 
 class EventCoverUpload(BaseModel):

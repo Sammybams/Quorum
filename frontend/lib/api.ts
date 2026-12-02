@@ -176,4 +176,13 @@ function authHeaders(): HeadersInit {
   }
 }
 
+/** Ask the Next server to drop its cached copy of an event's public page (best effort). */
+export function refreshPublicEvent(workspaceId: number, eventId: number): void {
+  fetch("/api/events/refresh", {
+    method: "POST",
+    headers: { "Content-Type": "application/json", ...authHeaders() },
+    body: JSON.stringify({ workspaceId, eventId }),
+  }).catch(() => undefined);
+}
+
 export { API_BASE_URL };

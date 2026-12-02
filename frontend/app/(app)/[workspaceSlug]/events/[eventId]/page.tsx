@@ -4,8 +4,9 @@ import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
 
 import CoverPicker from "@/components/events/cover-picker";
+import EditEventModal from "@/components/events/edit-event-modal";
 import EventCover from "@/components/events/event-cover";
-import { apiDelete, apiGet, apiPost, apiPut } from "@/lib/api";
+import { apiDelete, apiGet, apiPost, apiPut, refreshPublicEvent } from "@/lib/api";
 import { appOrigin, eventPath } from "@/lib/app-url";
 import { eventDateParts, eventTypeLabel } from "@/lib/event-format";
 
@@ -26,6 +27,7 @@ type EventDetail = {
   event_type: string;
   starts_at: string;
   venue?: string | null;
+  location_url?: string | null;
   description?: string | null;
   rsvp_enabled: boolean;
   capacity?: number | null;
@@ -60,6 +62,7 @@ export default function EventDetailPage({ params }: { params: { workspaceSlug: s
   const [coverBusy, setCoverBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
+  const [editing, setEditing] = useState(false);
   const [query, setQuery] = useState("");
   const [filter, setFilter] = useState<Filter>("all");
 
@@ -126,6 +129,7 @@ export default function EventDetailPage({ params }: { params: { workspaceSlug: s
         { data_url: dataUrl },
       );
       setEvent((current) => (current ? { ...current, thumbnail_url: updated.thumbnail_url } : current));
+      refreshPublicEvent(workspace.id, event.id);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Unable to upload the cover.");
     } finally {
@@ -140,6 +144,7 @@ export default function EventDetailPage({ params }: { params: { workspaceSlug: s
     try {
       await apiDelete(`/workspaces/${workspace.id}/events/${event.id}/cover`);
       setEvent((current) => (current ? { ...current, thumbnail_url: null } : current));
+      refreshPublicEvent(workspace.id, event.id);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Unable to remove the cover.");
     } finally {
@@ -217,11 +222,29 @@ export default function EventDetailPage({ params }: { params: { workspaceSlug: s
               <span className="material-symbols-outlined" aria-hidden="true">
                 location_on
               </span>
-              {event.venue || "Venue to be announced"}
+              <span>
+                {event.venue || "Venue to be announced"}
+                {event.location_url ? (
+                  <>
+                    {" · "}
+                    <a href={event.location_url} target="_blank" rel="noopener noreferrer nofollow" className="event-admin-map">
+                      Map link
+                    </a>
+                  </>
+                ) : (
+                  <span className="event-admin-nomap"> · No map link</span>
+                )}
+              </span>
             </li>
           </ul>
           <p className="event-admin-description">{event.description || "No description yet."}</p>
           <div className="event-admin-actions">
+            <button type="button" className="btn-secondary" onClick={() => setEditing(true)}>
+              <span className="material-symbols-outlined" aria-hidden="true">
+                edit
+              </span>
+              Edit details
+            </button>
             <a href={publicPath} target="_blank" rel="noreferrer" className="btn-primary">
               <span className="material-symbols-outlined" aria-hidden="true">
                 open_in_new
@@ -356,6 +379,18 @@ export default function EventDetailPage({ params }: { params: { workspaceSlug: s
           </ul>
         )}
       </article>
+      {editing ? (
+        <EditEventModal
+          workspaceId={workspace.id}
+          event={event}
+          onClose={() => setEditing(false)}
+          onSaved={(updated) => {
+            setEvent((current) => (current ? { ...current, ...updated } : current));
+            setEditing(false);
+            refreshPublicEvent(workspace.id, event.id);
+          }}
+        />
+      ) : null}
     </section>
   );
 }

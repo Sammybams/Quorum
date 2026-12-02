@@ -29,6 +29,7 @@ export default function NewEventPage({ params }: { params: { workspaceSlug: stri
   const [time, setTime] = useState("");
   const [description, setDescription] = useState("");
   const [capacity, setCapacity] = useState("");
+  const [locationUrl, setLocationUrl] = useState("");
   const [cover, setCover] = useState<string | null>(null);
   const [slugSeed] = useState(() => Date.now().toString(36));
   const [loading, setLoading] = useState(false);
@@ -47,6 +48,7 @@ export default function NewEventPage({ params }: { params: { workspaceSlug: stri
         event_type: eventType,
         starts_at: [date, time].filter(Boolean).join(" "),
         venue: venue.trim() || undefined,
+        location_url: locationUrl.trim() || undefined,
         description: description.trim() || undefined,
         capacity: Number(capacity) > 0 ? Number(capacity) : undefined,
         rsvp_enabled: true,
@@ -120,6 +122,20 @@ export default function NewEventPage({ params }: { params: { workspaceSlug: stri
                 <input type="time" value={time} onChange={(event) => setTime(event.target.value)} />
               </label>
             </div>
+
+            <label>
+              <span>
+                Map link <span className="label-optional">(optional)</span>
+              </span>
+              <input
+                type="url"
+                inputMode="url"
+                placeholder="Paste a Google Maps link to the venue"
+                value={locationUrl}
+                onChange={(event) => setLocationUrl(event.target.value)}
+              />
+              <small className="field-hint">Shown as &ldquo;Open map&rdquo; on the event page. Leave it empty if the venue name is enough.</small>
+            </label>
 
             <label>
               <span>

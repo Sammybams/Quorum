@@ -6,6 +6,8 @@ export type EventPublic = {
   event_type: string;
   starts_at: string;
   venue: string | null;
+  /** A map link the organisers pasted in; never generated. */
+  location_url: string | null;
   description: string | null;
   rsvp_enabled: boolean;
   rsvp_count: number;
@@ -16,10 +18,17 @@ export type EventPublic = {
   path: string;
 };
 
+/** Cache tag for one public event page; /api/events/refresh clears it after an edit. */
+export function eventCacheTag(workspaceSlug: string, slug: string) {
+  return `event:${workspaceSlug}:${slug}`;
+}
+
 /** Workspace-scoped lookup used by /{workspace}/e/{slug} pages. */
 export async function getWorkspaceEvent(workspaceSlug: string, slug: string): Promise<EventPublic | null> {
   try {
-    const res = await fetch(`${API_URL}/public/w/${encodeURIComponent(workspaceSlug)}/e/${encodeURIComponent(slug)}`, { next: { revalidate: 60 } });
+    const res = await fetch(`${API_URL}/public/w/${encodeURIComponent(workspaceSlug)}/e/${encodeURIComponent(slug)}`, {
+      next: { revalidate: 60, tags: [eventCacheTag(workspaceSlug, slug)] },
+    });
     if (res.status === 404) return null;
     if (!res.ok) throw new Error(`Failed to fetch event: ${res.status}`);
     return res.json();

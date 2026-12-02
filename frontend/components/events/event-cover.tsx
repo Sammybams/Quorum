@@ -1,15 +1,11 @@
 import type { CSSProperties } from "react";
 
-import {
-  coverUrl,
-  eventDateParts,
-  eventTypeLabel,
-  posterPalette,
-} from "@/lib/event-format";
+import { coverUrl, eventDateParts, posterPalette } from "@/lib/event-format";
 
 type Props = {
   title: string;
   slug: string;
+  /** Internal category; kept for callers but not printed on the flyer. */
   eventType?: string | null;
   startsAt?: string | null;
   venue?: string | null;
@@ -24,7 +20,6 @@ type Props = {
 export default function EventCover({
   title,
   slug,
-  eventType,
   startsAt,
   venue,
   hostName,
@@ -61,7 +56,7 @@ export default function EventCover({
       <span className="event-poster-ring" aria-hidden="true" />
       <div className="event-poster-inner">
         <div className="event-poster-top">
-          <span className="event-poster-tag">{eventTypeLabel(eventType)}</span>
+          {hostName ? <span className="event-poster-tag">{hostName}</span> : <span />}
           {date ? (
             <span className="event-poster-date">
               <strong>{date.day}</strong>
@@ -78,9 +73,6 @@ export default function EventCover({
             </span>
           ) : null}
           {venue ? <span>{venue}</span> : null}
-          {hostName ? (
-            <span className="event-poster-host">{hostName}</span>
-          ) : null}
         </div>
       </div>
     </div>

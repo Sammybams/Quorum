@@ -4880,13 +4880,17 @@ select:-webkit-autofill {
 
 .event-poster-tag {
   background: rgba(255, 255, 255, 0.16);
+  margin-right: 3cqi;
+  max-width: 70%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
   border: 1px solid rgba(255, 255, 255, 0.28);
   border-radius: 999px;
   font-size: max(10px, 3.6cqi);
   font-weight: 600;
-  letter-spacing: 0.04em;
+  letter-spacing: 0.01em;
   padding: 1.4cqi 3.4cqi;
-  text-transform: uppercase;
 }
 
 .event-poster-date {
@@ -4941,10 +4945,6 @@ select:-webkit-autofill {
   white-space: nowrap;
 }
 
-.event-poster-host {
-  font-weight: 700;
-  opacity: 0.9;
-}
 
 /* ---------- Public event page ---------- */
 
@@ -5119,60 +5119,80 @@ select:-webkit-autofill {
   gap: 14px;
 }
 
-.event-fact-row strong {
-  display: block;
-  font-size: 16px;
+.event-fact-row > div {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
 }
 
-.event-fact-row span,
+.event-fact-row strong {
+  font-size: 16px;
+  line-height: 1.3;
+}
+
+.event-fact-row > div > span,
 .event-fact-row a {
   color: var(--text-muted);
   font-size: 14px;
+  line-height: 1.3;
 }
 
 .event-fact-row a {
+  align-items: center;
   color: var(--primary);
+  display: inline-flex;
   font-weight: 600;
+  gap: 2px;
+  justify-self: start;
+}
+
+.event-fact-row a .material-symbols-outlined {
+  font-size: 16px;
 }
 
 .event-date-tile,
 .event-fact-icon {
-  align-items: center;
   border: 1px solid var(--outline);
   border-radius: 12px;
-  display: inline-flex;
   flex: none;
-  height: 48px;
-  justify-content: center;
+  height: 52px;
   overflow: hidden;
-  width: 48px;
+  width: 52px;
 }
 
 .event-date-tile {
-  flex-direction: column;
+  background: var(--surface-lowest);
+  display: grid;
+  grid-template-rows: 18px 1fr;
 }
 
 .event-date-tile small {
-  background: var(--surface-container);
-  color: var(--text-muted);
+  align-items: center;
+  background: var(--primary-button);
+  color: var(--on-primary);
+  display: flex;
   font-size: 10px;
   font-weight: 700;
-  letter-spacing: 0.06em;
-  padding: 2px 0;
-  text-align: center;
-  width: 100%;
+  justify-content: center;
+  letter-spacing: 0.08em;
+  line-height: 1;
 }
 
 .event-date-tile strong {
   align-items: center;
   display: flex;
-  flex: 1;
-  font-size: 18px;
+  font-size: 20px;
+  justify-content: center;
+  line-height: 1;
 }
 
 .event-fact-icon {
-  color: var(--text-muted);
+  align-items: center;
+  background: var(--surface-lowest);
+  color: var(--primary);
+  display: inline-flex;
   font-size: 24px;
+  justify-content: center;
 }
 
 .event-register-card {
@@ -5535,7 +5555,7 @@ select:-webkit-autofill {
 }
 
 .event-guest-head {
-  align-items: end;
+  align-items: flex-end;
   display: flex;
   flex-wrap: wrap;
   gap: 14px;
@@ -5798,4 +5818,39 @@ select:-webkit-autofill {
 
 .event-card-rsvps .material-symbols-outlined {
   font-size: 17px;
+}
+
+.event-admin-map {
+  color: var(--primary);
+  font-weight: 600;
+}
+
+.event-admin-nomap {
+  color: var(--text-subtle);
+}
+
+.event-edit-modal {
+  width: min(100%, 620px);
+}
+
+/* Checkbox rows and hints inside form-stack forms keep normal casing and a side-by-side layout. */
+.form-stack label.check-row {
+  flex-direction: row;
+  letter-spacing: normal;
+  padding: 10px 0;
+  text-transform: none;
+}
+
+.form-stack label.check-row input {
+  flex: none;
+  min-height: 0;
+  padding: 0;
+  width: 18px;
+}
+
+.form-stack label .field-hint {
+  font-size: 12px;
+  font-weight: 400;
+  letter-spacing: normal;
+  text-transform: none;
 }
