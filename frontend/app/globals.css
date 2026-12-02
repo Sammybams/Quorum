@@ -4351,8 +4351,8 @@ select:-webkit-autofill {
 .budget-line-row {
   align-items: center;
   display: grid;
-  gap: 14px;
-  grid-template-columns: minmax(140px, 1.2fr) minmax(150px, 1fr) minmax(220px, 1.4fr) auto;
+  gap: 12px 16px;
+  grid-template-columns: minmax(160px, 1.1fr) minmax(200px, 1fr) auto;
 }
 
 .budget-line-name {
@@ -4373,7 +4373,79 @@ select:-webkit-autofill {
   font-size: 0.88rem;
 }
 
-.budget-spend-form,
+/* Spend entry gets its own full-width row in each line card so the note field is readable. */
+.budget-line {
+  container-type: inline-size;
+}
+
+.budget-spend-form {
+  border-top: 1px dashed var(--outline);
+  display: grid;
+  gap: 8px;
+  grid-column: 1 / -1;
+  grid-template-columns: 170px minmax(0, 1fr) auto;
+  padding-top: 12px;
+}
+
+/* Narrow line cards: amount + button on one row, the note gets its own full-width row. */
+@container (max-width: 620px) {
+  .budget-spend-form {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+
+  .budget-spend-note {
+    grid-column: 1 / -1;
+    grid-row: 2;
+  }
+}
+
+.budget-spend-amount {
+  align-items: center;
+  background: var(--surface-low);
+  border: 1px solid var(--outline);
+  border-radius: 6px;
+  display: flex;
+  min-height: 36px;
+  min-width: 0;
+  padding-left: 10px;
+  text-transform: none;
+}
+
+.budget-spend-amount:focus-within,
+.budget-spend-note:focus {
+  border-color: var(--primary);
+  outline: none;
+}
+
+.budget-spend-amount span {
+  color: var(--text-muted);
+  font-size: 0.8rem;
+  font-weight: 600;
+}
+
+.budget-spend-amount input {
+  background: transparent !important;
+  border: 0 !important;
+  flex: 1;
+  min-height: 34px !important;
+  -moz-appearance: textfield;
+}
+
+.budget-spend-amount input::-webkit-outer-spin-button,
+.budget-spend-amount input::-webkit-inner-spin-button {
+  -webkit-appearance: none;
+  margin: 0;
+}
+
+.budget-spend-note {
+  min-height: 36px !important;
+}
+
+.budget-spend-form .btn-secondary {
+  min-height: 36px;
+  padding: 0 14px;
+}
+
 .budget-add-line-fields {
   display: flex;
   gap: 6px;
@@ -4390,14 +4462,6 @@ select:-webkit-autofill {
   min-height: 32px;
   min-width: 0;
   padding: 0 8px;
-}
-
-.budget-spend-form input[type="number"] {
-  width: 96px;
-}
-
-.budget-spend-form input:not([type]) {
-  flex: 1;
 }
 
 .budget-line-actions {
@@ -4489,17 +4553,20 @@ select:-webkit-autofill {
 
 @media (max-width: 1100px) {
   .budget-line-row {
-    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto;
+  }
+}
+
+@media (max-width: 640px) {
+  .budget-line-row {
+    grid-template-columns: minmax(0, 1fr) auto;
   }
 
-  .budget-spend-form {
+  .budget-line-figures {
     grid-column: 1 / -1;
+    grid-row: 2;
   }
 
-  .budget-line-actions {
-    grid-column: 1 / -1;
-    justify-content: flex-end;
-  }
 }
 
 @media (max-width: 860px) {
