@@ -1,16 +1,14 @@
 from __future__ import annotations
 
 import json
-import os
 from datetime import date, datetime, time, timedelta
 from statistics import mean
 from typing import Any
-from urllib.error import HTTPError, URLError
-from urllib.request import Request, urlopen
 
 from dotenv import load_dotenv
 
 from ..database import MongoStore
+from .claude import ClaudeError, ask_claude, claude_configured, claude_model
 
 
 load_dotenv()
@@ -84,11 +82,11 @@ class ReportGenerationError(RuntimeError):
 
 
 def report_model() -> str:
-    return os.getenv("ANTHROPIC_REPORT_MODEL") or os.getenv("ANTHROPIC_MODEL", "claude-sonnet-4-20250514")
+    return claude_model("ANTHROPIC_REPORT_MODEL")
 
 
 def report_ai_configured() -> bool:
-    return bool(os.getenv("ANTHROPIC_API_KEY"))
+    return claude_configured()
 
 
 def compile_report_snapshot(
@@ -273,7 +271,6 @@ def generate_report_narrative(snapshot: dict[str, Any], context_notes: str | Non
     if not report_ai_configured():
         return fallback_report_narrative(snapshot, context_notes)
 
-    api_key = os.getenv("ANTHROPIC_API_KEY")
     prompt = (
         "Generate a student-body audit report from this structured data.\n"
         "Use the metric scores and targets already provided instead of recalculating them.\n"
@@ -282,42 +279,40 @@ def generate_report_narrative(snapshot: dict[str, Any], context_notes: str | Non
         f"Context notes: {context_notes or 'None provided.'}\n\n"
         f"Snapshot JSON:\n{json.dumps(snapshot, ensure_ascii=True)}"
     )
-    payload = {
-        "model": report_model(),
-        "max_tokens": 4200,
-        "temperature": 0.25,
-        "system": REPORT_SYSTEM_PROMPT,
-        "messages": [{"role": "user", "content": prompt}],
-    }
-    request = Request(
-        "https://api.anthropic.com/v1/messages",
-        data=json.dumps(payload).encode("utf-8"),
-        headers={
-            "x-api-key": api_key,
-            "anthropic-version": "2023-06-01",
-            "content-type": "application/json",
-        },
-        method="POST",
-    )
     try:
-        with urlopen(request, timeout=60) as response:
-            raw = response.read().decode("utf-8")
-    except HTTPError as exc:
-        detail = exc.read().decode("utf-8", errors="replace")
-        raise ReportGenerationError(detail or str(exc)) from exc
-    except URLError as exc:
-        raise ReportGenerationError(str(exc.reason)) from exc
-
-    parsed = json.loads(raw)
-    text = _anthropic_text(parsed)
-    narrative = _parse_json_object(text)
+        reply = ask_claude(prompt=prompt, system=REPORT_SYSTEM_PROMPT, model=report_model(), max_tokens=16000, effort="medium")
+        narrative = _parse_json_object(reply.text)
+    except ClaudeError as exc:
+        raise ReportGenerationError(str(exc)) from exc
+    except ValueError as exc:
+        raise ReportGenerationError("The AI reply wasn't in the expected format.") from exc
+    if not isinstance(narrative, dict):
+        raise ReportGenerationError("The AI reply wasn't in the expected format.")
+    fallback = fallback_report_narrative(snapshot, context_notes)
     return {
-        "executive_summary": list(narrative.get("executive_summary", []))[:3] or fallback_report_narrative(snapshot, context_notes)["executive_summary"],
-        "period_highlights": list(narrative.get("period_highlights", []))[:5] or fallback_report_narrative(snapshot, context_notes)["period_highlights"],
-        "categories": narrative.get("categories", []),
-        "recommendations": narrative.get("recommendations", []),
-        "handover_note": list(narrative.get("handover_note", []))[:2] or fallback_report_narrative(snapshot, context_notes)["handover_note"],
+        "executive_summary": _string_list(narrative.get("executive_summary"))[:3] or fallback["executive_summary"],
+        "period_highlights": _string_list(narrative.get("period_highlights"))[:5] or fallback["period_highlights"],
+        "categories": _complete(narrative.get("categories"), ("category_key", "title", "headline_verdict")) or fallback["categories"],
+        "recommendations": _complete(
+            narrative.get("recommendations"), ("data_finding", "action", "expected_outcome", "priority", "responsible_role")
+        )
+        or fallback["recommendations"],
+        "handover_note": _string_list(narrative.get("handover_note"))[:2] or fallback["handover_note"],
     }
+
+
+def _complete(value: Any, keys: tuple[str, ...]) -> list[dict[str, Any]]:
+    """Keep only items that have every field the report page needs."""
+    if not isinstance(value, list):
+        return []
+    return [item for item in value if isinstance(item, dict) and all(item.get(key) for key in keys)]
+
+
+def _string_list(value: Any) -> list[str]:
+    if not isinstance(value, list):
+        return []
+    return [str(item).strip() for item in value if str(item).strip()]
+
 
 
 def _membership_metrics(context: dict[str, Any]) -> list[dict[str, Any]]:
@@ -788,14 +783,6 @@ def _category_verdict(title: str, category_score: float) -> str:
     if category_score >= 4.0:
         return f"{title} showed activity, but the results were inconsistent and below the standard expected of a disciplined student leadership team."
     return f"{title} was a weak point this period and needs direct corrective attention from the next leadership cycle."
-
-
-def _anthropic_text(payload: dict[str, Any]) -> str:
-    content = payload.get("content", [])
-    text_chunks = [item.get("text", "") for item in content if item.get("type") == "text" and item.get("text")]
-    if not text_chunks:
-        raise ReportGenerationError("Anthropic returned no text content.")
-    return "\n".join(text_chunks).strip()
 
 
 def _parse_json_object(value: str) -> dict[str, Any]:
