@@ -124,6 +124,16 @@ def update_event(
 ):
     event = _event_or_404(db, workspace_id, event_id)
     values = payload.model_dump(exclude_unset=True)
+    for field in ("title", "starts_at", "event_type"):
+        if field in values:
+            values[field] = (values[field] or "").strip()
+            if not values[field]:
+                raise HTTPException(status_code=422, detail=f"{field.replace('_', ' ').capitalize()} can't be empty")
+    for field in ("venue", "description"):
+        if field in values and values[field] is not None:
+            values[field] = values[field].strip() or None
+    if values.get("rsvp_enabled") is None:
+        values.pop("rsvp_enabled", None)
     event.update(values)
     return db.save("events", event)
 

@@ -75,6 +75,7 @@ def _event_public_out(workspace, event) -> dict:
         "event_type": event.event_type,
         "starts_at": event.starts_at,
         "venue": event.get("venue"),
+        "location_url": event.get("location_url"),
         "description": event.get("description"),
         "rsvp_enabled": event.get("rsvp_enabled", True),
         "rsvp_count": event.get("rsvp_count", 0),
