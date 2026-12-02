@@ -3,6 +3,7 @@
 import { useRouter } from "next/navigation";
 import { FormEvent, useState } from "react";
 
+import BackLink from "@/components/back-link";
 import CoverPicker from "@/components/events/cover-picker";
 import EventCover from "@/components/events/event-cover";
 import { apiGet, apiPost, apiPut } from "@/lib/api";
@@ -70,6 +71,7 @@ export default function NewEventPage({ params }: { params: { workspaceSlug: stri
 
   return (
     <section className="page-stack">
+      <BackLink href={`/${params.workspaceSlug}/events`} label="All events" />
       <header className="page-head">
         <p className="eyebrow">Events</p>
         <h1>Create new event</h1>
@@ -157,6 +159,9 @@ export default function NewEventPage({ params }: { params: { workspaceSlug: stri
             {error ? <p className="form-error">{error}</p> : null}
 
             <div className="form-actions">
+              <button type="button" className="btn-ghost" onClick={() => router.push(`/${params.workspaceSlug}/events`)} disabled={loading}>
+                Cancel
+              </button>
               <button className="btn-primary" type="submit" disabled={loading}>
                 {loading ? "Creating..." : "Create Event"}
               </button>

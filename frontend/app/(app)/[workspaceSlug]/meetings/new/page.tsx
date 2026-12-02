@@ -4,6 +4,7 @@ import Link from "next/link";
 import { FormEvent, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 
+import BackLink from "@/components/back-link";
 import { GoogleMark } from "@/components/google-button";
 import { apiGet, apiPost } from "@/lib/api";
 
@@ -91,6 +92,7 @@ export default function NewMeetingPage({ params }: { params: { workspaceSlug: st
 
   return (
     <section className="page-stack schedule-meeting-page">
+      <BackLink href={`/${params.workspaceSlug}/meetings`} label="All meetings" />
       <header className="page-head">
         <p className="eyebrow">Meetings</p>
         <h1>Schedule a meeting</h1>
