@@ -1,8 +1,9 @@
 from datetime import datetime, timedelta
 import secrets
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Request
 
+from ..rate_limit import enforce
 from .. import models, schemas
 from ..database import MongoStore, get_db
 from ..email import send_invitation_email
@@ -16,12 +17,14 @@ public_router = APIRouter(tags=["invitations"])
 
 
 @router.post("/invitations", response_model=schemas.InvitationOut, status_code=201)
-def create_invitation(
+def create_invitation(request: Request, 
     workspace_id: int,
     payload: schemas.InvitationCreate,
     db: MongoStore = Depends(get_db),
     membership: models.WorkspaceMember = Depends(require_workspace_permission("members.invite")),
 ):
+    enforce(request, "invite-email", limit=60, window=3600, key=str(workspace_id),
+            message="That's a lot of invitations in one hour. Try again later.")
     role = db.find_one("roles", {"workspace_id": workspace_id, "id": payload.role_id})
     if not role:
         raise HTTPException(status_code=404, detail="Role not found")
@@ -127,7 +130,8 @@ def preview_invitation(token: str, db: MongoStore = Depends(get_db)):
 
 
 @public_router.post("/invites/{token}/accept", response_model=schemas.AuthLoginResponse)
-def accept_invitation(token: str, payload: schemas.InvitationAccept, db: MongoStore = Depends(get_db)):
+def accept_invitation(request: Request, token: str, payload: schemas.InvitationAccept, db: MongoStore = Depends(get_db)):
+    enforce(request, "invite-accept", limit=20, window=3600)
     invitation = db.find_one("invitations", {"token": token})
     if not invitation or invitation.status != "pending" or _is_expired(invitation.get("expires_at")):
         raise HTTPException(status_code=404, detail="Invitation not found or expired")
@@ -165,7 +169,8 @@ def preview_invite_link(token: str, db: MongoStore = Depends(get_db)):
 
 
 @public_router.post("/join/{token}/accept", response_model=schemas.AuthLoginResponse)
-def accept_invite_link(token: str, payload: schemas.InviteLinkAccept, db: MongoStore = Depends(get_db)):
+def accept_invite_link(request: Request, token: str, payload: schemas.InviteLinkAccept, db: MongoStore = Depends(get_db)):
+    enforce(request, "invite-accept", limit=20, window=3600)
     link = db.find_one("invite_links", {"token": token, "is_active": True})
     if not link or _is_expired(link.get("expires_at")):
         raise HTTPException(status_code=404, detail="Invite link not found or expired")

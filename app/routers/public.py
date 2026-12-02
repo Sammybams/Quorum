@@ -2,8 +2,9 @@ from datetime import datetime
 from urllib.parse import urlparse
 from uuid import uuid4
 
-from fastapi import APIRouter, Depends, HTTPException, Response
+from fastapi import APIRouter, Depends, HTTPException, Request, Response
 
+from ..rate_limit import RateLimited, client_ip, enforce, hit
 from .. import schemas
 from ..database import DESC, MongoStore, get_db
 from ..payments import PaymentInitializationError, initialize_paystack_transaction, payment_callback_url
@@ -139,7 +140,8 @@ def get_workspace_event(workspace_slug: str, event_slug: str, db: MongoStore = D
 
 
 @router.post("/w/{workspace_slug}/e/{event_slug}/rsvp", response_model=schemas.EventAttendeeOut, status_code=201)
-def workspace_event_rsvp(workspace_slug: str, event_slug: str, payload: schemas.EventAttendeeCreate, db: MongoStore = Depends(get_db)):
+def workspace_event_rsvp(request: Request, workspace_slug: str, event_slug: str, payload: schemas.EventAttendeeCreate, db: MongoStore = Depends(get_db)):
+    enforce(request, "rsvp", limit=100, window=3600, message="Too many registrations from this network. Try again later.")
     _workspace, event = _scoped_event_or_404(db, workspace_slug, event_slug)
     return _rsvp(db, event, payload)
 
@@ -152,7 +154,8 @@ def get_public_event(event_slug: str, db: MongoStore = Depends(get_db)):
 
 
 @router.post("/e/{event_slug}/rsvp", response_model=schemas.EventAttendeeOut, status_code=201)
-def public_event_rsvp(event_slug: str, payload: schemas.EventAttendeeCreate, db: MongoStore = Depends(get_db)):
+def public_event_rsvp(request: Request, event_slug: str, payload: schemas.EventAttendeeCreate, db: MongoStore = Depends(get_db)):
+    enforce(request, "rsvp", limit=100, window=3600, message="Too many registrations from this network. Try again later.")
     _workspace, event = _legacy_event_or_404(db, event_slug)
     return _rsvp(db, event, payload)
 
@@ -262,12 +265,13 @@ def get_workspace_campaign(workspace_slug: str, campaign_slug: str, db: MongoSto
 
 
 @router.post("/w/{workspace_slug}/donate/{campaign_slug}/submissions", response_model=schemas.PublicContributionResponse)
-def submit_workspace_contribution(
+def submit_workspace_contribution(request: Request, 
     workspace_slug: str,
     campaign_slug: str,
     payload: schemas.PublicContributionCreate,
     db: MongoStore = Depends(get_db),
 ):
+    enforce(request, "donation", limit=30, window=3600, message="Too many submissions from this network. Try again later.")
     workspace, campaign = _scoped_campaign_or_404(db, workspace_slug, campaign_slug)
     return _submit_contribution(db, workspace, campaign, payload)
 
@@ -280,7 +284,8 @@ def get_public_campaign(campaign_slug: str, db: MongoStore = Depends(get_db)):
 
 
 @router.post("/donate/{campaign_slug}/submissions", response_model=schemas.PublicContributionResponse)
-def submit_public_contribution(campaign_slug: str, payload: schemas.PublicContributionCreate, db: MongoStore = Depends(get_db)):
+def submit_public_contribution(request: Request, campaign_slug: str, payload: schemas.PublicContributionCreate, db: MongoStore = Depends(get_db)):
+    enforce(request, "donation", limit=30, window=3600, message="Too many submissions from this network. Try again later.")
     workspace, campaign = _legacy_campaign_or_404(db, campaign_slug)
     return _submit_contribution(db, workspace, campaign, payload)
 
@@ -346,14 +351,26 @@ def resolve_public_short_link(slug: str, db: MongoStore = Depends(get_db)):
     }
 
 
+def _first_click(request: Request, link_id: int) -> bool:
+    """Count one click per visitor per link every 10 minutes."""
+    try:
+        hit("link-click", f"{link_id}:{client_ip(request)}", limit=1, window=600)
+    except RateLimited:
+        return False
+    return True
+
+
 @router.post("/click")
-def log_short_link_click(payload: schemas.ClickRequest, db: MongoStore = Depends(get_db)):
+def log_short_link_click(request: Request, payload: schemas.ClickRequest, db: MongoStore = Depends(get_db)):
     short_link = db.find_one("short_links", {"id": payload.link_id, "is_active": True})
     if not short_link:
         raise HTTPException(status_code=404, detail="Short link not found")
     if _is_expired(short_link):
         raise HTTPException(status_code=410, detail="Short link has expired")
 
+    if not _first_click(request, short_link.id):
+        # Same visitor again within 10 minutes: don't inflate the count.
+        return {"ok": True, "click_count": short_link.get("click_count", 0)}
     db.insert(
         "link_clicks",
         {
@@ -371,12 +388,13 @@ def log_short_link_click(payload: schemas.ClickRequest, db: MongoStore = Depends
 
 
 @router.get("/r/{slug}")
-def resolve_short_link(slug: str, db: MongoStore = Depends(get_db)):
+def resolve_short_link(request: Request, slug: str, db: MongoStore = Depends(get_db)):
     short_link = db.find_one("short_links", {"slug": slug, "is_active": True})
     if not short_link:
         raise HTTPException(status_code=404, detail="Short link not found")
     if _is_expired(short_link):
         raise HTTPException(status_code=410, detail="Short link has expired")
-    db.increment("short_links", {"id": short_link.id}, "click_count", 1)
-    short_link["click_count"] = short_link.get("click_count", 0) + 1
+    if _first_click(request, short_link.id):
+        db.increment("short_links", {"id": short_link.id}, "click_count", 1)
+        short_link["click_count"] = short_link.get("click_count", 0) + 1
     return {"destination_url": short_link.destination_url, "click_count": short_link.click_count}
