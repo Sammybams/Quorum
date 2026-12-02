@@ -123,9 +123,13 @@ def log_expenditure(
     _membership=Depends(require_workspace_permission("budgets.manage")),
 ):
     _budget_or_404(db, workspace_id, budget_id)
-    line = db.find_one("budget_lines", {"id": line_id, "budget_id": budget_id, "workspace_id": workspace_id})
+    # The budget is already checked to belong to this workspace, so match the line by budget.
+    # (Older seeded lines were stored without workspace_id; backfill it when we see one.)
+    line = db.find_one("budget_lines", {"id": line_id, "budget_id": budget_id})
     if not line:
         raise HTTPException(status_code=404, detail="Budget line not found")
+    if line.get("workspace_id") != workspace_id:
+        db.update_one("budget_lines", {"id": line.id}, {"workspace_id": workspace_id})
     db.insert(
         "expenditures",
         {
@@ -137,8 +141,8 @@ def log_expenditure(
             "spent_at": payload.spent_at,
         },
     )
-    line["actual_amount"] = float(line.get("actual_amount", 0)) + payload.amount
-    line = db.save("budget_lines", line)
+    # Atomic increment so two people logging spend at once don't overwrite each other.
+    line = db.increment("budget_lines", {"id": line.id}, "actual_amount", payload.amount)
     return _line_out(line)
 
 
