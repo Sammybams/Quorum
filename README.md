@@ -231,6 +231,17 @@ npm install
 npm run dev
 ```
 
+### Tests
+
+The backend tests run against an in-memory MongoDB with the AI providers, Google and Fireflies
+faked, so they need no network, keys or `.env`. GitHub Actions runs them, plus a frontend
+typecheck, on every pull request.
+
+```bash
+pip install -r requirements-dev.txt
+python -m pytest
+```
+
 ## Environment Variables
 
 Backend examples are in `.env.example`.
