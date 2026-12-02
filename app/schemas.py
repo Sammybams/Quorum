@@ -101,12 +101,15 @@ class WorkspaceMemberOut(BaseModel):
 
 
 class DuesCycleCreate(BaseModel):
-    name: str
-    amount: float
+    name: str = Field(min_length=2, max_length=160)
+    amount: float = Field(gt=0)
     deadline: str | None = None
 
 
-class DuesCycleOut(DuesCycleCreate):
+class DuesCycleOut(BaseModel):
+    name: str
+    amount: float
+    deadline: str | None = None
     id: int
     workspace_id: int
     created_at: datetime
@@ -116,10 +119,12 @@ class DuesCycleOut(DuesCycleCreate):
 
 class DuesPaymentCreate(BaseModel):
     member_id: int | None = None
-    amount: float
+    amount: float | None = Field(default=None, gt=0)  # defaults to the cycle amount
     method: str = "manual"
     gateway_ref: str | None = None
     receipt_url: str | None = None
+    # Record money already received (cash / transfer) as paid in one step.
+    mark_paid: bool = False
 
 
 class DuesPaymentCheckoutCreate(BaseModel):

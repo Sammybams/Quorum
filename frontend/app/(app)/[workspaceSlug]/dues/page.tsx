@@ -5,6 +5,7 @@ type Workspace = { id: number; slug: string; name: string };
 type DuesCycle = { id: number; workspace_id: number; name: string; amount: number; deadline?: string | null };
 type DuesPayment = {
   id: number;
+  cycle_id: number;
   member_id?: number | null;
   member_name?: string | null;
   amount: number;
