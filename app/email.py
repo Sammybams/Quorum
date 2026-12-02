@@ -1,9 +1,12 @@
 import html
+import logging
 import os
 import smtplib
 import ssl
 from dataclasses import dataclass
 from email.message import EmailMessage
+
+logger = logging.getLogger(__name__)
 
 
 @dataclass(frozen=True)
@@ -67,6 +70,7 @@ def send_invitation_email(
     try:
         _deliver(message)
     except Exception as exc:  # SMTP providers raise several different exception types.
+        logger.error("Sending email failed (smtp): %s", exc, exc_info=True)
         return EmailResult(status="failed", error=str(exc), provider="smtp", sender=from_email)
 
     return EmailResult(status="sent", provider="smtp", sender=from_email)
@@ -218,6 +222,7 @@ def _send_simple_email(
     try:
         _deliver(message)
     except Exception as exc:
+        logger.error("Sending email failed: %s", exc, exc_info=True)
         return EmailResult(status="failed", error=str(exc))
 
     return EmailResult(status="sent")

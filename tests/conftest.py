@@ -20,6 +20,7 @@ os.environ["MONGODB_DATABASE_PREFIX"] = "quorum_test"
 os.environ.pop("MONGODB_URL", None)
 os.environ.pop("MONGODB_DATABASE", None)
 os.environ["PAYSTACK_SECRET_KEY"] = "sk_test_x"
+os.environ["SENTRY_AGENT_HINTS"] = "0"
 os.environ.setdefault("APP_SECRET", "unit-tests-only-not-a-real-secret")
 
 import dotenv  # noqa: E402

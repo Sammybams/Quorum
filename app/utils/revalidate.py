@@ -1,7 +1,10 @@
 import os
+import logging
 import threading
 import urllib.error
 import urllib.request
+
+logger = logging.getLogger(__name__)
 
 
 def revalidate_path(path: str) -> None:
@@ -22,7 +25,7 @@ def revalidate_path(path: str) -> None:
     def _send() -> None:
         try:
             urllib.request.urlopen(request, timeout=3).close()
-        except (urllib.error.URLError, TimeoutError):
-            pass
+        except (urllib.error.URLError, TimeoutError) as exc:
+            logger.warning("Couldn't ask the frontend to refresh cached pages: %s", exc)
 
     threading.Thread(target=_send, daemon=True).start()

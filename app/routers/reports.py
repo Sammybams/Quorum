@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import logging
+
 from datetime import date, datetime
 
 from fastapi import APIRouter, Depends, HTTPException
@@ -15,6 +17,8 @@ from ..services.reports import (
     fallback_report_narrative,
     generate_report_narrative,
 )
+
+logger = logging.getLogger(__name__)
 
 
 router = APIRouter(prefix="/workspaces/{workspace_id}/reports", tags=["reports"])
@@ -131,6 +135,7 @@ def generate_report(
             enabled_categories=payload.enabled_categories,
         )
     except Exception as exc:
+        logger.exception("Compiling the report snapshot failed (workspace %s)", workspace_id)
         report["status"] = "failed"
         report["generation_error"] = str(exc)[:240]
         report = db.save("reports", report)
