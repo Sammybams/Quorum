@@ -135,8 +135,10 @@ export function icsFile(event: CalendarEvent & { uid: string }) {
   return lines.join("\r\n");
 }
 
-export function mapsUrl(venue: string) {
-  return `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(venue)}`;
+/** Split a stored start ("2026-05-11 18:00") into date and time inputs for editing. */
+export function splitEventStart(raw: string | null | undefined) {
+  const match = /^(\d{4}-\d{2}-\d{2})(?:[ T](\d{2}:\d{2}))?/.exec((raw || "").trim());
+  return { date: match?.[1] || "", time: match?.[2] || "" };
 }
 
 // ---- Cover upload ---------------------------------------------------------------------------

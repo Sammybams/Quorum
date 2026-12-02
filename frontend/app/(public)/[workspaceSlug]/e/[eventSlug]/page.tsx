@@ -9,7 +9,7 @@ import EventCover from "@/components/events/event-cover";
 import ShareEventButton from "@/components/events/share-event-button";
 import PublicEventRsvpForm from "@/components/public/rsvp-form";
 import { getWorkspaceEvent } from "@/lib/api/events";
-import { coverUrl, eventDateParts, eventTypeLabel, mapsUrl, posterPalette } from "@/lib/event-format";
+import { coverUrl, eventDateParts, posterPalette } from "@/lib/event-format";
 
 const APP_URL = process.env.NEXT_PUBLIC_APP_URL || "http://localhost:3000";
 
@@ -97,7 +97,6 @@ export default async function PublicEventPage({ params }: { params: { workspaceS
         </aside>
 
         <article className="event-public-main">
-          <span className="event-type-tag">{eventTypeLabel(event.event_type)}</span>
           <h1>{event.title}</h1>
 
           <div className="event-fact-rows">
@@ -118,12 +117,16 @@ export default async function PublicEventPage({ params }: { params: { workspaceS
                 location_on
               </span>
               <div>
-                <strong>{event.venue || "Venue to be announced"}</strong>
-                {event.venue ? (
-                  <a href={mapsUrl(event.venue)} target="_blank" rel="noreferrer">
-                    Open in Maps
+                <strong>{event.venue || (event.location_url ? "Location" : "Venue to be announced")}</strong>
+                {/* Only link out when the organisers added a map link themselves. */}
+                {event.location_url ? (
+                  <a href={event.location_url} target="_blank" rel="noopener noreferrer nofollow">
+                    Open map
+                    <span className="material-symbols-outlined" aria-hidden="true">
+                      arrow_outward
+                    </span>
                   </a>
-                ) : (
+                ) : event.venue ? null : (
                   <span>The organisers will share the location soon.</span>
                 )}
               </div>
