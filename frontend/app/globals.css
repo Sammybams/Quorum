@@ -5856,3 +5856,7 @@ select:-webkit-autofill {
   letter-spacing: normal;
   text-transform: none;
 }
+
+.event-admin-ended-note {
+  margin: 0;
+}

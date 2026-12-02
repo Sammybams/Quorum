@@ -3,7 +3,7 @@
 import { FormEvent, useState } from "react";
 
 import { apiPatch } from "@/lib/api";
-import { splitEventStart } from "@/lib/event-format";
+import { eventDateParts, splitEventStart } from "@/lib/event-format";
 
 export type EditableEvent = {
   id: number;
@@ -46,6 +46,8 @@ export default function EditEventModal({ workspaceId, event, onClose, onSaved }:
   const [rsvpEnabled, setRsvpEnabled] = useState(event.rsvp_enabled);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  const datePassed = Boolean(date && eventDateParts([date, time].filter(Boolean).join(" "))?.isPast);
 
   const types = EVENT_TYPES.some(([value]) => value === event.event_type)
     ? EVENT_TYPES
@@ -156,6 +158,12 @@ export default function EditEventModal({ workspaceId, event, onClose, onSaved }:
               <small>Turn off to close registration on the public page.</small>
             </span>
           </label>
+          {datePassed ? (
+            <p className="status-note is-warning">
+              This date has already passed, so the public page will show the event as ended and won&apos;t take RSVPs. Pick a future date to
+              reopen it.
+            </p>
+          ) : null}
 
           {error ? <p className="form-error">{error}</p> : null}
           <div className="form-actions">

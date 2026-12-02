@@ -203,8 +203,15 @@ export default function EventDetailPage({ params }: { params: { workspaceSlug: s
           <div className="event-admin-tags">
             <span className="event-type-tag">{eventTypeLabel(event.event_type)}</span>
             <span className={`status-pill ${date?.isPast ? "" : "ok"}`}>{date?.isPast ? "Ended" : "Upcoming"}</span>
-            <span className="status-pill">{event.rsvp_enabled ? "RSVP open" : "RSVP closed"}</span>
+            {/* Matches the public page: past events never take RSVPs, whatever the toggle says. */}
+            <span className="status-pill">{date?.isPast || !event.rsvp_enabled ? "RSVP closed" : "RSVP open"}</span>
           </div>
+          {date?.isPast ? (
+            <p className="status-note is-warning event-admin-ended-note">
+              The date has passed, so the public page shows this event as ended and doesn&apos;t take RSVPs. Change the date in Edit details to
+              reopen it.
+            </p>
+          ) : null}
           <h1>{event.title}</h1>
           <ul className="event-admin-facts">
             <li>
