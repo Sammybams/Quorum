@@ -4779,7 +4779,7 @@ select:-webkit-autofill {
   align-items: center;
   display: grid;
   gap: 12px;
-  grid-template-columns: minmax(0, 1fr) auto 120px;
+  grid-template-columns: minmax(0, 1fr) auto minmax(120px, auto);
 }
 
 .dues-member {
@@ -4797,6 +4797,8 @@ select:-webkit-autofill {
 
 .dues-roster-action {
   display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
   justify-content: flex-end;
 }
 
@@ -4821,34 +4823,13 @@ select:-webkit-autofill {
 }
 
 .dues-record-form select,
-.dues-record-form input,
-.dues-link-form select {
+.dues-record-form input {
   background: var(--surface-low);
   border: 1px solid var(--outline);
   border-radius: 6px;
   color: var(--text);
   min-height: 32px;
   padding: 0 8px;
-}
-
-.dues-link-panel {
-  border-top: 1px solid var(--outline);
-  margin-top: 16px;
-  padding-top: 12px;
-}
-
-.dues-link-panel summary {
-  color: var(--primary);
-  cursor: pointer;
-  font-size: 0.88rem;
-  font-weight: 500;
-}
-
-.dues-link-form {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-  margin: 10px 0 6px;
 }
 
 @media (max-width: 640px) {
