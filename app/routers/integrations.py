@@ -41,7 +41,6 @@ def _frontend_base() -> str:
 def _google_integration_out(workspace_id: int, integration) -> schemas.IntegrationOut:
     metadata = {
         "meet": "available",
-        "drive": "available",
         "gmail": "available" if gmail_send_available(integration) else ("reconnect_required" if integration else "available"),
         "calendar": "available" if calendar_available(integration) else ("reconnect_required" if integration else "available"),
     }
@@ -239,7 +238,7 @@ def google_oauth_callback(code: str | None = None, state: str | None = None, err
         "refresh_token": tokens.refresh_token or (existing.get("refresh_token") if existing else None),
         "expires_at": tokens.expires_at,
         "scope": tokens.scope or " ".join(GOOGLE_SCOPES),
-        "metadata": {"meet": "available", "drive": "available", "gmail": "available"},
+        "metadata": {"meet": "available", "gmail": "available"},
         "connected_at": existing.get("connected_at") if existing else datetime.utcnow(),
         "updated_at": datetime.utcnow(),
     }
