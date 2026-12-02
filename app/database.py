@@ -274,10 +274,13 @@ class MongoStore:
         filter: dict[str, Any] | None = None,
         sort: list[tuple[str, int]] | None = None,
         limit: int = 0,
+        skip: int = 0,
     ) -> list[Doc]:
         cursor = self.collection(collection_name).find(filter or {})
         if sort:
             cursor = cursor.sort(sort)
+        if skip:
+            cursor = cursor.skip(skip)
         if limit:
             cursor = cursor.limit(limit)
         return _as_docs(cursor)

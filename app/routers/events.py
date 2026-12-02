@@ -4,10 +4,11 @@ import time
 from datetime import datetime
 
 from bson import Binary
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Query
 
 from .. import schemas
 from ..database import DESC, MongoStore, get_db
+from ..pagination import DEFAULT_LIMIT, PageParams, contains, page_params
 from ..rbac import require_workspace_permission
 from ..utils.urls import normalize_slug
 
@@ -104,12 +105,14 @@ def get_event(
     # Attendee names/emails are only for members who manage attendance.
     can_view_attendees = "events.attendance" in membership.role.permissions
     if can_view_attendees:
-        attendees = db.find_many("event_attendees", {"event_id": event.id}, sort=[("rsvp_at", DESC)])
+        attendees = db.find_many("event_attendees", {"event_id": event.id}, sort=[("rsvp_at", DESC), ("id", DESC)], limit=DEFAULT_LIMIT)
     else:
         attendees = []
     return schemas.EventDetailOut(
         **event,
         attendees=[_attendee_out(attendee) for attendee in attendees],
+        attendee_count=db.count("event_attendees", {"event_id": event.id}),
+        checked_in_count=db.count("event_attendees", {"event_id": event.id, "checked_in_at": {"$ne": None}}),
         can_view_attendees=can_view_attendees,
     )
 
@@ -226,16 +229,31 @@ def cancel_rsvp(
     return {"ok": True}
 
 
-@router.get("/{event_id}/attendees", response_model=list[schemas.EventAttendeeOut])
+@router.get("/{event_id}/attendees", response_model=schemas.Page[schemas.EventAttendeeOut])
 def list_attendees(
     workspace_id: int,
     event_id: int,
+    q: str | None = Query(None, max_length=120, description="Search by name or email."),
+    checked_in: bool | None = Query(None, description="true: only people checked in; false: only those not in yet."),
+    page: PageParams = Depends(page_params),
     db: MongoStore = Depends(get_db),
     _membership=Depends(require_workspace_permission("events.attendance")),
 ):
     event = _event_or_404(db, workspace_id, event_id)
-    attendees = db.find_many("event_attendees", {"event_id": event.id}, sort=[("rsvp_at", DESC)])
-    return [_attendee_out(attendee) for attendee in attendees]
+    query: dict = {"event_id": event.id}
+    if q and q.strip():
+        query["$or"] = [{"full_name": contains(q)}, {"email": contains(q)}]
+    if checked_in is True:
+        query["checked_in_at"] = {"$ne": None}
+    elif checked_in is False:
+        query["checked_in_at"] = None
+    attendees = db.find_many("event_attendees", query, sort=[("rsvp_at", DESC), ("id", DESC)], limit=page.limit, skip=page.offset)
+    return schemas.Page(
+        items=[_attendee_out(attendee) for attendee in attendees],
+        total=db.count("event_attendees", query),
+        limit=page.limit,
+        offset=page.offset,
+    )
 
 
 @router.post("/{event_id}/check-in/{attendee_id}", response_model=schemas.EventAttendeeOut)

@@ -1,4 +1,5 @@
 import { serverApiGet } from "@/lib/server-api";
+import { firstParam, pageNumber, pageQuery, PAGE_SIZE, type Page } from "@/lib/paging";
 
 import MembersClient from "./members-client";
 
@@ -12,9 +13,17 @@ type Member = {
   dues_status?: string;
 };
 
-export default async function MembersPage({ params }: { params: { workspaceSlug: string } }) {
+export default async function MembersPage({
+  params,
+  searchParams,
+}: {
+  params: { workspaceSlug: string };
+  searchParams?: Record<string, string | string[] | undefined>;
+}) {
   const workspace = await serverApiGet<Workspace>(`/workspaces/slug/${params.workspaceSlug}`);
-  const members = await serverApiGet<Member[]>(`/workspaces/${workspace.id}/members`);
+  const page = pageNumber(searchParams);
+  const q = firstParam(searchParams, "q");
+  const members = await serverApiGet<Page<Member>>(`/workspaces/${workspace.id}/members?${pageQuery(page, { q })}`);
 
-  return <MembersClient workspace={workspace} initialMembers={members} />;
+  return <MembersClient workspace={workspace} members={members} page={page} pageSize={PAGE_SIZE} query={q} />;
 }

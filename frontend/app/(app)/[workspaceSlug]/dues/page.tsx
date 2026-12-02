@@ -1,3 +1,4 @@
+import type { Page } from "@/lib/paging";
 import { serverApiGet } from "@/lib/server-api";
 import DuesClient from "./dues-client";
 
@@ -18,11 +19,13 @@ type Member = { id: number; full_name: string; email?: string | null };
 
 export default async function DuesPage({ params }: { params: { workspaceSlug: string } }) {
   const workspace = await serverApiGet<Workspace>(`/workspaces/slug/${params.workspaceSlug}`);
-  const [cycles, payments, members] = await Promise.all([
+  const [cycles, payments, membersPage] = await Promise.all([
     serverApiGet<DuesCycle[]>(`/workspaces/${workspace.id}/dues-cycles`),
     serverApiGet<DuesPayment[]>(`/workspaces/${workspace.id}/dues-payments`),
-    serverApiGet<Member[]>(`/workspaces/${workspace.id}/members`),
+    // The dues roster still works from one list; it moves to server-side paging next.
+    serverApiGet<Page<Member>>(`/workspaces/${workspace.id}/members?limit=200`),
   ]);
+  const members = membersPage.items;
 
   return <DuesClient workspace={workspace} initialCycles={cycles} initialPayments={payments} members={members} />;
 }

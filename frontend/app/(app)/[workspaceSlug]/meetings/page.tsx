@@ -1,5 +1,7 @@
 import Link from "next/link";
 
+import Pager from "@/components/pager";
+import { pageNumber, pageQuery, PAGE_SIZE, type Page } from "@/lib/paging";
 import { serverApiGet } from "@/lib/server-api";
 
 type Workspace = { id: number; slug: string; name: string };
@@ -11,9 +13,17 @@ type Meeting = {
   status: string;
 };
 
-export default async function MeetingsPage({ params }: { params: { workspaceSlug: string } }) {
+export default async function MeetingsPage({
+  params,
+  searchParams,
+}: {
+  params: { workspaceSlug: string };
+  searchParams?: Record<string, string | string[] | undefined>;
+}) {
   const workspace = await serverApiGet<Workspace>(`/workspaces/slug/${params.workspaceSlug}`);
-  const meetings = await serverApiGet<Meeting[]>(`/workspaces/${workspace.id}/meetings`);
+  const page = pageNumber(searchParams);
+  const meetingsPage = await serverApiGet<Page<Meeting>>(`/workspaces/${workspace.id}/meetings?${pageQuery(page)}`);
+  const meetings = meetingsPage.items;
 
   return (
     <section className="page-stack">
@@ -55,6 +65,7 @@ export default async function MeetingsPage({ params }: { params: { workspaceSlug
             ))}
           </div>
         )}
+        <Pager page={page} pageSize={PAGE_SIZE} total={meetingsPage.total} basePath={`/${workspace.slug}/meetings`} noun="meetings" />
       </article>
     </section>
   );
