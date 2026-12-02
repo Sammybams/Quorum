@@ -6,6 +6,9 @@ import BackLink from "@/components/back-link";
 import { aiErrorText, minutesStatusLabel } from "@/lib/ai-error";
 import { apiGet, apiPost } from "@/lib/api";
 
+// Matches MAX_TRANSCRIPT_CHARS on the server.
+const MAX_TRANSCRIPT_CHARS = 200_000;
+
 type Workspace = { id: number; slug: string; name: string };
 type IntegrationStatus = { google_connected: boolean; google_calendar: boolean; fireflies_connected: boolean };
 type FirefliesTranscript = { id: string; title?: string | null; date?: string | null; duration_minutes?: number | null };
@@ -369,8 +372,16 @@ export default function MeetingDetailPage({ params }: { params: { workspaceSlug:
                 Paste transcript
                 <textarea rows={14} value={transcript} onChange={(event) => setTranscript(event.target.value)} />
               </label>
-              <p className="muted-copy">Use the demo transcript for a realistic extraction run, or paste a real meeting transcript here.</p>
-              <button className="btn-primary" disabled={working || !transcript.trim()} type="submit">
+              <p className={`muted-copy${transcript.trim().length > MAX_TRANSCRIPT_CHARS ? " is-over-limit" : ""}`}>
+                {transcript.trim().length > MAX_TRANSCRIPT_CHARS
+                  ? `This is ${transcript.trim().length.toLocaleString()} characters. Transcripts can be up to ${MAX_TRANSCRIPT_CHARS.toLocaleString()} (about five hours of talk).`
+                  : "Use the demo transcript for a realistic extraction run, or paste a real meeting transcript here."}
+              </p>
+              <button
+                className="btn-primary"
+                disabled={working || !transcript.trim() || transcript.trim().length > MAX_TRANSCRIPT_CHARS}
+                type="submit"
+              >
                 {working ? "Saving..." : "Save transcript and generate minutes"}
               </button>
             </form>

@@ -5,7 +5,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from .. import schemas
 from ..database import DESC, MongoStore, get_db
 from ..rbac import require_workspace_permission
-from ..services.ai import AIError, ai_configured, ai_rate_limit_message, generate_meeting_minutes, usage_logger
+from ..services.ai import MAX_TRANSCRIPT_CHARS, AIError, ai_block_message, ai_configured, generate_meeting_minutes, usage_logger
 from ..services.fireflies import FirefliesError, fetch_fireflies_transcript
 from .integrations import fireflies_api_key
 from ..services.google import (
@@ -242,7 +242,13 @@ def _generate_minutes_for_meeting(db: MongoStore, meeting, minutes, user_id: int
         minutes = _fallback_minutes(minutes, transcript)
         return db.save("meeting_minutes", minutes)
 
-    limited = ai_rate_limit_message(meeting.workspace_id, user_id)
+    if len(transcript) > MAX_TRANSCRIPT_CHARS:
+        limited = (
+            f"This transcript is too long for AI drafting ({len(transcript):,} characters; the limit is "
+            f"{MAX_TRANSCRIPT_CHARS:,}). It's kept below as a draft you can edit."
+        )
+    else:
+        limited = ai_block_message(db, meeting.workspace_id, user_id)
     if limited:
         minutes = _fallback_minutes(minutes, transcript, limited)
         return db.save("meeting_minutes", minutes)
@@ -383,6 +389,12 @@ def upload_transcript(
     membership=Depends(require_workspace_permission("meetings.manage")),
 ):
     meeting = _meeting_or_404(db, workspace_id, meeting_id)
+    if len(payload.transcript.strip()) > MAX_TRANSCRIPT_CHARS:
+        raise HTTPException(
+            status_code=400,
+            detail=f"Transcripts can be up to {MAX_TRANSCRIPT_CHARS:,} characters (about five hours of talk). "
+            f"This one is {len(payload.transcript.strip()):,}. Split it, or paste the part you need minuted.",
+        )
     meeting["transcript"] = payload.transcript.strip()
     meeting["transcript_source"] = "manual"
     meeting["status"] = "completed"

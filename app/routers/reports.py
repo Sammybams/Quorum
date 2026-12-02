@@ -7,7 +7,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from .. import schemas
 from ..database import DESC, MongoStore, get_db
 from ..rbac import require_workspace_permission
-from ..services.ai import ai_rate_limit_message, usage_logger
+from ..services.ai import ai_block_message, usage_logger
 from ..services.reports import (
     ReportGenerationError,
     compile_report_snapshot,
@@ -136,7 +136,7 @@ def generate_report(
         report = db.save("reports", report)
         return _report_detail_out(report)
 
-    generation_error = ai_rate_limit_message(workspace_id, membership.user_id) if report_ai_configured() else None
+    generation_error = ai_block_message(db, workspace_id, membership.user_id) if report_ai_configured() else None
     try:
         if generation_error:
             narrative = fallback_report_narrative(snapshot, payload.context_notes)
