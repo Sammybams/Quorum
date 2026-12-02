@@ -91,6 +91,20 @@ export default function PrintReportClient({
     load();
   }, [params.reportId, params.workspaceSlug]);
 
+  const writing = report?.status === "generating";
+  useEffect(() => {
+    if (!writing || !workspace) return;
+    const timer = window.setInterval(async () => {
+      try {
+        const latest = await apiGet<ReportDetail>(`/workspaces/${workspace.id}/reports/${params.reportId}`);
+        if (latest.status !== "generating") setReport(latest);
+      } catch {
+        // Try again on the next tick.
+      }
+    }, 3000);
+    return () => window.clearInterval(timer);
+  }, [writing, workspace, params.reportId]);
+
   return (
     <main className="print-report-shell">
       <header className="print-report-toolbar no-print">
@@ -133,6 +147,13 @@ export default function PrintReportClient({
               <span>{report.overall_grade || report.status}</span>
             </div>
           </section>
+
+          {writing ? (
+            <p className="status-note is-info no-print" role="status">
+              <span className="spinner-dot" aria-hidden="true" />
+              The written summary is still being drafted. It will appear here shortly; wait for it before printing.
+            </p>
+          ) : null}
 
           {report.ai_narrative?.period_highlights?.length ? (
             <section className="print-block">
