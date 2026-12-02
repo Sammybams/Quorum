@@ -1,8 +1,16 @@
 import os
-from fastapi import FastAPI
-from fastapi.middleware.cors import CORSMiddleware
 
-from .routers import (
+from .observability import RequestLogMiddleware, setup as setup_observability
+
+setup_observability()  # before the routers import, so their start-up warnings are logged
+
+from contextlib import asynccontextmanager  # noqa: E402
+
+from fastapi import FastAPI  # noqa: E402
+from fastapi.middleware.cors import CORSMiddleware  # noqa: E402
+
+from .jobs import drain as drain_jobs  # noqa: E402
+from .routers import (  # noqa: E402
     announcements,
     auth,
     budgets,
@@ -23,7 +31,14 @@ from .routers import (
     workspaces,
 )
 
-app = FastAPI(title=os.getenv("APP_NAME", "Quorum API"))
+@asynccontextmanager
+async def lifespan(_app: FastAPI):
+    yield
+    # Give in-flight AI drafts a chance to land before a deploy replaces this process.
+    drain_jobs(timeout=float(os.getenv("AI_JOB_SHUTDOWN_WAIT_SECONDS", "25")))
+
+
+app = FastAPI(title=os.getenv("APP_NAME", "Quorum API"), lifespan=lifespan)
 
 frontend_origin = os.getenv("FRONTEND_ORIGIN", "*")
 allowed_origins = [frontend_origin] if frontend_origin != "*" else ["*"]
@@ -35,6 +50,7 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
+app.add_middleware(RequestLogMiddleware)
 
 
 api_prefix = os.getenv("API_PREFIX", "/api/v1")

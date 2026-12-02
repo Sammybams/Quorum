@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 
 import BackLink from "@/components/back-link";
 import CoverPicker from "@/components/events/cover-picker";
@@ -9,6 +9,7 @@ import EventCover from "@/components/events/event-cover";
 import { apiDelete, apiGet, apiPost, apiPut, refreshPublicEvent } from "@/lib/api";
 import { appOrigin, eventPath } from "@/lib/app-url";
 import { eventDateParts, eventTypeLabel } from "@/lib/event-format";
+import { PAGE_SIZE, pageQuery, type Page } from "@/lib/paging";
 
 type Workspace = { id: number; slug: string; name: string };
 type Attendee = {
@@ -33,7 +34,10 @@ type EventDetail = {
   capacity?: number | null;
   thumbnail_url?: string | null;
   rsvp_count: number;
+  /** The newest RSVPs only; the rest load from /attendees a page at a time. */
   attendees: Attendee[];
+  attendee_count: number;
+  checked_in_count: number;
   can_view_attendees?: boolean;
 };
 type Filter = "all" | "waiting" | "in";
@@ -65,13 +69,21 @@ export default function EventDetailPage({ params }: { params: { workspaceSlug: s
   const [editing, setEditing] = useState(false);
   const [query, setQuery] = useState("");
   const [filter, setFilter] = useState<Filter>("all");
+  const [guests, setGuests] = useState<Attendee[]>([]);
+  const [guestTotal, setGuestTotal] = useState(0);
+  const [loadingGuests, setLoadingGuests] = useState(false);
+  const guestRequest = useRef(0);
+  const filtersTouched = useRef(false);
 
   useEffect(() => {
     async function load() {
       try {
         const found = await apiGet<Workspace>(`/workspaces/slug/${params.workspaceSlug}`);
         setWorkspace(found);
-        setEvent(await apiGet<EventDetail>(`/workspaces/${found.id}/events/${params.eventId}`));
+        const loaded = await apiGet<EventDetail>(`/workspaces/${found.id}/events/${params.eventId}`);
+        setEvent(loaded);
+        setGuests(loaded.attendees);
+        setGuestTotal(loaded.attendee_count);
         if (new URLSearchParams(window.location.search).get("cover") === "failed") {
           setError("The event was created, but the cover didn't upload. Try Upload cover again.");
         }
@@ -82,16 +94,40 @@ export default function EventDetailPage({ params }: { params: { workspaceSlug: s
     load();
   }, [params.eventId, params.workspaceSlug]);
 
-  const attendees = useMemo(() => event?.attendees ?? [], [event]);
-  const checkedIn = attendees.filter((attendee) => attendee.checked_in_at).length;
-  const visible = useMemo(() => {
-    const needle = query.trim().toLowerCase();
-    return attendees.filter((attendee) => {
-      if (filter === "in" && !attendee.checked_in_at) return false;
-      if (filter === "waiting" && attendee.checked_in_at) return false;
-      return !needle || attendee.full_name.toLowerCase().includes(needle) || attendee.email.toLowerCase().includes(needle);
-    });
-  }, [attendees, filter, query]);
+  const workspaceId = workspace?.id;
+  const eventId = event?.id;
+  const totalGuests = event?.attendee_count ?? 0;
+  const checkedIn = event?.checked_in_count ?? 0;
+
+  const loadGuests = useCallback(
+    async (offset: number) => {
+      if (!workspaceId || !eventId) return;
+      const request = ++guestRequest.current;
+      setLoadingGuests(true);
+      try {
+        const page = Math.floor(offset / PAGE_SIZE) + 1;
+        const checked = filter === "in" ? "true" : filter === "waiting" ? "false" : undefined;
+        const result = await apiGet<Page<Attendee>>(
+          `/workspaces/${workspaceId}/events/${eventId}/attendees?${pageQuery(page, { q: query.trim(), checked_in: checked })}`,
+        );
+        if (request !== guestRequest.current) return; // a newer search replaced this one
+        setGuests((current) => (offset === 0 ? result.items : [...current, ...result.items]));
+        setGuestTotal(result.total);
+      } catch (err) {
+        if (request === guestRequest.current) setError(err instanceof Error ? err.message : "Unable to load guests.");
+      } finally {
+        if (request === guestRequest.current) setLoadingGuests(false);
+      }
+    },
+    [workspaceId, eventId, filter, query],
+  );
+
+  // Search and filters run on the server, so they cover every guest, not just the first page.
+  useEffect(() => {
+    if (!filtersTouched.current) return;
+    const timer = window.setTimeout(() => loadGuests(0), query ? 300 : 0);
+    return () => window.clearTimeout(timer);
+  }, [loadGuests, query]);
 
   async function checkIn(attendeeId: number) {
     if (!workspace || !event) return;
@@ -102,16 +138,15 @@ export default function EventDetailPage({ params }: { params: { workspaceSlug: s
         `/workspaces/${workspace.id}/events/${event.id}/check-in/${attendeeId}`,
         {},
       );
-      setEvent((current) =>
-        current
-          ? {
-              ...current,
-              attendees: current.attendees.map((attendee) =>
-                attendee.id === attendeeId ? { ...attendee, checked_in_at: updated.checked_in_at || attendee.checked_in_at, status: updated.status } : attendee,
-              ),
-            }
-          : current,
+      const wasIn = guests.some((attendee) => attendee.id === attendeeId && attendee.checked_in_at);
+      setGuests((current) =>
+        current.map((attendee) =>
+          attendee.id === attendeeId ? { ...attendee, checked_in_at: updated.checked_in_at || attendee.checked_in_at, status: updated.status } : attendee,
+        ),
       );
+      if (!wasIn && updated.checked_in_at) {
+        setEvent((current) => (current ? { ...current, checked_in_count: current.checked_in_count + 1 } : current));
+      }
     } catch (err) {
       setError(err instanceof Error ? err.message : "Unable to check attendee in.");
     } finally {
@@ -166,7 +201,7 @@ export default function EventDetailPage({ params }: { params: { workspaceSlug: s
   const publicPath = eventPath(workspace.slug, event.slug);
   const capacity = event.capacity || 0;
   const fill = capacity ? Math.min(100, Math.round((event.rsvp_count / capacity) * 100)) : 0;
-  const checkInRate = attendees.length ? Math.round((checkedIn / attendees.length) * 100) : 0;
+  const checkInRate = totalGuests ? Math.round((checkedIn / totalGuests) * 100) : 0;
 
   return (
     <section className="page-stack event-admin">
@@ -294,14 +329,14 @@ export default function EventDetailPage({ params }: { params: { workspaceSlug: s
         <div>
           <span>Checked in</span>
           <strong>{checkedIn}</strong>
-          <small>{attendees.length ? `${checkInRate}% of RSVPs` : "Nobody yet"}</small>
+          <small>{totalGuests ? `${checkInRate}% of RSVPs` : "Nobody yet"}</small>
           <span className="event-meter is-success" aria-hidden="true">
             <span style={{ width: `${checkInRate}%` }} />
           </span>
         </div>
         <div>
           <span>{date?.isPast ? "Didn't check in" : "Still to arrive"}</span>
-          <strong>{Math.max(0, attendees.length - checkedIn)}</strong>
+          <strong>{Math.max(0, totalGuests - checkedIn)}</strong>
           <small>{date?.isPast ? "Event has ended" : date ? `Starts ${date.shortDate}${date.time ? `, ${date.time}` : ""}` : ""}</small>
         </div>
       </section>
@@ -313,26 +348,39 @@ export default function EventDetailPage({ params }: { params: { workspaceSlug: s
             <p className="muted-copy">
               {event.can_view_attendees === false
                 ? "Your role can't see who is coming."
-                : `${attendees.length} ${attendees.length === 1 ? "person has" : "people have"} RSVP'd. Check people in at the door.`}
+                : `${totalGuests} ${totalGuests === 1 ? "person has" : "people have"} RSVP'd. Check people in at the door.`}
             </p>
           </div>
-          {attendees.length > 0 ? (
+          {totalGuests > 0 ? (
             <div className="event-guest-tools">
               <label className="event-guest-search">
                 <span className="material-symbols-outlined" aria-hidden="true">
                   search
                 </span>
-                <input value={query} onChange={(input) => setQuery(input.target.value)} placeholder="Search name or email" aria-label="Search guests" />
+                <input
+                  type="search"
+                  value={query}
+                  onChange={(input) => {
+                    filtersTouched.current = true;
+                    setQuery(input.target.value);
+                  }}
+                  placeholder="Search name or email"
+                  aria-label="Search guests"
+                />
               </label>
               <div className="segmented" role="tablist" aria-label="Filter guests">
                 {(
                   [
-                    ["all", `All ${attendees.length}`],
-                    ["waiting", `Not in ${attendees.length - checkedIn}`],
+                    ["all", `All ${totalGuests}`],
+                    ["waiting", `Not in ${Math.max(0, totalGuests - checkedIn)}`],
                     ["in", `Checked in ${checkedIn}`],
                   ] as [Filter, string][]
                 ).map(([key, label]) => (
-                  <button key={key} type="button" role="tab" aria-selected={filter === key} className={filter === key ? "is-active" : ""} onClick={() => setFilter(key)}>
+                  <button key={key} type="button" role="tab" aria-selected={filter === key} className={filter === key ? "is-active" : ""} onClick={() => {
+                      filtersTouched.current = true;
+                      setFilter(key);
+                    }}
+                  >
                     {label}
                   </button>
                 ))}
@@ -341,7 +389,7 @@ export default function EventDetailPage({ params }: { params: { workspaceSlug: s
           ) : null}
         </div>
 
-        {event.can_view_attendees === false ? null : attendees.length === 0 ? (
+        {event.can_view_attendees === false ? null : totalGuests === 0 ? (
           <div className="empty-block">
             <span className="material-symbols-outlined" aria-hidden="true">
               confirmation_number
@@ -349,36 +397,48 @@ export default function EventDetailPage({ params }: { params: { workspaceSlug: s
             <h3>No RSVPs yet</h3>
             <p>Share the public page. Everyone who RSVPs shows up here for check-in.</p>
           </div>
-        ) : visible.length === 0 ? (
-          <p className="muted-copy event-guest-empty">No guests match that search.</p>
+        ) : guests.length === 0 ? (
+          <p className="muted-copy event-guest-empty">{loadingGuests ? "Searching…" : "No guests match that search."}</p>
         ) : (
-          <ul className="event-guest-list">
-            {visible.map((attendee) => (
-              <li key={attendee.id} className={attendee.checked_in_at ? "is-in" : ""}>
-                <span className="event-guest-avatar" aria-hidden="true">
-                  {initials(attendee.full_name)}
-                </span>
-                <div className="event-guest-name">
-                  <strong>{attendee.full_name}</strong>
-                  <span>{attendee.email}</span>
-                </div>
-                <span className="event-guest-kind">{attendee.member_id ? "Member" : "Guest"}</span>
-                <span className="event-guest-when">RSVP {timeOf(attendee.rsvp_at)}</span>
-                {attendee.checked_in_at ? (
-                  <span className="event-guest-in">
-                    <span className="material-symbols-outlined" aria-hidden="true">
-                      check_circle
-                    </span>
-                    In at {timeOf(attendee.checked_in_at).split(", ").pop()}
+          <>
+            <ul className="event-guest-list" aria-busy={loadingGuests}>
+              {guests.map((attendee) => (
+                <li key={attendee.id} className={attendee.checked_in_at ? "is-in" : ""}>
+                  <span className="event-guest-avatar" aria-hidden="true">
+                    {initials(attendee.full_name)}
                   </span>
-                ) : (
-                  <button type="button" className="btn-secondary" onClick={() => checkIn(attendee.id)} disabled={workingId === attendee.id}>
-                    {workingId === attendee.id ? "Checking in…" : "Check in"}
-                  </button>
-                )}
-              </li>
-            ))}
-          </ul>
+                  <div className="event-guest-name">
+                    <strong>{attendee.full_name}</strong>
+                    <span>{attendee.email}</span>
+                  </div>
+                  <span className="event-guest-kind">{attendee.member_id ? "Member" : "Guest"}</span>
+                  <span className="event-guest-when">RSVP {timeOf(attendee.rsvp_at)}</span>
+                  {attendee.checked_in_at ? (
+                    <span className="event-guest-in">
+                      <span className="material-symbols-outlined" aria-hidden="true">
+                        check_circle
+                      </span>
+                      In at {timeOf(attendee.checked_in_at).split(", ").pop()}
+                    </span>
+                  ) : (
+                    <button type="button" className="btn-secondary" onClick={() => checkIn(attendee.id)} disabled={workingId === attendee.id}>
+                      {workingId === attendee.id ? "Checking in…" : "Check in"}
+                    </button>
+                  )}
+                </li>
+              ))}
+            </ul>
+            {guests.length < guestTotal ? (
+              <div className="event-guest-more">
+                <span className="muted-copy">
+                  Showing {guests.length} of {guestTotal}
+                </span>
+                <button type="button" className="btn-secondary" onClick={() => loadGuests(guests.length)} disabled={loadingGuests}>
+                  {loadingGuests ? "Loading…" : "Load more"}
+                </button>
+              </div>
+            ) : null}
+          </>
         )}
       </article>
       {editing ? (

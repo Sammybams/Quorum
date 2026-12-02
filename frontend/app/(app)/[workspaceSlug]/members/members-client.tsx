@@ -4,7 +4,9 @@ import Link from "next/link";
 import { FormEvent, useEffect, useMemo, useState } from "react";
 
 import { GoogleMark } from "@/components/google-button";
-import { apiGet, apiPost } from "@/lib/api";
+import Pager from "@/components/pager";
+import { apiDownload, apiGet, apiPost } from "@/lib/api";
+import type { Page } from "@/lib/paging";
 
 type Workspace = { id: number; slug: string; name: string };
 type Member = {
@@ -32,12 +34,19 @@ type InviteLink = { id: number; token: string; role_name: string; is_active: boo
 
 export default function MembersClient({
   workspace,
-  initialMembers,
+  members: membersPage,
+  page,
+  pageSize,
+  query,
 }: {
   workspace: Workspace;
-  initialMembers: Member[];
+  members: Page<Member>;
+  page: number;
+  pageSize: number;
+  query: string;
 }) {
-  const [members, setMembers] = useState(initialMembers);
+  const members = membersPage.items;
+  const [exporting, setExporting] = useState(false);
   const [roles, setRoles] = useState<Role[]>([]);
   const [pendingInvitations, setPendingInvitations] = useState<Invitation[]>([]);
   const [inviteLinks, setInviteLinks] = useState<InviteLink[]>([]);
@@ -155,22 +164,17 @@ export default function MembersClient({
     }
   }
 
-  function exportCsv() {
-    const escape = (value: string | null | undefined) => {
-      const text = (value ?? "").replace(/"/g, '""');
-      return /[",\n]/.test(text) ? `"${text}"` : text;
-    };
-    const rows = [
-      ["Name", "Level", "Role", "Dues", "Email"],
-      ...members.map((member) => [member.full_name, member.level, member.role, member.dues_status, member.email]),
-    ];
-    const csv = rows.map((row) => row.map(escape).join(",")).join("\n");
-    const url = URL.createObjectURL(new Blob([csv], { type: "text/csv;charset=utf-8" }));
-    const link = document.createElement("a");
-    link.href = url;
-    link.download = `${workspace.slug}-members.csv`;
-    link.click();
-    URL.revokeObjectURL(url);
+  async function exportCsv() {
+    // The whole registry, not just this page.
+    setExporting(true);
+    setError(null);
+    try {
+      await apiDownload(`/workspaces/${workspace.id}/members/export`, `${workspace.slug}-members.csv`);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Unable to export members.");
+    } finally {
+      setExporting(false);
+    }
   }
 
   return (
@@ -180,7 +184,9 @@ export default function MembersClient({
           <p className="eyebrow">Members</p>
           <h1>Member registry</h1>
           <p>
-            {members.length} registered {members.length === 1 ? "member" : "members"}
+            {query
+              ? `${membersPage.total} ${membersPage.total === 1 ? "member matches" : "members match"} “${query}”`
+              : `${membersPage.total} registered ${membersPage.total === 1 ? "member" : "members"}`}
           </p>
         </div>
         <div className="page-actions">
@@ -190,11 +196,11 @@ export default function MembersClient({
             </span>
             Invite
           </button>
-          <button type="button" className="btn-ghost" onClick={exportCsv} disabled={members.length === 0}>
+          <button type="button" className="btn-ghost" onClick={exportCsv} disabled={exporting || (membersPage.total === 0 && !query)}>
             <span className="material-symbols-outlined" aria-hidden="true">
               download
             </span>
-            Export CSV
+            {exporting ? "Exporting…" : "Export CSV"}
           </button>
         </div>
       </header>
@@ -232,8 +238,25 @@ export default function MembersClient({
         </section>
       ) : null}
 
+      {error && !inviteOpen ? <p className="form-error">{error}</p> : null}
+
       <section className="panel-card">
-        {members.length === 0 ? (
+        {membersPage.total > 0 || query ? (
+          <form className="list-search" role="search" action={`/${workspace.slug}/members`}>
+            <input type="search" name="q" defaultValue={query} placeholder="Search by name or email" aria-label="Search members" />
+            <button type="submit" className="btn-secondary">
+              Search
+            </button>
+            {query ? (
+              <Link href={`/${workspace.slug}/members`} className="btn-ghost">
+                Clear
+              </Link>
+            ) : null}
+          </form>
+        ) : null}
+        {members.length === 0 && query ? (
+          <p className="muted-copy">No members match “{query}”.</p>
+        ) : members.length === 0 ? (
           <div className="empty-state">
             <span className="material-symbols-outlined" aria-hidden="true">
               group
@@ -279,6 +302,14 @@ export default function MembersClient({
             </table>
           </div>
         )}
+        <Pager
+          page={page}
+          pageSize={pageSize}
+          total={membersPage.total}
+          basePath={`/${workspace.slug}/members`}
+          params={{ q: query }}
+          noun="members"
+        />
       </section>
 
       {inviteOpen ? (

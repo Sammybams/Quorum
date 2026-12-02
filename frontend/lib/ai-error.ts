@@ -14,6 +14,7 @@ export function aiErrorText(message: string | null | undefined): string | null {
 
 const MINUTES_STATUS: Record<string, string> = {
   draft: "Draft",
+  generating: "Drafting with AI…",
   generated: "Drafted by AI",
   published: "Published",
   manual_draft: "Manual draft",

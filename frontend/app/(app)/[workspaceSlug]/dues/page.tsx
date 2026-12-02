@@ -1,28 +1,17 @@
+import type { Page } from "@/lib/paging";
 import { serverApiGet } from "@/lib/server-api";
 import DuesClient from "./dues-client";
+import { LEDGER_PAGE_SIZE, type DuesCycle, type DuesPayment, type DuesSummary } from "./dues-shared";
 
 type Workspace = { id: number; slug: string; name: string };
-type DuesCycle = { id: number; workspace_id: number; name: string; amount: number; deadline?: string | null };
-type DuesPayment = {
-  id: number;
-  cycle_id: number;
-  member_id?: number | null;
-  member_name?: string | null;
-  amount: number;
-  method: string;
-  gateway_ref?: string | null;
-  status: string;
-  created_at: string;
-};
-type Member = { id: number; full_name: string; email?: string | null };
 
 export default async function DuesPage({ params }: { params: { workspaceSlug: string } }) {
   const workspace = await serverApiGet<Workspace>(`/workspaces/slug/${params.workspaceSlug}`);
-  const [cycles, payments, members] = await Promise.all([
+  const [cycles, summary, payments] = await Promise.all([
     serverApiGet<DuesCycle[]>(`/workspaces/${workspace.id}/dues-cycles`),
-    serverApiGet<DuesPayment[]>(`/workspaces/${workspace.id}/dues-payments`),
-    serverApiGet<Member[]>(`/workspaces/${workspace.id}/members`),
+    serverApiGet<DuesSummary>(`/workspaces/${workspace.id}/dues-cycles/summary`),
+    serverApiGet<Page<DuesPayment>>(`/workspaces/${workspace.id}/dues-payments?limit=${LEDGER_PAGE_SIZE}`),
   ]);
 
-  return <DuesClient workspace={workspace} initialCycles={cycles} initialPayments={payments} members={members} />;
+  return <DuesClient workspace={workspace} initialCycles={cycles} initialSummary={summary} initialPayments={payments} />;
 }

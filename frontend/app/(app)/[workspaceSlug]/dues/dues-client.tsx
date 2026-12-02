@@ -1,30 +1,22 @@
 "use client";
 
-import { FormEvent, useMemo, useRef, useState } from "react";
+import { FormEvent, useCallback, useEffect, useRef, useState } from "react";
 
-import { apiPost } from "@/lib/api";
+import { apiGet, apiPost } from "@/lib/api";
+import { PAGE_SIZE, pageQuery, type Page } from "@/lib/paging";
+
+import { LEDGER_PAGE_SIZE, type DuesCycle, type DuesPayment, type DuesSummary } from "./dues-shared";
 
 type Workspace = { id: number; slug: string; name: string };
-type DuesCycle = { id: number; workspace_id: number; name: string; amount: number; deadline?: string | null };
-type DuesPayment = {
-  id: number;
-  cycle_id: number;
-  member_id?: number | null;
-  member_name?: string | null;
-  amount: number;
-  method: string;
-  gateway_ref?: string | null;
-  status: string;
-  created_at: string;
-};
-type Member = { id: number; full_name: string; email?: string | null };
+type MemberStatus = "paid" | "pending" | "unpaid";
+type RosterEntry = { member_id: number; full_name: string; email?: string | null; status: MemberStatus; pending_payment_id?: number | null };
+type RosterPage = Page<RosterEntry> & { counts: Record<"all" | MemberStatus, number> };
 type CheckoutResponse = {
   payment: DuesPayment;
   payment_reference: string;
   checkout_url: string | null;
   access_code: string | null;
 };
-type MemberStatus = "paid" | "pending" | "unpaid";
 type Filter = "all" | MemberStatus;
 
 const METHODS = [
@@ -46,23 +38,26 @@ function titleCase(value: string) {
 export default function DuesClient({
   workspace,
   initialCycles,
+  initialSummary,
   initialPayments,
-  members,
 }: {
   workspace: Workspace;
   initialCycles: DuesCycle[];
-  initialPayments: DuesPayment[];
-  members: Member[];
+  initialSummary: DuesSummary;
+  initialPayments: Page<DuesPayment>;
 }) {
   const [cycles, setCycles] = useState(initialCycles);
-  const [payments, setPayments] = useState(initialPayments);
+  const [summary, setSummary] = useState(initialSummary);
+  const [ledger, setLedger] = useState(initialPayments);
+  const [roster, setRoster] = useState<RosterPage | null>(null);
+  const [rosterLoading, setRosterLoading] = useState(false);
+  const rosterRequest = useRef(0);
   const [selectedCycleId, setSelectedCycleId] = useState<number | null>(initialCycles[0]?.id ?? null);
   const [filter, setFilter] = useState<Filter>("all");
   const [search, setSearch] = useState("");
   const [recordingFor, setRecordingFor] = useState<number | null>(null);
   const [method, setMethod] = useState("cash");
   const [reference, setReference] = useState("");
-  const [linkMemberId, setLinkMemberId] = useState("");
   const [checkout, setCheckout] = useState<CheckoutResponse | null>(null);
   const [modalOpen, setModalOpen] = useState(false);
   const [name, setName] = useState("");
@@ -74,47 +69,63 @@ export default function DuesClient({
   const collectRef = useRef<HTMLElement | null>(null);
 
   const selectedCycle = cycles.find((cycle) => cycle.id === selectedCycleId) || null;
-  const membersById = useMemo(() => new Map(members.map((member) => [member.id, member])), [members]);
-
-  const totalPaid = useMemo(
-    () => payments.filter((payment) => payment.status === "paid").reduce((sum, payment) => sum + payment.amount, 0),
-    [payments],
-  );
-
-  function statusFor(cycleId: number, memberId: number): MemberStatus {
-    const own = payments.filter((payment) => payment.cycle_id === cycleId && payment.member_id === memberId);
-    if (own.some((payment) => payment.status === "paid")) return "paid";
-    if (own.some((payment) => payment.status === "pending" || payment.status === "initiated")) return "pending";
-    return "unpaid";
-  }
+  const memberCount = summary.member_count;
+  const counts = roster?.counts ?? { all: 0, paid: 0, pending: 0, unpaid: 0 };
+  const ledgerPage = Math.floor(ledger.offset / LEDGER_PAGE_SIZE) + 1;
+  const ledgerPages = Math.max(1, Math.ceil(ledger.total / LEDGER_PAGE_SIZE));
 
   function cycleStats(cycle: DuesCycle) {
-    const paidMembers = members.filter((member) => statusFor(cycle.id, member.id) === "paid").length;
-    const collected = payments
-      .filter((payment) => payment.cycle_id === cycle.id && payment.status === "paid")
-      .reduce((sum, payment) => sum + payment.amount, 0);
-    return { paidMembers, collected, expected: cycle.amount * members.length };
+    const row = summary.cycles.find((item) => item.cycle_id === cycle.id);
+    return {
+      paidMembers: row?.paid_members ?? 0,
+      collected: row?.collected ?? 0,
+      expected: row?.expected ?? cycle.amount * memberCount,
+    };
   }
 
-  const roster = useMemo(() => {
-    if (!selectedCycle) return [];
-    const query = search.trim().toLowerCase();
-    return members
-      .map((member) => ({ member, status: statusFor(selectedCycle.id, member.id) }))
-      .filter(({ member, status }) => (filter === "all" || status === filter) && (!query || member.full_name.toLowerCase().includes(query)))
-      .sort((a, b) => ["unpaid", "pending", "paid"].indexOf(a.status) - ["unpaid", "pending", "paid"].indexOf(b.status));
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [selectedCycle, members, payments, filter, search]);
+  // The roster for the selected cycle: status filter and search run on the server, unpaid first.
+  const loadRoster = useCallback(
+    async (offset: number) => {
+      if (!selectedCycleId) return;
+      const request = ++rosterRequest.current;
+      setRosterLoading(true);
+      try {
+        const page = Math.floor(offset / PAGE_SIZE) + 1;
+        const result = await apiGet<RosterPage>(
+          `/workspaces/${workspace.id}/dues-cycles/${selectedCycleId}/roster?${pageQuery(page, {
+            status: filter === "all" ? undefined : filter,
+            q: search.trim(),
+          })}`,
+        );
+        if (request !== rosterRequest.current) return; // a newer search replaced this one
+        setRoster((current) => (offset === 0 || !current ? result : { ...result, items: [...current.items, ...result.items] }));
+      } catch (err) {
+        if (request === rosterRequest.current) setError(err instanceof Error ? err.message : "Unable to load members.");
+      } finally {
+        if (request === rosterRequest.current) setRosterLoading(false);
+      }
+    },
+    [workspace.id, selectedCycleId, filter, search],
+  );
 
-  const counts = useMemo(() => {
-    const result = { all: members.length, paid: 0, pending: 0, unpaid: 0 };
-    if (!selectedCycle) return result;
-    members.forEach((member) => {
-      result[statusFor(selectedCycle.id, member.id)] += 1;
-    });
-    return result;
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [selectedCycle, members, payments]);
+  useEffect(() => {
+    const timer = window.setTimeout(() => loadRoster(0), search ? 300 : 0);
+    return () => window.clearTimeout(timer);
+  }, [loadRoster, search]);
+
+  async function loadLedger(page: number) {
+    setLedger(await apiGet<Page<DuesPayment>>(`/workspaces/${workspace.id}/dues-payments?${pageQuery(page, {}, LEDGER_PAGE_SIZE)}`));
+  }
+
+  /** After a payment changes, re-read the totals, the roster and the ledger page in view. */
+  async function refreshAll() {
+    const [nextSummary] = await Promise.all([
+      apiGet<DuesSummary>(`/workspaces/${workspace.id}/dues-cycles/summary`),
+      loadRoster(0),
+      loadLedger(ledgerPage),
+    ]);
+    setSummary(nextSummary);
+  }
 
   function openCollect(cycleId: number) {
     setSelectedCycleId(cycleId);
@@ -146,6 +157,10 @@ export default function DuesClient({
         deadline: deadline || undefined,
       });
       setCycles((current) => [cycle, ...current]);
+      setSummary((current) => ({
+        ...current,
+        cycles: [{ cycle_id: cycle.id, paid_members: 0, pending_members: 0, collected: 0, expected: cycle.amount * current.member_count }, ...current.cycles],
+      }));
       setModalOpen(false);
       setName("");
       setAmount("");
@@ -155,15 +170,15 @@ export default function DuesClient({
     });
   }
 
-  function recordPayment(event: FormEvent<HTMLFormElement>, member: Member) {
+  function recordPayment(event: FormEvent<HTMLFormElement>, member: RosterEntry) {
     event.preventDefault();
     if (!selectedCycle) return;
     run(async () => {
-      const payment = await apiPost<DuesPayment, { member_id: number; method: string; gateway_ref?: string; mark_paid: boolean }>(
+      await apiPost<DuesPayment, { member_id: number; method: string; gateway_ref?: string; mark_paid: boolean }>(
         `/workspaces/${workspace.id}/dues-cycles/${selectedCycle.id}/payments/manual`,
-        { member_id: member.id, method, gateway_ref: reference.trim() || undefined, mark_paid: true },
+        { member_id: member.member_id, method, gateway_ref: reference.trim() || undefined, mark_paid: true },
       );
-      setPayments((current) => [payment, ...current]);
+      await refreshAll();
       setRecordingFor(null);
       setReference("");
       setNotice(`${member.full_name} marked as paid for ${selectedCycle.name}.`);
@@ -172,30 +187,21 @@ export default function DuesClient({
 
   function confirmPayment(paymentId: number) {
     run(async () => {
-      const payment = await apiPost<DuesPayment, Record<string, never>>(`/workspaces/${workspace.id}/dues-payments/${paymentId}/confirm`, {});
-      setPayments((current) => current.map((item) => (item.id === payment.id ? payment : item)));
+      await apiPost<DuesPayment, Record<string, never>>(`/workspaces/${workspace.id}/dues-payments/${paymentId}/confirm`, {});
+      await refreshAll();
       setNotice("Payment confirmed.");
     });
   }
 
-  function confirmPendingFor(memberId: number) {
+  function createPaymentLink(member: RosterEntry) {
     if (!selectedCycle) return;
-    const pending = payments.find(
-      (payment) => payment.cycle_id === selectedCycle.id && payment.member_id === memberId && payment.status !== "paid",
-    );
-    if (pending) confirmPayment(pending.id);
-  }
-
-  function createPaymentLink(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    if (!selectedCycle || !linkMemberId) return;
     run(async () => {
       const response = await apiPost<CheckoutResponse, { member_id: number }>(
         `/workspaces/${workspace.id}/dues-cycles/${selectedCycle.id}/payments/checkout`,
-        { member_id: Number(linkMemberId) },
+        { member_id: member.member_id },
       );
       setCheckout(response);
-      setPayments((current) => [response.payment, ...current]);
+      await refreshAll();
     });
   }
 
@@ -224,7 +230,7 @@ export default function DuesClient({
             payments
           </span>
           <small>Total collected</small>
-          <strong>{naira(totalPaid)}</strong>
+          <strong>{naira(summary.total_collected)}</strong>
         </article>
         <article className="metric-card">
           <span className="material-symbols-outlined" aria-hidden="true">
@@ -239,7 +245,7 @@ export default function DuesClient({
             pending_actions
           </span>
           <small>Pending review</small>
-          <strong>{payments.filter((payment) => payment.status === "pending" || payment.status === "initiated").length}</strong>
+          <strong>{summary.pending_payments}</strong>
           <p>Waiting for confirmation</p>
         </article>
         <article className="metric-card">
@@ -247,7 +253,7 @@ export default function DuesClient({
             check_circle
           </span>
           <small>Confirmed</small>
-          <strong>{payments.filter((payment) => payment.status === "paid").length}</strong>
+          <strong>{summary.paid_payments}</strong>
           <p>Payments confirmed</p>
         </article>
       </section>
@@ -267,7 +273,7 @@ export default function DuesClient({
         <section className="dues-cycles">
           {cycles.map((cycle) => {
             const stats = cycleStats(cycle);
-            const pct = members.length ? Math.round((stats.paidMembers / members.length) * 100) : 0;
+            const pct = memberCount ? Math.round((stats.paidMembers / memberCount) * 100) : 0;
             return (
               <article key={cycle.id} className={`dues-cycle-card ${selectedCycleId === cycle.id ? "active" : ""}`}>
                 <div className="dues-cycle-top">
@@ -286,7 +292,7 @@ export default function DuesClient({
                 </div>
                 <div className="dues-cycle-stats">
                   <span>
-                    <strong>{stats.paidMembers}</strong> of {members.length} members paid
+                    <strong>{stats.paidMembers}</strong> of {memberCount} members paid
                   </span>
                   <span>
                     {naira(stats.collected)} of {naira(stats.expected)}
@@ -305,7 +311,7 @@ export default function DuesClient({
               <p className="eyebrow">Collect</p>
               <h2>{selectedCycle.name}</h2>
             </div>
-            <input className="dues-search" placeholder="Search members" value={search} onChange={(event) => setSearch(event.target.value)} aria-label="Search members" />
+            <input type="search" className="dues-search" placeholder="Search name or email" value={search} onChange={(event) => setSearch(event.target.value)} aria-label="Search members" />
           </div>
 
           <div className="dues-filters" role="tablist" aria-label="Filter members">
@@ -323,14 +329,19 @@ export default function DuesClient({
             ))}
           </div>
 
-          {members.length === 0 ? (
+          {memberCount === 0 ? (
             <p className="muted-copy">No members yet. Invite members first, then track their dues here.</p>
-          ) : roster.length === 0 ? (
-            <p className="muted-copy">No members match this filter.</p>
+          ) : !roster ? (
+            <p className="muted-copy">Loading members…</p>
+          ) : roster.items.length === 0 ? (
+            <p className="muted-copy">{rosterLoading ? "Searching…" : "No members match this filter."}</p>
           ) : (
-            <ul className="dues-roster">
-              {roster.map(({ member, status }) => (
-                <li key={member.id}>
+            <>
+            <ul className="dues-roster" aria-busy={rosterLoading}>
+              {roster.items.map((member) => {
+                const status = member.status;
+                return (
+                <li key={member.member_id}>
                   <div className="dues-roster-row">
                     <span className="dues-member">
                       <strong>{member.full_name}</strong>
@@ -339,19 +350,24 @@ export default function DuesClient({
                     <span className={`status-pill ${status === "paid" ? "ok" : status === "pending" ? "pending" : ""}`}>{STATUS_LABEL[status]}</span>
                     <span className="dues-roster-action">
                       {status === "unpaid" ? (
-                        <button
-                          type="button"
-                          className="btn-secondary"
-                          onClick={() => {
-                            setRecordingFor(recordingFor === member.id ? null : member.id);
-                            setMethod("cash");
-                            setReference("");
-                          }}
-                        >
-                          Mark paid
-                        </button>
-                      ) : status === "pending" ? (
-                        <button type="button" className="btn-secondary" onClick={() => confirmPendingFor(member.id)} disabled={loading}>
+                        <>
+                          <button
+                            type="button"
+                            className="btn-secondary"
+                            onClick={() => {
+                              setRecordingFor(recordingFor === member.member_id ? null : member.member_id);
+                              setMethod("cash");
+                              setReference("");
+                            }}
+                          >
+                            Mark paid
+                          </button>
+                          <button type="button" className="btn-ghost" onClick={() => createPaymentLink(member)} disabled={loading}>
+                            Payment link
+                          </button>
+                        </>
+                      ) : status === "pending" && member.pending_payment_id ? (
+                        <button type="button" className="btn-secondary" onClick={() => confirmPayment(member.pending_payment_id!)} disabled={loading}>
                           Confirm
                         </button>
                       ) : (
@@ -361,7 +377,7 @@ export default function DuesClient({
                       )}
                     </span>
                   </div>
-                  {recordingFor === member.id ? (
+                  {recordingFor === member.member_id ? (
                     <form className="dues-record-form" onSubmit={(event) => recordPayment(event, member)}>
                       <span>
                         Record {naira(selectedCycle.amount)} received from {member.full_name}
@@ -383,50 +399,46 @@ export default function DuesClient({
                     </form>
                   ) : null}
                 </li>
-              ))}
+                );
+              })}
             </ul>
+            {roster.items.length < roster.total ? (
+              <div className="event-guest-more">
+                <span className="muted-copy">
+                  Showing {roster.items.length} of {roster.total}
+                </span>
+                <button type="button" className="btn-secondary" onClick={() => loadRoster(roster.items.length)} disabled={rosterLoading}>
+                  {rosterLoading ? "Loading…" : "Load more"}
+                </button>
+              </div>
+            ) : null}
+            </>
           )}
 
-          <details className="dues-link-panel">
-            <summary>Send an online payment link instead</summary>
-            <form className="dues-link-form" onSubmit={createPaymentLink}>
-              <select value={linkMemberId} onChange={(event) => setLinkMemberId(event.target.value)} aria-label="Member to send a link to" required>
-                <option value="">Choose a member</option>
-                {members.map((member) => (
-                  <option key={member.id} value={member.id}>
-                    {member.full_name}
-                  </option>
-                ))}
-              </select>
-              <button type="submit" className="btn-secondary" disabled={loading || !linkMemberId}>
-                Create payment link
-              </button>
-            </form>
-            {checkout ? (
-              checkout.checkout_url ? (
-                <p className="muted-copy">
-                  Link ready:{" "}
-                  <a href={checkout.checkout_url} target="_blank" rel="noreferrer">
-                    open checkout
-                  </a>{" "}
-                  (reference {checkout.payment_reference}).
-                </p>
-              ) : (
-                <p className="muted-copy">
-                  Online payments aren&apos;t set up yet, so this was recorded as a pending payment you can confirm once the money arrives.
-                </p>
-              )
-            ) : null}
-          </details>
+          {checkout ? (
+            checkout.checkout_url ? (
+              <p className="status-note">
+                Payment link ready:{" "}
+                <a href={checkout.checkout_url} target="_blank" rel="noreferrer">
+                  open checkout
+                </a>{" "}
+                (reference {checkout.payment_reference}).
+              </p>
+            ) : (
+              <p className="status-note">
+                Online payments aren&apos;t set up yet, so this was recorded as a pending payment you can confirm once the money arrives.
+              </p>
+            )
+          ) : null}
         </article>
       ) : null}
 
       <article className="panel-card">
         <div className="card-head">
           <h2>Payment ledger</h2>
-          <span className="status-pill">{payments.length} records</span>
+          <span className="status-pill">{ledger.total} records</span>
         </div>
-        {payments.length === 0 ? (
+        {ledger.total === 0 ? (
           <div className="empty-block">
             <span className="material-symbols-outlined" aria-hidden="true">
               account_balance_wallet
@@ -449,9 +461,9 @@ export default function DuesClient({
                 </tr>
               </thead>
               <tbody>
-                {payments.map((payment) => (
+                {ledger.items.map((payment) => (
                   <tr key={payment.id}>
-                    <td>{payment.member_name || (payment.member_id ? membersById.get(payment.member_id)?.full_name : null) || "No member linked"}</td>
+                    <td>{payment.member_name || "No member linked"}</td>
                     <td>{cycles.find((cycle) => cycle.id === payment.cycle_id)?.name || "-"}</td>
                     <td>{naira(payment.amount)}</td>
                     <td>{titleCase(payment.method)}</td>
@@ -474,6 +486,30 @@ export default function DuesClient({
             </table>
           </div>
         )}
+        {ledger.total > LEDGER_PAGE_SIZE ? (
+          <nav className="pager" aria-label="Payment ledger pages">
+            <span>
+              Showing {ledger.offset + 1}–{Math.min(ledger.total, ledger.offset + ledger.items.length)} of {ledger.total} payments
+            </span>
+            <div className="pager-links">
+              {ledgerPage > 1 ? (
+                <button type="button" className="btn-ghost" onClick={() => run(() => loadLedger(ledgerPage - 1))} disabled={loading}>
+                  <span className="material-symbols-outlined" aria-hidden="true">chevron_left</span>
+                  Previous
+                </button>
+              ) : null}
+              <span className="pager-count">
+                Page {ledgerPage} of {ledgerPages}
+              </span>
+              {ledgerPage < ledgerPages ? (
+                <button type="button" className="btn-ghost" onClick={() => run(() => loadLedger(ledgerPage + 1))} disabled={loading}>
+                  Next
+                  <span className="material-symbols-outlined" aria-hidden="true">chevron_right</span>
+                </button>
+              ) : null}
+            </div>
+          </nav>
+        ) : null}
       </article>
 
       {modalOpen ? (

@@ -1,7 +1,11 @@
-from fastapi import APIRouter, Depends, HTTPException
+import csv
+import io
+
+from fastapi import APIRouter, Depends, HTTPException, Query, Response
 
 from .. import models, schemas
 from ..database import DESC, MongoStore, get_db
+from ..pagination import PageParams, contains, page_params
 from ..membership import role_key_from_input, sync_workspace_members_from_legacy
 from ..rbac import ensure_default_roles, require_workspace_permission
 
@@ -62,17 +66,18 @@ def create_member(
     return _member_out(db, membership)
 
 
-@router.get("", response_model=list[schemas.WorkspaceMemberOut])
-def list_members(
-    workspace_id: int,
-    db: MongoStore = Depends(get_db),
-    _membership=Depends(require_workspace_permission("members.view")),
-):
-    workspace = db.find_by_id("workspaces", workspace_id)
-    if not workspace:
-        raise HTTPException(status_code=404, detail="Workspace not found")
-    sync_workspace_members_from_legacy(db, workspace)
-    memberships = db.find_many("workspace_members", {"workspace_id": workspace_id}, sort=[("joined_at", DESC), ("created_at", DESC)])
+def member_filter(db: MongoStore, workspace_id: int, q: str | None) -> dict:
+    query: dict = {"workspace_id": workspace_id}
+    if q and q.strip():
+        user_ids = db.collection("workspace_members").distinct("user_id", {"workspace_id": workspace_id})
+        matches = db.collection("users").distinct(
+            "id", {"id": {"$in": user_ids}, "$or": [{"full_name": contains(q)}, {"email": contains(q)}]}
+        )
+        query["user_id"] = {"$in": matches}
+    return query
+
+
+def members_out(db: MongoStore, memberships) -> list[schemas.WorkspaceMemberOut]:
     users = db.find_by_ids("users", (m.user_id for m in memberships))
     roles = db.find_by_ids("roles", (m.role_id for m in memberships))
     return [
@@ -80,6 +85,54 @@ def list_members(
         for membership in memberships
         if users.get(membership.user_id) and roles.get(membership.role_id)
     ]
+
+
+def _workspace_or_404(db: MongoStore, workspace_id: int):
+    workspace = db.find_by_id("workspaces", workspace_id)
+    if not workspace:
+        raise HTTPException(status_code=404, detail="Workspace not found")
+    return workspace
+
+
+MEMBER_SORT = [("joined_at", DESC), ("created_at", DESC), ("id", DESC)]  # id keeps pages stable on ties
+
+
+@router.get("", response_model=schemas.Page[schemas.WorkspaceMemberOut])
+def list_members(
+    workspace_id: int,
+    q: str | None = Query(None, max_length=120, description="Search by name or email."),
+    page: PageParams = Depends(page_params),
+    db: MongoStore = Depends(get_db),
+    _membership=Depends(require_workspace_permission("members.view")),
+):
+    sync_workspace_members_from_legacy(db, _workspace_or_404(db, workspace_id))
+    query = member_filter(db, workspace_id, q)
+    memberships = db.find_many("workspace_members", query, sort=MEMBER_SORT, limit=page.limit, skip=page.offset)
+    return schemas.Page(
+        items=members_out(db, memberships), total=db.count("workspace_members", query), limit=page.limit, offset=page.offset
+    )
+
+
+@router.get("/export")
+def export_members(
+    workspace_id: int,
+    db: MongoStore = Depends(get_db),
+    _membership=Depends(require_workspace_permission("members.view")),
+):
+    """Every member as CSV (the list page only loads one page at a time)."""
+    workspace = _workspace_or_404(db, workspace_id)
+    sync_workspace_members_from_legacy(db, workspace)
+    memberships = db.find_many("workspace_members", {"workspace_id": workspace_id}, sort=MEMBER_SORT)
+    buffer = io.StringIO()
+    writer = csv.writer(buffer)
+    writer.writerow(["Name", "Level", "Role", "Dues", "Email"])
+    for member in members_out(db, memberships):
+        writer.writerow([member.full_name, member.level or "", member.role, member.dues_status, member.email])
+    return Response(
+        content=buffer.getvalue(),
+        media_type="text/csv",
+        headers={"Content-Disposition": f'attachment; filename="{workspace.slug}-members.csv"'},
+    )
 
 
 @router.post("/{member_id}/transfer-role", response_model=schemas.AuthStatusResponse)

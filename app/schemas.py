@@ -1,8 +1,19 @@
 import os
 from datetime import datetime
-from typing import Literal
+from typing import Generic, Literal, TypeVar
 
 from pydantic import BaseModel, Field, computed_field, field_validator
+
+T = TypeVar("T")
+
+
+class Page(BaseModel, Generic[T]):
+    """One page of a list. `total` counts every match, not just this page."""
+
+    items: list[T]
+    total: int
+    limit: int
+    offset: int
 
 
 class WorkspaceBase(BaseModel):
@@ -149,6 +160,44 @@ class DuesPaymentOut(BaseModel):
     created_at: datetime
 
 
+class DuesRosterEntry(BaseModel):
+    member_id: int
+    full_name: str
+    email: str | None = None
+    status: Literal["paid", "pending", "unpaid"]
+    # The payment to confirm when status is "pending".
+    pending_payment_id: int | None = None
+
+
+class DuesRosterCounts(BaseModel):
+    all: int = 0
+    paid: int = 0
+    pending: int = 0
+    unpaid: int = 0
+
+
+class DuesRosterPage(Page[DuesRosterEntry]):
+    """Members for one cycle, unpaid first. `counts` ignores the status filter so the tabs stay filled."""
+
+    counts: DuesRosterCounts
+
+
+class DuesCycleSummary(BaseModel):
+    cycle_id: int
+    paid_members: int
+    pending_members: int
+    collected: float
+    expected: float
+
+
+class DuesSummaryOut(BaseModel):
+    member_count: int
+    total_collected: float
+    paid_payments: int
+    pending_payments: int
+    cycles: list[DuesCycleSummary]
+
+
 class DuesPaymentCheckoutResponse(BaseModel):
     payment: DuesPaymentOut
     payment_reference: str
@@ -229,7 +278,10 @@ class EventAttendeeOut(BaseModel):
 
 
 class EventDetailOut(EventOut):
+    # The most recent RSVPs only; page through the rest with GET .../attendees.
     attendees: list[EventAttendeeOut] = Field(default_factory=list)
+    attendee_count: int = 0
+    checked_in_count: int = 0
     can_view_attendees: bool = False
 
 

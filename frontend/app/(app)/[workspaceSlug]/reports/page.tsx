@@ -133,6 +133,24 @@ export default function ReportsPage({ params }: { params: { workspaceSlug: strin
     load();
   }, [params.workspaceSlug]);
 
+  // The written summary is drafted in the background; check back until it's in.
+  const writing = selected?.status === "generating";
+  useEffect(() => {
+    if (!writing || !workspace || !selected) return;
+    const timer = window.setInterval(async () => {
+      try {
+        const latest = await apiGet<ReportDetail>(`/workspaces/${workspace.id}/reports/${selected.id}`);
+        if (latest.status !== "generating") {
+          setSelected((current) => (current?.id === latest.id ? latest : current));
+          setReports((current) => current.map((item) => (item.id === latest.id ? { ...item, ...latest } : item)));
+        }
+      } catch {
+        // Try again on the next tick.
+      }
+    }, 3000);
+    return () => window.clearInterval(timer);
+  }, [writing, workspace, selected]);
+
   async function openReport(reportId: number) {
     if (!workspace) {
       return;
@@ -322,7 +340,9 @@ export default function ReportsPage({ params }: { params: { workspaceSlug: strin
                       <span>{report.period_label || `${report.period_start} to ${report.period_end}`}</span>
                     </div>
                     <div className="report-list-meta">
-                      <span className={`status-pill ${report.status === "complete" ? "ok" : "pending"}`}>{report.status}</span>
+                      <span className={`status-pill ${report.status === "complete" ? "ok" : "pending"}`}>
+                        {report.status === "generating" ? "writing…" : report.status}
+                      </span>
                       <strong>{report.overall_score ? `${report.overall_score.toFixed(1)} / 10` : "-"}</strong>
                     </div>
                   </button>
@@ -366,6 +386,14 @@ export default function ReportsPage({ params }: { params: { workspaceSlug: strin
                     </Link>
                   </div>
                 </div>
+
+                {writing ? (
+                  <p className="status-note is-info" role="status">
+                    <span className="spinner-dot" aria-hidden="true" />
+                    The scores are ready. The written summary and recommendations are being drafted with AI and will
+                    appear here in a minute or so.
+                  </p>
+                ) : null}
 
                 {selected.ai_narrative?.period_highlights?.length ? (
                   <div className="report-highlight-row">

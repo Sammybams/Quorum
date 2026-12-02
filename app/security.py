@@ -1,4 +1,5 @@
 import base64
+import logging
 import hashlib
 import hmac
 import json
@@ -6,6 +7,8 @@ import os
 import secrets
 import time
 from typing import Any
+
+logger = logging.getLogger(__name__)
 
 
 _PLACEHOLDER_SECRETS = {"", "dev-only-change-me", "change-me-in-production", "change-me"}
@@ -18,9 +21,9 @@ if APP_SECRET.strip() in _PLACEHOLDER_SECRETS or len(APP_SECRET) < 16:
             "APP_SECRET must be set to a random value (32+ characters recommended) in production; "
             "with the default value anyone can forge access tokens."
         )
-    print("WARNING: APP_SECRET is unset or weak. Tokens are forgeable; only acceptable for local development.")
+    logger.warning("APP_SECRET is unset or weak. Tokens are forgeable; only acceptable for local development.")
 elif len(APP_SECRET) < 32:
-    print("WARNING: APP_SECRET is shorter than 32 characters; use a longer random value.")
+    logger.warning("APP_SECRET is shorter than 32 characters; use a longer random value.")
 TOKEN_TTL_SECONDS = int(os.getenv("ACCESS_TOKEN_TTL_SECONDS", "86400"))
 REFRESH_TOKEN_TTL_SECONDS = int(os.getenv("REFRESH_TOKEN_TTL_SECONDS", str(60 * 60 * 24 * 30)))
 EMAIL_TOKEN_TTL_SECONDS = int(os.getenv("EMAIL_TOKEN_TTL_SECONDS", str(60 * 60 * 24)))

@@ -183,6 +183,10 @@ class MongoStore:
         self.collection("campaigns").create_index([("slug", ASCENDING)])
         self.collection("contributions").create_index([("gateway_ref", ASCENDING)], unique=True, sparse=True)
         self.collection("dues_payments").create_index([("gateway_ref", ASCENDING)], unique=True, sparse=True)
+        self.collection("dues_payments").create_index([("workspace_id", ASCENDING), ("cycle_id", ASCENDING), ("status", ASCENDING)])
+        self.collection("dues_payments").create_index([("workspace_id", ASCENDING), ("created_at", DESCENDING)])
+        self.collection("workspace_members").create_index([("workspace_id", ASCENDING), ("joined_at", DESCENDING)])
+        self.collection("event_attendees").create_index([("event_id", ASCENDING), ("rsvp_at", DESCENDING)])
         self.collection("budgets").create_index([("workspace_id", ASCENDING), ("created_at", DESCENDING)])
         self.collection("budget_lines").create_index([("budget_id", ASCENDING), ("created_at", ASCENDING)])
         self.collection("expenditures").create_index([("budget_line_id", ASCENDING), ("created_at", DESCENDING)])
@@ -274,10 +278,13 @@ class MongoStore:
         filter: dict[str, Any] | None = None,
         sort: list[tuple[str, int]] | None = None,
         limit: int = 0,
+        skip: int = 0,
     ) -> list[Doc]:
         cursor = self.collection(collection_name).find(filter or {})
         if sort:
             cursor = cursor.sort(sort)
+        if skip:
+            cursor = cursor.skip(skip)
         if limit:
             cursor = cursor.limit(limit)
         return _as_docs(cursor)

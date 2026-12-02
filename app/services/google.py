@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import logging
 import base64
 import json
 import os
@@ -13,6 +14,8 @@ from urllib.request import Request, urlopen
 from dotenv import load_dotenv
 
 from ..email import EmailResult, build_invitation_email
+
+logger = logging.getLogger(__name__)
 
 
 load_dotenv()
@@ -273,7 +276,8 @@ def meet_space_name_for_code(*, access_token: str, meeting_code: str) -> str | N
             f"https://meet.googleapis.com/v2/spaces/{meeting_code}",
             headers={"Authorization": f"Bearer {access_token}"},
         )
-    except GoogleIntegrationError:
+    except GoogleIntegrationError as exc:
+        logger.warning("Couldn't resolve the Google Meet space for a meeting code: %s", exc)
         return None
     return data.get("name")
 

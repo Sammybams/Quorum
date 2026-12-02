@@ -1,11 +1,14 @@
 from __future__ import annotations
 
+import logging
+
 from datetime import date, datetime
 
 from fastapi import APIRouter, Depends, HTTPException
 
 from .. import schemas
-from ..database import DESC, MongoStore, get_db
+from ..database import DESC, MongoStore, get_db, store
+from ..jobs import INTERRUPTED_MESSAGE, is_stale, run_in_background
 from ..rbac import require_workspace_permission
 from ..services.ai import ai_block_message, usage_logger
 from ..services.reports import (
@@ -15,6 +18,8 @@ from ..services.reports import (
     fallback_report_narrative,
     generate_report_narrative,
 )
+
+logger = logging.getLogger(__name__)
 
 
 router = APIRouter(prefix="/workspaces/{workspace_id}/reports", tags=["reports"])
@@ -71,7 +76,7 @@ def list_reports(
 ):
     _workspace_or_404(db, workspace_id)
     reports = db.find_many("reports", {"workspace_id": workspace_id}, sort=[("created_at", DESC)])
-    return [_report_summary_out(report) for report in reports]
+    return [_report_summary_out(_expire_stale_report(db, report)) for report in reports]
 
 
 @router.get("/{report_id}", response_model=schemas.ReportDetailOut)
@@ -81,7 +86,7 @@ def get_report(
     db: MongoStore = Depends(get_db),
     _membership=Depends(require_workspace_permission("reports.view")),
 ):
-    report = db.find_one("reports", {"id": report_id, "workspace_id": workspace_id})
+    report = _expire_stale_report(db, db.find_one("reports", {"id": report_id, "workspace_id": workspace_id}))
     if not report:
         raise HTTPException(status_code=404, detail="Report not found")
     return _report_detail_out(report)
@@ -131,28 +136,72 @@ def generate_report(
             enabled_categories=payload.enabled_categories,
         )
     except Exception as exc:
+        logger.exception("Compiling the report snapshot failed (workspace %s)", workspace_id)
         report["status"] = "failed"
         report["generation_error"] = str(exc)[:240]
         report = db.save("reports", report)
         return _report_detail_out(report)
 
-    generation_error = ai_block_message(db, workspace_id, membership.user_id) if report_ai_configured() else None
-    try:
-        if generation_error:
-            narrative = fallback_report_narrative(snapshot, payload.context_notes)
-        else:
-            narrative = generate_report_narrative(snapshot, payload.context_notes, usage_logger(db, workspace_id, membership.user_id))
-    except ReportGenerationError as exc:
-        generation_error = str(exc)[:240]
-        narrative = fallback_report_narrative(snapshot, payload.context_notes)
-
-    report["status"] = "complete"
+    # The numbers are ready now; only the written summary waits on the AI.
     report["period_label"] = payload.period_label.strip() if payload.period_label else snapshot["period"]["label"]
     report["data_snapshot"] = snapshot["categories"]
-    report["ai_narrative"] = narrative
     report["overall_score"] = snapshot["overall_score"]
     report["overall_grade"] = snapshot["overall_grade"]
+
+    blocked = ai_block_message(db, workspace_id, membership.user_id) if report_ai_configured() else None
+    if blocked or not report_ai_configured():
+        report["status"] = "complete"
+        report["ai_narrative"] = fallback_report_narrative(snapshot, payload.context_notes)
+        report["generated_at"] = datetime.utcnow()
+        report["generation_error"] = blocked
+        report = db.save("reports", report)
+        return _report_detail_out(report)
+
+    report["status"] = "generating"
+    report["generation_started_at"] = datetime.utcnow()
+    report = db.save("reports", report)
+    run_in_background("report_narrative", _write_narrative_job, report.id, snapshot, payload.context_notes, membership.user_id)
+    return _report_detail_out(db.find_by_id("reports", report.id))
+
+
+def _write_narrative_job(report_id: int, snapshot: dict, context_notes: str | None, user_id: int | None) -> None:
+    """Runs in the background: write the report's summary with the AI, or fall back to the template."""
+    db = store
+    report = db.find_by_id("reports", report_id)
+    if not report:
+        return
+    generation_error = None
+    try:
+        narrative = generate_report_narrative(snapshot, context_notes, usage_logger(db, report.workspace_id, user_id))
+    except ReportGenerationError as exc:
+        generation_error = str(exc)[:240]
+        narrative = fallback_report_narrative(snapshot, context_notes)
+    report = db.find_by_id("reports", report_id)
+    if not report:
+        return
+    report["status"] = "complete"
+    report["ai_narrative"] = narrative
     report["generated_at"] = datetime.utcnow()
     report["generation_error"] = generation_error
-    report = db.save("reports", report)
-    return _report_detail_out(report)
+    db.save("reports", report)
+
+
+def _expire_stale_report(db: MongoStore, report):
+    """A report left "generating" by a restart keeps its numbers and gets the standard summary."""
+    if report and report.get("status") == "generating" and is_stale(report.get("generation_started_at") or report.get("created_at")):
+        report["status"] = "complete"
+        report["generation_error"] = INTERRUPTED_MESSAGE
+        if not report.get("ai_narrative") and report.get("overall_score") is not None:
+            workspace = db.find_by_id("workspaces", report.workspace_id)
+            report["ai_narrative"] = fallback_report_narrative(
+                {
+                    "workspace": {"name": workspace.name if workspace else "This workspace"},
+                    "categories": report.get("data_snapshot") or [],
+                    "overall_score": report.get("overall_score"),
+                    "overall_grade": report.get("overall_grade"),
+                    "period": {"label": report.get("period_label") or ""},
+                },
+                report.get("context_notes"),
+            )
+        report = db.save("reports", report)
+    return report

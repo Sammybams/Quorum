@@ -140,6 +140,21 @@ export default function MeetingDetailPage({ params }: { params: { workspaceSlug:
     load();
   }, [params.meetingId, params.workspaceSlug]);
 
+  // AI drafting runs on the server in the background; check back until it's done.
+  const drafting = meeting?.minutes?.ai_status === "generating";
+  useEffect(() => {
+    if (!drafting || !workspace || !meeting) return;
+    const timer = window.setInterval(async () => {
+      try {
+        const latest = await apiGet<MeetingDetail>(`/workspaces/${workspace.id}/meetings/${meeting.id}`);
+        if (latest.minutes?.ai_status !== "generating") setMeeting(latest);
+      } catch {
+        // Try again on the next tick.
+      }
+    }, 3000);
+    return () => window.clearInterval(timer);
+  }, [drafting, workspace, meeting]);
+
   async function uploadTranscript(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!workspace || !meeting) {
@@ -362,8 +377,13 @@ export default function MeetingDetailPage({ params }: { params: { workspaceSlug:
                 <button type="button" className="btn-ghost" onClick={loadDemoTranscript} disabled={working}>
                   Use demo transcript
                 </button>
-                <button type="button" className="btn-secondary" onClick={generateMinutes} disabled={working || !transcript.trim()}>
-                  {working ? "Working..." : "Regenerate with AI"}
+                <button
+                  type="button"
+                  className="btn-secondary"
+                  onClick={generateMinutes}
+                  disabled={working || drafting || !transcript.trim()}
+                >
+                  {drafting ? "Drafting…" : working ? "Working..." : "Regenerate with AI"}
                 </button>
               </div>
             </div>
@@ -425,7 +445,14 @@ export default function MeetingDetailPage({ params }: { params: { workspaceSlug:
         <div className="side-stack">
           <article className="panel-card">
             <h2>Minutes</h2>
-            {meeting.minutes?.generation_error ? (
+            {drafting ? (
+              <p className="status-note is-info" role="status">
+                <span className="spinner-dot" aria-hidden="true" />
+                Drafting minutes with AI… This usually takes under a minute. You can leave this page; the draft will be
+                here when you come back.
+              </p>
+            ) : null}
+            {!drafting && meeting.minutes?.generation_error ? (
               <p className="status-note is-warning">
                 AI couldn&apos;t draft these minutes. {aiErrorText(meeting.minutes.generation_error)} The transcript was saved as a
                 draft you can edit.
@@ -438,8 +465,8 @@ export default function MeetingDetailPage({ params }: { params: { workspaceSlug:
                   <strong>{minutesStatusLabel(meeting.minutes.ai_status)}</strong>
                 </div>
                 <div>
-                  <span>Model</span>
-                  <strong>{meeting.minutes.generated_by_model || "Manual draft"}</strong>
+                  <span>Written by</span>
+                  <strong>{meeting.minutes.generated_by_model ? "AI, for you to review" : "You"}</strong>
                 </div>
                 <div>
                   <span>Summary</span>
