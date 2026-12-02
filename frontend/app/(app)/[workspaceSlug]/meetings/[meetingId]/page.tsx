@@ -3,6 +3,7 @@
 import { FormEvent, useEffect, useState } from "react";
 
 import BackLink from "@/components/back-link";
+import { aiErrorText, minutesStatusLabel } from "@/lib/ai-error";
 import { apiGet, apiPost } from "@/lib/api";
 
 type Workspace = { id: number; slug: string; name: string };
@@ -413,11 +414,17 @@ export default function MeetingDetailPage({ params }: { params: { workspaceSlug:
         <div className="side-stack">
           <article className="panel-card">
             <h2>Minutes</h2>
+            {meeting.minutes?.generation_error ? (
+              <p className="status-note is-warning">
+                AI couldn&apos;t draft these minutes. {aiErrorText(meeting.minutes.generation_error)} The transcript was saved as a
+                draft you can edit.
+              </p>
+            ) : null}
             {meeting.minutes ? (
               <div className="mini-list">
                 <div>
                   <span>Status</span>
-                  <strong>{meeting.minutes.ai_status}</strong>
+                  <strong>{minutesStatusLabel(meeting.minutes.ai_status)}</strong>
                 </div>
                 <div>
                   <span>Model</span>
@@ -431,12 +438,6 @@ export default function MeetingDetailPage({ params }: { params: { workspaceSlug:
                   <div>
                     <span>Attendance</span>
                     <strong>{meeting.minutes.attendance_summary}</strong>
-                  </div>
-                ) : null}
-                {meeting.minutes.generation_error ? (
-                  <div>
-                    <span>Error</span>
-                    <strong>{meeting.minutes.generation_error}</strong>
                   </div>
                 ) : null}
               </div>

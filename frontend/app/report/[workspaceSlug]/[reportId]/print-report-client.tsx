@@ -261,7 +261,8 @@ export default function PrintReportClient({
           {report.generation_error ? (
             <section className="print-block">
               <h2>Generation note</h2>
-              <p>The report used a local fallback narrative because the AI request returned an error: {report.generation_error}</p>
+              {/* Printed and shared copies don't need the server's error details. */}
+              <p>The written commentary in this report comes from Quorum&apos;s standard template.</p>
             </section>
           ) : null}
         </article>
