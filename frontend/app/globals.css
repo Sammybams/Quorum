@@ -28,6 +28,7 @@
   /* Filled primary buttons: white text needs a dark enough blue in both themes (WCAG AA). */
   --primary-button: #1b5ef7;
   --on-primary: #ffffff;
+  --pill-neutral-text: #475569;
   --success-bg: #dcfce7;
   --success-border: rgba(22, 163, 74, 0.28);
   --success-text: #166534;
@@ -72,6 +73,7 @@
   --theme-border: rgba(148, 163, 184, 0.18);
   --primary-button: #2563eb;
   --on-primary: #ffffff;
+  --pill-neutral-text: #cbd5e1;
   --success-bg: rgba(34, 197, 94, 0.16);
   --success-border: rgba(74, 222, 128, 0.32);
   --success-text: #86efac;
@@ -1841,7 +1843,7 @@ select:-webkit-autofill {
 .status-pill {
   background: var(--surface-high);
   border-radius: 999px;
-  color: var(--text-muted);
+  color: var(--pill-neutral-text);
   display: inline-flex;
   font-size: 11px;
   font-weight: 600;
@@ -4517,5 +4519,205 @@ select:-webkit-autofill {
 
   .budget-add-line-fields input:nth-child(2) {
     width: auto;
+  }
+}
+
+/* ---------- Dues ---------- */
+.dues-cycles {
+  display: grid;
+  gap: 12px;
+  grid-template-columns: repeat(auto-fill, minmax(300px, 1fr));
+}
+
+.dues-cycle-card {
+  background: var(--surface-lowest);
+  border: 1px solid var(--outline);
+  border-radius: 12px;
+  display: grid;
+  gap: 12px;
+  padding: 18px;
+}
+
+.dues-cycle-card.active {
+  border-color: var(--primary);
+  box-shadow: 0 0 0 1px var(--primary);
+}
+
+.dues-cycle-top {
+  align-items: flex-start;
+  display: flex;
+  gap: 12px;
+  justify-content: space-between;
+}
+
+.dues-cycle-top h2 {
+  font-size: 1rem;
+  margin: 0 0 4px;
+}
+
+.dues-cycle-top p,
+.dues-cycle-stats {
+  color: var(--text-muted);
+  font-size: 0.85rem;
+  margin: 0;
+}
+
+.dues-cycle-stats {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  justify-content: space-between;
+}
+
+.dues-cycle-stats strong {
+  color: var(--text);
+}
+
+.dues-search {
+  background: var(--surface-low);
+  border: 1px solid var(--outline);
+  border-radius: 8px;
+  color: var(--text);
+  min-height: 34px;
+  padding: 0 10px;
+  width: min(240px, 100%);
+}
+
+.dues-filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 4px 0 12px;
+}
+
+.dues-filter {
+  align-items: center;
+  background: transparent;
+  border: 1px solid var(--outline);
+  border-radius: 999px;
+  color: var(--text-muted);
+  display: inline-flex;
+  font-size: 12px;
+  font-weight: 500;
+  gap: 6px;
+  padding: 5px 12px;
+}
+
+.dues-filter span {
+  background: var(--surface-container);
+  border-radius: 999px;
+  color: var(--text);
+  font-size: 11px;
+  padding: 0 6px;
+}
+
+.dues-filter.active {
+  background: var(--primary-soft);
+  border-color: var(--primary);
+  color: var(--text);
+}
+
+.dues-roster {
+  display: grid;
+  gap: 6px;
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.dues-roster li {
+  border: 1px solid var(--outline);
+  border-radius: 10px;
+  padding: 10px 12px;
+}
+
+.dues-roster-row {
+  align-items: center;
+  display: grid;
+  gap: 12px;
+  grid-template-columns: minmax(0, 1fr) auto 120px;
+}
+
+.dues-member {
+  display: grid;
+  min-width: 0;
+}
+
+.dues-member small {
+  color: var(--text-muted);
+  font-size: 0.8rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.dues-roster-action {
+  display: flex;
+  justify-content: flex-end;
+}
+
+.dues-done {
+  color: var(--success-text);
+}
+
+.dues-record-form {
+  align-items: center;
+  border-top: 1px solid var(--outline);
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 10px;
+  padding-top: 10px;
+}
+
+.dues-record-form > span {
+  color: var(--text-muted);
+  flex: 1 1 220px;
+  font-size: 0.85rem;
+}
+
+.dues-record-form select,
+.dues-record-form input,
+.dues-link-form select {
+  background: var(--surface-low);
+  border: 1px solid var(--outline);
+  border-radius: 6px;
+  color: var(--text);
+  min-height: 32px;
+  padding: 0 8px;
+}
+
+.dues-link-panel {
+  border-top: 1px solid var(--outline);
+  margin-top: 16px;
+  padding-top: 12px;
+}
+
+.dues-link-panel summary {
+  color: var(--primary);
+  cursor: pointer;
+  font-size: 0.88rem;
+  font-weight: 500;
+}
+
+.dues-link-form {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 10px 0 6px;
+}
+
+@media (max-width: 640px) {
+  .dues-roster-row {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+
+  .dues-roster-action {
+    grid-column: 1 / -1;
+    justify-content: flex-start;
+  }
+
+  .dues-cycle-top {
+    flex-direction: column;
   }
 }
