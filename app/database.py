@@ -75,6 +75,7 @@ class MongoStore:
         "expenditures": "finance",
         "events": "engagement",
         "event_attendees": "engagement",
+        "event_covers": "engagement",
         "meetings": "engagement",
         "meeting_minutes": "engagement",
         "action_items": "engagement",
@@ -104,6 +105,7 @@ class MongoStore:
         "dues_payments",
         "events",
         "event_attendees",
+        "event_covers",
         "campaigns",
         "funding_streams",
         "contributions",
@@ -174,6 +176,7 @@ class MongoStore:
             partialFilterExpression={"member_id": {"$type": "number"}},
         )
         self.collection("event_attendees").create_index([("event_id", ASCENDING), ("email", ASCENDING)], unique=True, sparse=True)
+        self.collection("event_covers").create_index([("event_id", ASCENDING)], unique=True)
         self.collection("campaigns").create_index([("workspace_id", ASCENDING), ("slug", ASCENDING)], unique=True)
         self.collection("campaigns").create_index([("slug", ASCENDING)])
         self.collection("contributions").create_index([("gateway_ref", ASCENDING)], unique=True, sparse=True)

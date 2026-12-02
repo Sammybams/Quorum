@@ -1,5 +1,9 @@
+import base64
+import binascii
+import time
 from datetime import datetime
 
+from bson import Binary
 from fastapi import APIRouter, Depends, HTTPException
 
 from .. import schemas
@@ -15,6 +19,33 @@ def _event_or_404(db: MongoStore, workspace_id: int, event_id: int):
     if not event:
         raise HTTPException(status_code=404, detail="Event not found")
     return event
+
+
+MAX_COVER_BYTES = 2 * 1024 * 1024
+# Leading bytes of each accepted image type; the declared type alone isn't trusted.
+COVER_SIGNATURES = {
+    "image/jpeg": (b"\xff\xd8\xff",),
+    "image/png": (b"\x89PNG\r\n\x1a\n",),
+    "image/webp": (b"RIFF",),
+}
+
+
+def _decode_cover(data_url: str) -> tuple[str, bytes]:
+    header, _, encoded = data_url.partition(",")
+    if not header.startswith("data:") or not header.endswith(";base64") or not encoded:
+        raise HTTPException(status_code=422, detail="Upload the cover as an image file")
+    content_type = header[len("data:") : -len(";base64")].lower()
+    if content_type not in COVER_SIGNATURES:
+        raise HTTPException(status_code=422, detail="Use a JPG, PNG or WebP image")
+    try:
+        data = base64.b64decode(encoded, validate=True)
+    except (binascii.Error, ValueError):
+        raise HTTPException(status_code=422, detail="That image couldn't be read")
+    if len(data) > MAX_COVER_BYTES:
+        raise HTTPException(status_code=413, detail="Cover image must be under 2 MB")
+    if not data.startswith(COVER_SIGNATURES[content_type]) or (content_type == "image/webp" and data[8:12] != b"WEBP"):
+        raise HTTPException(status_code=422, detail="That file isn't a valid image")
+    return content_type, data
 
 
 def _attendee_out(attendee) -> schemas.EventAttendeeOut:
@@ -71,11 +102,16 @@ def get_event(
 ):
     event = _event_or_404(db, workspace_id, event_id)
     # Attendee names/emails are only for members who manage attendance.
-    if "events.attendance" in membership.role.permissions:
+    can_view_attendees = "events.attendance" in membership.role.permissions
+    if can_view_attendees:
         attendees = db.find_many("event_attendees", {"event_id": event.id}, sort=[("rsvp_at", DESC)])
     else:
         attendees = []
-    return schemas.EventDetailOut(**event, attendees=[_attendee_out(attendee) for attendee in attendees])
+    return schemas.EventDetailOut(
+        **event,
+        attendees=[_attendee_out(attendee) for attendee in attendees],
+        can_view_attendees=can_view_attendees,
+    )
 
 
 @router.patch("/{event_id}", response_model=schemas.EventOut)
@@ -102,7 +138,39 @@ def delete_event(
     _event_or_404(db, workspace_id, event_id)
     db.delete_one("events", {"id": event_id, "workspace_id": workspace_id})
     db.delete_many("event_attendees", {"event_id": event_id})
+    db.delete_many("event_covers", {"event_id": event_id})
     return {"ok": True}
+
+
+@router.put("/{event_id}/cover", response_model=schemas.EventOut)
+def upload_event_cover(
+    workspace_id: int,
+    event_id: int,
+    payload: schemas.EventCoverUpload,
+    db: MongoStore = Depends(get_db),
+    _membership=Depends(require_workspace_permission("events.manage")),
+):
+    event = _event_or_404(db, workspace_id, event_id)
+    content_type, data = _decode_cover(payload.data_url)
+    cover = db.find_one("event_covers", {"event_id": event.id}) or {"event_id": event.id, "workspace_id": workspace_id}
+    cover.update({"content_type": content_type, "data": Binary(data), "size": len(data), "updated_at": datetime.utcnow()})
+    db.save("event_covers", cover)
+    # Served by the public router; the version busts browser and CDN caches when the cover changes.
+    event["thumbnail_url"] = f"/public/events/{event.id}/cover?v={int(time.time())}"
+    return db.save("events", event)
+
+
+@router.delete("/{event_id}/cover", response_model=schemas.EventOut)
+def remove_event_cover(
+    workspace_id: int,
+    event_id: int,
+    db: MongoStore = Depends(get_db),
+    _membership=Depends(require_workspace_permission("events.manage")),
+):
+    event = _event_or_404(db, workspace_id, event_id)
+    db.delete_many("event_covers", {"event_id": event.id})
+    event["thumbnail_url"] = None
+    return db.save("events", event)
 
 
 @router.post("/{event_id}/rsvp", response_model=schemas.EventAttendeeOut, status_code=201)
