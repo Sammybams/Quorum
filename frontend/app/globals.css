@@ -4150,3 +4150,18 @@ select:-webkit-autofill {
   color: var(--text-muted);
   font-size: 0.8rem;
 }
+
+.event-facts {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+.donation-nav a {
+  color: inherit;
+  font-weight: 600;
+}
+
+@media (max-width: 640px) {
+  .event-facts {
+    grid-template-columns: 1fr;
+  }
+}

@@ -3,7 +3,8 @@ import { getPortalData } from "@/lib/api/links";
 
 export const runtime = "edge";
 
-export async function GET(_request: Request, { params }: { params: { workspace: string } }) {
+export async function GET(request: Request, { params }: { params: { workspace: string } }) {
+  const host = new URL(request.url).host;
   const portal = await getPortalData(params.workspace);
   if (!portal) {
     return new Response("Portal not found", { status: 404 });
@@ -33,7 +34,7 @@ export async function GET(_request: Request, { params }: { params: { workspace: 
           <div style={{ background: "#1B5EF7", borderRadius: 10, padding: "6px 14px", color: "white", fontSize: 16, fontWeight: 700 }}>
             Q
           </div>
-          <span style={{ color: "#94A3B8", fontSize: 16 }}>quorum.ng</span>
+          <span style={{ color: "#94A3B8", fontSize: 16 }}>{host}</span>
         </div>
         <div style={{ color: "#FFFFFF", fontSize: nameSize, fontWeight: 700, lineHeight: 1.1, marginBottom: 24 }}>
           {workspace.name}
@@ -43,7 +44,7 @@ export async function GET(_request: Request, { params }: { params: { workspace: 
         ) : null}
         <div style={{ display: "flex", marginTop: 40 }}>
           <span style={{ background: "#1B5EF726", border: "1px solid #1B5EF750", borderRadius: 20, padding: "8px 20px", color: "#60A5FA", fontSize: 20 }}>
-            quorum.ng/{workspace.slug}
+            {host}/portal/{workspace.slug}
           </span>
         </div>
       </div>

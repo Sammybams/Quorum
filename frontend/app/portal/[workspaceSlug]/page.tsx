@@ -83,7 +83,7 @@ export default async function PortalPage({ params }: { params: { workspaceSlug: 
           {data.events.length ? (
             <div className="portal-list">
               {data.events.map((event) => (
-                <a key={event.slug} href={`/e/${event.slug}`}>
+                <a key={event.slug} href={`/${params.workspaceSlug}/e/${event.slug}`}>
                   <span>{event.title}</span>
                   <strong>{event.starts_at}</strong>
                 </a>

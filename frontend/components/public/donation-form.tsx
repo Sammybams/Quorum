@@ -23,9 +23,11 @@ type ContributionResponse = {
 };
 
 export function DonationForm({
+  workspaceSlug,
   campaignSlug,
   fundingStreams,
 }: {
+  workspaceSlug: string;
   campaignSlug: string;
   fundingStreams: FundingStream[];
 }) {
@@ -54,7 +56,7 @@ export function DonationForm({
           amount: number;
           is_anonymous: boolean;
         }
-      >(`/public/donate/${campaignSlug}/submissions`, {
+      >(`/public/w/${workspaceSlug}/donate/${campaignSlug}/submissions`, {
         stream_id: streamId ? Number(streamId) : undefined,
         contributor_name: anonymous ? undefined : name.trim() || undefined,
         contributor_email: email.trim() || undefined,

@@ -3,9 +3,11 @@
 import { useEffect, useState } from "react";
 
 import { apiGet, apiPost } from "@/lib/api";
+import { appOrigin, eventPath } from "@/lib/app-url";
 
 type Workspace = { id: number; slug: string; name: string };
 type EventDetail = {
+  slug: string;
   id: number;
   title: string;
   event_type: string;
@@ -27,6 +29,7 @@ export default function EventDetailPage({ params }: { params: { workspaceSlug: s
   const [event, setEvent] = useState<EventDetail | null>(null);
   const [workingId, setWorkingId] = useState<number | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [copied, setCopied] = useState(false);
 
   useEffect(() => {
     async function load() {
@@ -75,13 +78,38 @@ export default function EventDetailPage({ params }: { params: { workspaceSlug: s
 
   return (
     <section className="page-stack">
-      <header className="page-head">
-        <p className="eyebrow">Event detail</p>
-        <h1>{event.title}</h1>
-        <p>
-          {event.event_type} · {event.starts_at}
-          {event.venue ? ` · ${event.venue}` : ""}
-        </p>
+      <header className="page-head row">
+        <div>
+          <p className="eyebrow">Event detail</p>
+          <h1>{event.title}</h1>
+          <p>
+            {event.event_type} · {event.starts_at}
+            {event.venue ? ` · ${event.venue}` : ""}
+          </p>
+        </div>
+        <div className="page-actions">
+          <button
+            type="button"
+            className="btn-ghost"
+            onClick={() => {
+              navigator.clipboard.writeText(`${appOrigin()}${eventPath(workspace.slug, event.slug)}`).then(() => {
+                setCopied(true);
+                window.setTimeout(() => setCopied(false), 1800);
+              });
+            }}
+          >
+            <span className="material-symbols-outlined" aria-hidden="true">
+              {copied ? "check" : "content_copy"}
+            </span>
+            {copied ? "Copied" : "Copy public link"}
+          </button>
+          <a href={eventPath(workspace.slug, event.slug)} target="_blank" rel="noreferrer" className="btn-secondary">
+            <span className="material-symbols-outlined" aria-hidden="true">
+              open_in_new
+            </span>
+            Open public page
+          </a>
+        </div>
       </header>
 
       {error ? <p className="form-error">{error}</p> : null}

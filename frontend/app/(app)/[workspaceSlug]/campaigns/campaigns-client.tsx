@@ -1,6 +1,7 @@
 "use client";
 
 import { FormEvent, useMemo, useState } from "react";
+import { appHost, appOrigin, campaignPath } from "@/lib/app-url";
 
 import { apiPost } from "@/lib/api";
 
@@ -68,11 +69,8 @@ export default function CampaignsClient({
     if (!campaign) {
       return "";
     }
-    if (typeof window === "undefined") {
-      return `/donate/${campaign.slug}`;
-    }
-    return `${window.location.origin}/donate/${campaign.slug}`;
-  }, [campaign]);
+    return `${appOrigin()}${campaignPath(workspace.slug, campaign.slug)}`;
+  }, [campaign, workspace.slug]);
 
   async function copyPublicLink() {
     if (!publicUrl) {
@@ -389,7 +387,7 @@ export default function CampaignsClient({
                   required
                 />
               </label>
-              {name ? <div className="portal-preview">/donate/{slugify(name)}</div> : null}
+              {name ? <div className="portal-preview">{appHost()}{campaignPath(workspace.slug, slugify(name))}</div> : null}
               <div className="form-actions">
                 <button type="button" className="btn-ghost" onClick={() => setModalOpen(false)}>
                   Cancel
