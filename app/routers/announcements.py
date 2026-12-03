@@ -4,6 +4,7 @@ from fastapi import APIRouter, Depends, HTTPException
 
 from .. import schemas
 from ..database import DESC, MongoStore, get_db
+from ..dues_standing import PAID, PENDING, UNPAID, CurrentStanding
 from ..rbac import require_workspace_permission
 from ..email import send_announcement_email
 
@@ -58,15 +59,17 @@ def _eligible_members(db: MongoStore, workspace_id: int, announcement) -> list:
     target_role_ids = set(announcement.get("target_role_ids") or [])
     target_levels = {str(level).strip().lower() for level in announcement.get("target_levels") or []}
     memberships = db.find_many("workspace_members", {"workspace_id": workspace_id, "status": "active"})
+    # Dues audiences follow the current cycle; with no cycle nobody is a payer or a defaulter.
+    standing = CurrentStanding(db, workspace_id) if audience in {"paid_members", "dues_defaulters"} else None
     eligible = []
     for membership in memberships:
         if audience == "admins" and membership.get("is_general_member", False):
             continue
         if audience == "general_members" and not membership.get("is_general_member", False):
             continue
-        if audience == "paid_members" and membership.get("dues_status") != "paid":
+        if audience == "paid_members" and standing.of(membership.id) != PAID:
             continue
-        if audience == "dues_defaulters" and membership.get("dues_status") == "paid":
+        if audience == "dues_defaulters" and standing.of(membership.id) not in {UNPAID, PENDING}:
             continue
         if audience == "roles" and membership.role_id not in target_role_ids:
             continue
