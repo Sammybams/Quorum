@@ -53,6 +53,8 @@ export default function MembersClient({
   const [exporting, setExporting] = useState(false);
   const [roles, setRoles] = useState<Role[]>([]);
   const [pendingInvitations, setPendingInvitations] = useState<Invitation[]>([]);
+  const [pendingTotal, setPendingTotal] = useState(0);
+  const [loadingInvitations, setLoadingInvitations] = useState(false);
   const [inviteLinks, setInviteLinks] = useState<InviteLink[]>([]);
   const [inviteOpen, setInviteOpen] = useState(false);
   const [email, setEmail] = useState("");
@@ -68,11 +70,12 @@ export default function MembersClient({
       try {
         const [loadedRoles, loadedInvitations, loadedInviteLinks] = await Promise.all([
           apiGet<Role[]>(`/workspaces/${workspace.id}/roles`),
-          apiGet<Invitation[]>(`/workspaces/${workspace.id}/invitations`),
+          apiGet<Page<Invitation>>(`/workspaces/${workspace.id}/invitations?status=pending`),
           apiGet<InviteLink[]>(`/workspaces/${workspace.id}/invite-links`),
         ]);
         setRoles(loadedRoles);
-        setPendingInvitations(loadedInvitations);
+        setPendingInvitations(loadedInvitations.items);
+        setPendingTotal(loadedInvitations.total);
         setInviteLinks(loadedInviteLinks);
         const coreRole = loadedRoles.find((item) => item.key === "core_member") || loadedRoles[0] || null;
         setRoleId(coreRole?.id || null);
@@ -103,6 +106,24 @@ export default function MembersClient({
     await navigator.clipboard.writeText(inviteUrl);
     setCopied(true);
     window.setTimeout(() => setCopied(false), 1800);
+  }
+
+  async function loadMoreInvitations() {
+    setLoadingInvitations(true);
+    try {
+      const more = await apiGet<Page<Invitation>>(
+        `/workspaces/${workspace.id}/invitations?status=pending&offset=${pendingInvitations.length}`,
+      );
+      setPendingInvitations((current) => {
+        const seen = new Set(current.map((item) => item.id));
+        return [...current, ...more.items.filter((item) => !seen.has(item.id))];
+      });
+      setPendingTotal(more.total);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Unable to load more invitations.");
+    } finally {
+      setLoadingInvitations(false);
+    }
   }
 
   function directInviteUrl(invitation: Invitation) {
@@ -159,6 +180,7 @@ export default function MembersClient({
       );
 
       setPendingInvitations((current) => [invitation, ...current]);
+      setPendingTotal((current) => current + 1);
       setEmail("");
       setNote("");
     } catch (err) {
@@ -214,7 +236,7 @@ export default function MembersClient({
           <div className="card-head compact">
             <div>
               <h2>Pending invitations</h2>
-              <p>{pendingInvitations.length} {pendingInvitations.length === 1 ? "person has" : "people have"} not accepted yet.</p>
+              <p>{pendingTotal} {pendingTotal === 1 ? "person has" : "people have"} not accepted yet.</p>
             </div>
             <button type="button" className="btn-secondary" onClick={() => setInviteOpen(true)}>
               Manage invites
@@ -238,6 +260,16 @@ export default function MembersClient({
                 </button>
               </div>
             ))}
+            {pendingInvitations.length < pendingTotal ? (
+              <div className="event-guest-more">
+                <span className="muted-copy">
+                  Showing {pendingInvitations.length} of {pendingTotal}
+                </span>
+                <button type="button" className="btn-secondary" onClick={loadMoreInvitations} disabled={loadingInvitations}>
+                  {loadingInvitations ? "Loading…" : "Load more"}
+                </button>
+              </div>
+            ) : null}
           </div>
         </section>
       ) : null}

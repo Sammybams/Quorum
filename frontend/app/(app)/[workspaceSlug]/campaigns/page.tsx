@@ -1,3 +1,4 @@
+import { type Page } from "@/lib/paging";
 import { serverApiGet } from "@/lib/server-api";
 import CampaignsClient from "./campaigns-client";
 
@@ -33,16 +34,18 @@ type CampaignDetail = Campaign & {
     status: string;
     created_at: string;
   }>;
+  contribution_count: number;
   contributor_count: number;
 };
 
 export default async function CampaignsPage({ params }: { params: { workspaceSlug: string } }) {
   const workspace = await serverApiGet<Workspace>(`/workspaces/slug/${params.workspaceSlug}`);
-  const campaigns = await serverApiGet<Campaign[]>(`/workspaces/${workspace.id}/campaigns`);
+  const campaignsPage = await serverApiGet<Page<Campaign>>(`/workspaces/${workspace.id}/campaigns`);
+  const campaigns = campaignsPage.items;
   const selected = campaigns.find((item) => item.status === "active") || campaigns[0] || null;
   const detail = selected
     ? await serverApiGet<CampaignDetail>(`/workspaces/${workspace.id}/campaigns/${selected.id}`)
     : null;
 
-  return <CampaignsClient workspace={workspace} initialCampaigns={campaigns} initialDetail={detail} />;
+  return <CampaignsClient workspace={workspace} initialCampaignCount={campaignsPage.total} initialDetail={detail} />;
 }

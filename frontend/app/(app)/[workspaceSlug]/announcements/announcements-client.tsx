@@ -1,9 +1,10 @@
 "use client";
 
-import { FormEvent, useState } from "react";
+import { FormEvent, ReactNode, useState } from "react";
 import { useEffect } from "react";
 
 import { apiGet, apiPatch, apiPost } from "@/lib/api";
+import type { Page } from "@/lib/paging";
 
 type Workspace = { id: number; slug: string; name: string };
 type Role = { id: number; name: string };
@@ -30,11 +31,23 @@ type Announcement = {
 export default function AnnouncementsClient({
   workspace,
   initialAnnouncements,
+  initialTotal,
+  initialArchivedCount,
+  pageQuery,
+  pager,
 }: {
   workspace: Workspace;
+  /** This page of current (not archived) announcements. */
   initialAnnouncements: Announcement[];
+  initialTotal: number;
+  initialArchivedCount: number;
+  /** `limit=…&offset=…` for the page being shown, to reload it. */
+  pageQuery: string;
+  pager?: ReactNode;
 }) {
   const [announcements, setAnnouncements] = useState(initialAnnouncements);
+  const [total, setTotal] = useState(initialTotal);
+  const [archivedCount, setArchivedCount] = useState(initialArchivedCount);
   const [title, setTitle] = useState("");
   const [body, setBody] = useState("");
   const [isPinned, setIsPinned] = useState(false);
@@ -93,6 +106,7 @@ export default function AnnouncementsClient({
           .filter(Boolean),
       });
       setAnnouncements((current) => [announcement, ...current]);
+      setTotal((current) => current + 1);
       setTitle("");
       setBody("");
       setIsPinned(false);
@@ -118,6 +132,12 @@ export default function AnnouncementsClient({
         `/workspaces/${workspace.id}/announcements/${announcementId}`,
         payload,
       );
+      const before = announcements.find((item) => item.id === updated.id);
+      const archivedNow = updated.status === "archived";
+      if (before && (before.status === "archived") !== archivedNow) {
+        setTotal((current) => current + (archivedNow ? -1 : 1));
+        setArchivedCount((current) => current + (archivedNow ? 1 : -1));
+      }
       setAnnouncements((current) => current.map((item) => (item.id === updated.id ? updated : item)));
     } catch (err) {
       setError(err instanceof Error ? err.message : "Unable to update announcement.");
@@ -131,7 +151,13 @@ export default function AnnouncementsClient({
     setError(null);
     try {
       await apiPost<{ message: string }, Record<string, never>>(`/workspaces/${workspace.id}/announcements/process-scheduled`, {});
-      setAnnouncements(await apiGet<Announcement[]>(`/workspaces/${workspace.id}/announcements`));
+      const [current, archived] = await Promise.all([
+        apiGet<Page<Announcement>>(`/workspaces/${workspace.id}/announcements?${pageQuery}`),
+        apiGet<Page<Announcement>>(`/workspaces/${workspace.id}/announcements?archived=true&limit=1`),
+      ]);
+      setAnnouncements(current.items);
+      setTotal(current.total);
+      setArchivedCount(archived.total);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Unable to process scheduled announcements.");
     } finally {
@@ -154,7 +180,6 @@ export default function AnnouncementsClient({
   }
 
   const visibleAnnouncements = announcements.filter((announcement) => announcement.status !== "archived");
-  const archivedCount = announcements.length - visibleAnnouncements.length;
 
   return (
     <section className="page-stack">
@@ -163,7 +188,7 @@ export default function AnnouncementsClient({
           <p className="eyebrow">Announcements</p>
           <h1>Member updates</h1>
           <p>
-            {workspace.name} · {visibleAnnouncements.length} visible · {archivedCount} archived
+            {workspace.name} · {total} visible · {archivedCount} archived
           </p>
         </div>
         <button type="button" className="btn-secondary" onClick={processScheduled} disabled={loading}>
@@ -177,7 +202,7 @@ export default function AnnouncementsClient({
         <article className="panel-card">
           <div className="card-head compact">
             <h2>Published feed</h2>
-            <span className="status-pill">{visibleAnnouncements.length} updates</span>
+            <span className="status-pill">{total} updates</span>
           </div>
           {visibleAnnouncements.length === 0 ? (
             <div className="empty-state">
@@ -223,6 +248,7 @@ export default function AnnouncementsClient({
               ))}
             </div>
           )}
+          {pager}
         </article>
 
         <aside className="panel-card">

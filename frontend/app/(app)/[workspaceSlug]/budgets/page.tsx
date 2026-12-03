@@ -3,6 +3,7 @@
 import { FormEvent, useCallback, useEffect, useState } from "react";
 
 import { apiDelete, apiDownload, apiGet, apiPatch, apiPost } from "@/lib/api";
+import type { Page } from "@/lib/paging";
 
 type Workspace = { id: number; slug: string; name: string };
 type BudgetStatus = "draft" | "active" | "closed";
@@ -41,6 +42,7 @@ function ProgressBar({ actual, planned }: { actual: number; planned: number }) {
 export default function BudgetsPage({ params }: { params: { workspaceSlug: string } }) {
   const [workspace, setWorkspace] = useState<Workspace | null>(null);
   const [budgets, setBudgets] = useState<Budget[]>([]);
+  const [budgetTotal, setBudgetTotal] = useState(0);
   const [selected, setSelected] = useState<BudgetDetail | null>(null);
   const [loading, setLoading] = useState(true);
   const [working, setWorking] = useState(false);
@@ -65,6 +67,7 @@ export default function BudgetsPage({ params }: { params: { workspaceSlug: strin
   // Spend history
   const [historyLineId, setHistoryLineId] = useState<number | null>(null);
   const [history, setHistory] = useState<SpendEntry[]>([]);
+  const [historyTotal, setHistoryTotal] = useState(0);
   const [editingEntryId, setEditingEntryId] = useState<number | null>(null);
   const [entryAmount, setEntryAmount] = useState("");
 
@@ -72,8 +75,10 @@ export default function BudgetsPage({ params }: { params: { workspaceSlug: strin
 
   const refresh = useCallback(
     async (workspaceId: number, budgetId?: number | null) => {
-      const list = await apiGet<Budget[]>(`/workspaces/${workspaceId}/budgets`);
+      const page = await apiGet<Page<Budget>>(`/workspaces/${workspaceId}/budgets`);
+      const list = page.items;
       setBudgets(list);
+      setBudgetTotal(page.total);
       const targetId = budgetId ?? list[0]?.id;
       setSelected(targetId ? await apiGet<BudgetDetail>(`/workspaces/${workspaceId}/budgets/${targetId}`) : null);
     },
@@ -111,7 +116,35 @@ export default function BudgetsPage({ params }: { params: { workspaceSlug: strin
 
   async function loadHistory(lineId: number) {
     if (!selected) return;
-    setHistory(await apiGet<SpendEntry[]>(`${base}/${selected.id}/lines/${lineId}/expenditures`));
+    const page = await apiGet<Page<SpendEntry>>(`${base}/${selected.id}/lines/${lineId}/expenditures`);
+    setHistory(page.items);
+    setHistoryTotal(page.total);
+  }
+
+  function loadMoreHistory(lineId: number) {
+    if (!selected) return;
+    const budgetId = selected.id;
+    run(async () => {
+      const page = await apiGet<Page<SpendEntry>>(`${base}/${budgetId}/lines/${lineId}/expenditures?offset=${history.length}`);
+      setHistory((current) => {
+        const seen = new Set(current.map((entry) => entry.id));
+        return [...current, ...page.items.filter((entry) => !seen.has(entry.id))];
+      });
+      setHistoryTotal(page.total);
+    });
+  }
+
+  function loadMoreBudgets() {
+    if (!workspace) return;
+    const workspaceId = workspace.id;
+    run(async () => {
+      const page = await apiGet<Page<Budget>>(`/workspaces/${workspaceId}/budgets?offset=${budgets.length}`);
+      setBudgets((current) => {
+        const seen = new Set(current.map((budget) => budget.id));
+        return [...current, ...page.items.filter((budget) => !seen.has(budget.id))];
+      });
+      setBudgetTotal(page.total);
+    });
   }
 
   function selectBudget(budgetId: number) {
@@ -241,6 +274,7 @@ export default function BudgetsPage({ params }: { params: { workspaceSlug: strin
     setHistoryLineId(lineId);
     setEditingEntryId(null);
     setHistory([]);
+    setHistoryTotal(0);
     run(() => loadHistory(lineId));
   }
 
@@ -340,6 +374,11 @@ export default function BudgetsPage({ params }: { params: { workspaceSlug: strin
                 </small>
               </button>
             ))}
+            {budgets.length < budgetTotal ? (
+              <button type="button" className="btn-ghost" onClick={loadMoreBudgets} disabled={working}>
+                Show more budgets ({budgetTotal - budgets.length} more)
+              </button>
+            ) : null}
           </aside>
 
           {selected ? (
@@ -590,6 +629,11 @@ export default function BudgetsPage({ params }: { params: { workspaceSlug: strin
                                 ))}
                               </ul>
                             )}
+                            {history.length < historyTotal ? (
+                              <button type="button" className="btn-ghost" onClick={() => loadMoreHistory(line.id)} disabled={working}>
+                                Show older entries ({historyTotal - history.length} more)
+                              </button>
+                            ) : null}
                           </div>
                         ) : null}
                       </div>

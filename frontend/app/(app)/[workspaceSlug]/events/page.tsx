@@ -1,7 +1,9 @@
 import Link from "next/link";
 
 import EventCover from "@/components/events/event-cover";
+import Pager from "@/components/pager";
 import { eventDateParts, eventTypeLabel } from "@/lib/event-format";
+import { pageNumber, pageQuery, PAGE_SIZE, type Page } from "@/lib/paging";
 import { serverApiGet } from "@/lib/server-api";
 
 type Workspace = { id: number; slug: string; name: string };
@@ -16,9 +18,17 @@ type Event = {
   thumbnail_url?: string | null;
 };
 
-export default async function EventsPage({ params }: { params: { workspaceSlug: string } }) {
+export default async function EventsPage({
+  params,
+  searchParams,
+}: {
+  params: { workspaceSlug: string };
+  searchParams?: Record<string, string | string[] | undefined>;
+}) {
   const workspace = await serverApiGet<Workspace>(`/workspaces/slug/${params.workspaceSlug}`);
-  const events = await serverApiGet<Event[]>(`/workspaces/${workspace.id}/events`);
+  const page = pageNumber(searchParams);
+  const eventsPage = await serverApiGet<Page<Event>>(`/workspaces/${workspace.id}/events?${pageQuery(page)}`);
+  const events = eventsPage.items;
 
   return (
     <section className="page-stack">
@@ -82,6 +92,7 @@ export default async function EventsPage({ params }: { params: { workspaceSlug: 
           })}
         </div>
       )}
+      <Pager page={page} pageSize={PAGE_SIZE} total={eventsPage.total} basePath={`/${workspace.slug}/events`} noun="events" />
     </section>
   );
 }

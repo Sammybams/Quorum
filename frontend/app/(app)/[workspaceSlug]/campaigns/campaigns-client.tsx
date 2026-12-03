@@ -3,7 +3,8 @@
 import { FormEvent, useMemo, useState } from "react";
 import { appHost, appOrigin, campaignPath } from "@/lib/app-url";
 
-import { apiPost } from "@/lib/api";
+import { apiGet, apiPost } from "@/lib/api";
+import type { Page } from "@/lib/paging";
 
 type Workspace = { id: number; slug: string; name: string };
 type Campaign = {
@@ -38,20 +39,22 @@ type Contribution = {
 };
 type CampaignDetail = Campaign & {
   funding_streams: FundingStream[];
+  /** The newest contributions; `contribution_count` is how many there are in all. */
   contributions: Contribution[];
+  contribution_count: number;
   contributor_count: number;
 };
 
 export default function CampaignsClient({
   workspace,
-  initialCampaigns,
+  initialCampaignCount,
   initialDetail,
 }: {
   workspace: Workspace;
-  initialCampaigns: Campaign[];
+  initialCampaignCount: number;
   initialDetail: CampaignDetail | null;
 }) {
-  const [campaigns, setCampaigns] = useState(initialCampaigns);
+  const [campaignCount, setCampaignCount] = useState(initialCampaignCount);
   const [campaign, setCampaign] = useState<CampaignDetail | null>(initialDetail);
   const [modalOpen, setModalOpen] = useState(false);
   const [name, setName] = useState("");
@@ -61,6 +64,7 @@ export default function CampaignsClient({
   const [copied, setCopied] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [loadingMore, setLoadingMore] = useState(false);
 
   const progress = campaign
     ? Math.min(100, Math.round((campaign.raised_amount / Math.max(campaign.target_amount, 1)) * 100))
@@ -99,9 +103,10 @@ export default function CampaignsClient({
         ...created,
         funding_streams: [],
         contributions: [],
+        contribution_count: 0,
         contributor_count: 0,
       };
-      setCampaigns((current) => [created, ...current]);
+      setCampaignCount((current) => current + 1);
       setCampaign(detail);
       setModalOpen(false);
       setName("");
@@ -110,6 +115,34 @@ export default function CampaignsClient({
       setError(err instanceof Error ? err.message : "Unable to create campaign.");
     } finally {
       setLoading(false);
+    }
+  }
+
+  async function loadMoreContributions() {
+    if (!campaign) {
+      return;
+    }
+    setLoadingMore(true);
+    setError(null);
+    try {
+      const more = await apiGet<Page<Contribution>>(
+        `/workspaces/${workspace.id}/campaigns/${campaign.id}/contributions?offset=${campaign.contributions.length}`,
+      );
+      setCampaign((current) => {
+        if (!current || current.id !== campaign.id) {
+          return current;
+        }
+        const seen = new Set(current.contributions.map((item) => item.id));
+        return {
+          ...current,
+          contributions: [...current.contributions, ...more.items.filter((item) => !seen.has(item.id))],
+          contribution_count: more.total,
+        };
+      });
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Unable to load more contributions.");
+    } finally {
+      setLoadingMore(false);
     }
   }
 
@@ -180,7 +213,7 @@ export default function CampaignsClient({
           <p className="eyebrow">Fundraising</p>
           <h1>{campaign ? campaign.name : "Campaigns"}</h1>
           <p>
-            {workspace.name} · {campaigns.length} {campaigns.length === 1 ? "campaign" : "campaigns"}
+            {workspace.name} · {campaignCount} {campaignCount === 1 ? "campaign" : "campaigns"}
           </p>
         </div>
         <button type="button" className="btn-primary" onClick={() => setModalOpen(true)}>
@@ -238,9 +271,10 @@ export default function CampaignsClient({
             <article className="panel-card">
               <div className="card-head">
                 <h2>Contribution ledger</h2>
-                <span className="status-pill">{campaign.contributions.length} records</span>
+                <span className="status-pill">{campaign.contribution_count} records</span>
               </div>
               {campaign.contributions.length ? (
+                <>
                 <div className="table-wrap">
                   <table className="data-table">
                     <thead>
@@ -286,6 +320,17 @@ export default function CampaignsClient({
                     </tbody>
                   </table>
                 </div>
+                  {campaign.contributions.length < campaign.contribution_count ? (
+                    <div className="event-guest-more">
+                      <span className="muted-copy">
+                        Showing {campaign.contributions.length} of {campaign.contribution_count}
+                      </span>
+                      <button type="button" className="btn-secondary" onClick={loadMoreContributions} disabled={loadingMore}>
+                        {loadingMore ? "Loading…" : "Load more"}
+                      </button>
+                    </div>
+                  ) : null}
+                </>
               ) : (
                 <div className="empty-block">
                   <span className="material-symbols-outlined" aria-hidden="true">
