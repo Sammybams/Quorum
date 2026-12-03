@@ -359,7 +359,8 @@ class ContributionOut(BaseModel):
 
 class CampaignDetailOut(CampaignOut):
     funding_streams: list[FundingStreamOut] = Field(default_factory=list)
-    contributions: list[ContributionOut] = Field(default_factory=list)
+    contributions: list[ContributionOut] = Field(default_factory=list)  # newest 50
+    contribution_count: int = 0
     contributor_count: int = 0
 
 
@@ -392,6 +393,12 @@ class LinkUpdate(BaseModel):
     title: str | None = Field(default=None, max_length=200)
     expires_at: datetime | None = None
     is_active: bool | None = None
+
+
+class LinkSummaryOut(BaseModel):
+    total: int
+    active: int
+    clicks: int
 
 
 class LinkOut(LinkCreate):

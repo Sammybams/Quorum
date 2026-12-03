@@ -23,7 +23,7 @@ def test_budget_edit(client, monkeypatch):
     check("edit line", r.status_code == 200 and r.json()["name"] == "Venue hire" and r.json()["planned_amount"] == 120000 and r.json()["notes"] == "Main hall", r.text)
     c.post(f"{B}/{b['id']}/lines/{line['id']}/expenditures", json={"amount":50000,"notes":"Deposit"}, headers=H)
     c.post(f"{B}/{b['id']}/lines/{line['id']}/expenditures", json={"amount":5000,"notes":"typo"}, headers=H)
-    items = c.get(f"{B}/{b['id']}/lines/{line['id']}/expenditures", headers=H).json()
+    items = c.get(f"{B}/{b['id']}/lines/{line['id']}/expenditures", headers=H).json()["items"]
     check("spend history lists entries", len(items) == 2, items)
     typo = [i for i in items if i["notes"] == "typo"][0]
     r = c.patch(f"{B}/{b['id']}/lines/{line['id']}/expenditures/{typo['id']}", json={"amount":15000}, headers=H)

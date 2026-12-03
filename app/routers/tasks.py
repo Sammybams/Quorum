@@ -2,7 +2,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 
 from .. import schemas
 from ..database import DESC, MongoStore, get_db
-from ..pagination import PageParams, page_params
+from ..pagination import PageParams, page_params, paged
 from ..rbac import get_current_user, require_workspace_permission
 
 router = APIRouter(prefix="/workspaces/{workspace_id}/tasks", tags=["tasks"])
@@ -57,17 +57,20 @@ def list_tasks(
     return schemas.Page(items=_tasks_out(db, tasks), total=db.count("tasks", query), limit=page.limit, offset=page.offset)
 
 
-@router.get("/my", response_model=list[schemas.TaskOut])
+@router.get("/my", response_model=schemas.Page[schemas.TaskOut])
 def my_tasks(
     workspace_id: int,
+    page: PageParams = Depends(page_params),
     user=Depends(get_current_user),
     db: MongoStore = Depends(get_db),
 ):
     membership = db.find_one("workspace_members", {"workspace_id": workspace_id, "user_id": user.id, "status": "active"})
     if not membership:
         raise HTTPException(status_code=403, detail="Membership not found")
-    tasks = db.find_many("tasks", {"workspace_id": workspace_id, "assigned_to_member_id": membership.id}, sort=[("created_at", DESC)])
-    return [_task_out(db, task) for task in tasks]
+    return paged(
+        db, "tasks", {"workspace_id": workspace_id, "assigned_to_member_id": membership.id}, [("created_at", DESC)], page,
+        out=lambda rows: _tasks_out(db, rows),
+    )
 
 
 @router.post("", response_model=schemas.TaskOut, status_code=201)

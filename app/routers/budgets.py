@@ -2,6 +2,7 @@ from fastapi import APIRouter, Depends, HTTPException, Response
 
 from .. import schemas
 from ..database import DESC, MongoStore, get_db
+from ..pagination import PageParams, page_params, paged
 from ..rbac import require_workspace_permission
 
 router = APIRouter(prefix="/workspaces/{workspace_id}/budgets", tags=["budgets"])
@@ -43,14 +44,17 @@ def _budget_or_404(db: MongoStore, workspace_id: int, budget_id: int):
     return budget
 
 
-@router.get("", response_model=list[schemas.BudgetOut])
+@router.get("", response_model=schemas.Page[schemas.BudgetOut])
 def list_budgets(
     workspace_id: int,
+    page: PageParams = Depends(page_params),
     db: MongoStore = Depends(get_db),
     _membership=Depends(require_workspace_permission("budgets.view")),
 ):
-    budgets = db.find_many("budgets", {"workspace_id": workspace_id}, sort=[("created_at", DESC)])
-    return [_budget_out(db, budget) for budget in budgets]
+    return paged(
+        db, "budgets", {"workspace_id": workspace_id}, [("created_at", DESC)], page,
+        out=lambda rows: [_budget_out(db, budget) for budget in rows],
+    )
 
 
 @router.post("", response_model=schemas.BudgetOut, status_code=201)
@@ -214,17 +218,20 @@ def delete_budget_line(
     return Response(status_code=204)
 
 
-@router.get("/{budget_id}/lines/{line_id}/expenditures", response_model=list[schemas.ExpenditureOut])
+@router.get("/{budget_id}/lines/{line_id}/expenditures", response_model=schemas.Page[schemas.ExpenditureOut])
 def list_expenditures(
     workspace_id: int,
     budget_id: int,
     line_id: int,
+    page: PageParams = Depends(page_params),
     db: MongoStore = Depends(get_db),
     _membership=Depends(require_workspace_permission("budgets.view")),
 ):
     line = _line_or_404(db, workspace_id, budget_id, line_id)
-    items = db.find_many("expenditures", {"budget_line_id": line.id}, sort=[("created_at", DESC)])
-    return [_expenditure_out(item) for item in items]
+    return paged(
+        db, "expenditures", {"budget_line_id": line.id}, [("created_at", DESC)], page,
+        out=lambda rows: [_expenditure_out(item) for item in rows],
+    )
 
 
 def _expenditure_or_404(db: MongoStore, line, expenditure_id: int):

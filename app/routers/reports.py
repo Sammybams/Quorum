@@ -8,6 +8,7 @@ from fastapi import APIRouter, Depends, HTTPException
 
 from .. import schemas
 from ..database import DESC, MongoStore, get_db, store
+from ..pagination import PageParams, page_params, paged
 from ..jobs import INTERRUPTED_MESSAGE, is_stale, run_in_background
 from ..rbac import require_workspace_permission
 from ..services.ai import ai_block_message, usage_logger
@@ -68,15 +69,18 @@ def _report_detail_out(report) -> schemas.ReportDetailOut:
     )
 
 
-@router.get("", response_model=list[schemas.ReportSummaryOut])
+@router.get("", response_model=schemas.Page[schemas.ReportSummaryOut])
 def list_reports(
     workspace_id: int,
+    page: PageParams = Depends(page_params),
     db: MongoStore = Depends(get_db),
     _membership=Depends(require_workspace_permission("reports.view")),
 ):
     _workspace_or_404(db, workspace_id)
-    reports = db.find_many("reports", {"workspace_id": workspace_id}, sort=[("created_at", DESC)])
-    return [_report_summary_out(_expire_stale_report(db, report)) for report in reports]
+    return paged(
+        db, "reports", {"workspace_id": workspace_id}, [("created_at", DESC)], page,
+        out=lambda rows: [_report_summary_out(_expire_stale_report(db, report)) for report in rows],
+    )
 
 
 @router.get("/{report_id}", response_model=schemas.ReportDetailOut)

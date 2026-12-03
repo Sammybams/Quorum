@@ -1,3 +1,5 @@
+import Pager from "@/components/pager";
+import { pageNumber, pageQuery, PAGE_SIZE, type Page } from "@/lib/paging";
 import { serverApiGet } from "@/lib/server-api";
 
 import AnnouncementsClient from "./announcements-client";
@@ -23,9 +25,32 @@ type Announcement = {
   updated_at: string;
 };
 
-export default async function AnnouncementsPage({ params }: { params: { workspaceSlug: string } }) {
+export default async function AnnouncementsPage({
+  params,
+  searchParams,
+}: {
+  params: { workspaceSlug: string };
+  searchParams?: Record<string, string | string[] | undefined>;
+}) {
   const workspace = await serverApiGet<Workspace>(`/workspaces/slug/${params.workspaceSlug}`);
-  const announcements = await serverApiGet<Announcement[]>(`/workspaces/${workspace.id}/announcements`);
+  const page = pageNumber(searchParams);
+  const query = pageQuery(page);
+  const [current, archived] = await Promise.all([
+    serverApiGet<Page<Announcement>>(`/workspaces/${workspace.id}/announcements?${query}`),
+    serverApiGet<Page<Announcement>>(`/workspaces/${workspace.id}/announcements?archived=true&limit=1`),
+  ]);
 
-  return <AnnouncementsClient workspace={workspace} initialAnnouncements={announcements} />;
+  return (
+    <AnnouncementsClient
+      key={page}
+      workspace={workspace}
+      initialAnnouncements={current.items}
+      initialTotal={current.total}
+      initialArchivedCount={archived.total}
+      pageQuery={query}
+      pager={
+        <Pager page={page} pageSize={PAGE_SIZE} total={current.total} basePath={`/${workspace.slug}/announcements`} noun="announcements" />
+      }
+    />
+  );
 }

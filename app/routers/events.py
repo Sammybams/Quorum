@@ -8,7 +8,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 
 from .. import schemas
 from ..database import DESC, MongoStore, get_db
-from ..pagination import DEFAULT_LIMIT, PageParams, contains, page_params
+from ..pagination import DEFAULT_LIMIT, PageParams, contains, page_params, paged
 from ..rbac import require_workspace_permission
 from ..utils.urls import normalize_slug
 
@@ -85,13 +85,14 @@ def create_event(
     )
 
 
-@router.get("", response_model=list[schemas.EventOut])
+@router.get("", response_model=schemas.Page[schemas.EventOut])
 def list_events(
     workspace_id: int,
+    page: PageParams = Depends(page_params),
     db: MongoStore = Depends(get_db),
     _membership=Depends(require_workspace_permission("events.view")),
 ):
-    return db.find_many("events", {"workspace_id": workspace_id}, sort=[("created_at", DESC)])
+    return paged(db, "events", {"workspace_id": workspace_id}, [("created_at", DESC)], page)
 
 
 @router.get("/{event_id}", response_model=schemas.EventDetailOut)

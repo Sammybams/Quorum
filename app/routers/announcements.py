@@ -1,9 +1,10 @@
 from datetime import datetime
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Query
 
 from .. import schemas
 from ..database import DESC, MongoStore, get_db
+from ..pagination import PageParams, page_params, paged
 from ..dues_standing import PAID, PENDING, UNPAID, CurrentStanding
 from ..rbac import require_workspace_permission
 from ..email import send_announcement_email
@@ -173,15 +174,19 @@ def create_announcement(
     return announcement
 
 
-@router.get("", response_model=list[schemas.AnnouncementOut])
+@router.get("", response_model=schemas.Page[schemas.AnnouncementOut])
 def list_announcements(
     workspace_id: int,
+    archived: bool = Query(False, description="List archived announcements instead of current ones."),
+    page: PageParams = Depends(page_params),
     db: MongoStore = Depends(get_db),
     _membership=Depends(require_workspace_permission("announcements.view")),
 ):
     _workspace_or_404(db, workspace_id)
     _process_scheduled_announcements(db, workspace_id)
-    return db.find_many("announcements", {"workspace_id": workspace_id}, sort=[("is_pinned", DESC), ("created_at", DESC)])
+    status = "archived" if archived else {"$ne": "archived"}
+    query = {"workspace_id": workspace_id, "status": status}
+    return paged(db, "announcements", query, [("is_pinned", DESC), ("created_at", DESC)], page)
 
 
 @router.patch("/{announcement_id}", response_model=schemas.AnnouncementOut)

@@ -1,14 +1,25 @@
+import Pager from "@/components/pager";
+import { pageNumber, pageQuery, PAGE_SIZE, type Page } from "@/lib/paging";
 import { serverApiGet } from "@/lib/server-api";
 import type { ShortLink } from "@/lib/api/links";
 import LinksClient from "./LinksClient";
 
 type Workspace = { id: number; slug: string; name: string };
+type LinkSummary = { total: number; active: number; clicks: number };
 
-export default async function LinksPage({ params }: { params: { workspaceSlug: string } }) {
+export default async function LinksPage({
+  params,
+  searchParams,
+}: {
+  params: { workspaceSlug: string };
+  searchParams?: Record<string, string | string[] | undefined>;
+}) {
   const workspace = await serverApiGet<Workspace>(`/workspaces/slug/${params.workspaceSlug}`);
-  const links = await serverApiGet<ShortLink[]>(`/workspaces/${workspace.id}/links`);
-  const activeCount = links.filter((link) => link.is_active).length;
-  const totalClicks = links.reduce((sum, link) => sum + link.click_count, 0);
+  const page = pageNumber(searchParams);
+  const [linksPage, summary] = await Promise.all([
+    serverApiGet<Page<ShortLink>>(`/workspaces/${workspace.id}/links?${pageQuery(page)}`),
+    serverApiGet<LinkSummary>(`/workspaces/${workspace.id}/links/summary`),
+  ]);
 
   return (
     <section className="page-stack">
@@ -23,19 +34,20 @@ export default async function LinksPage({ params }: { params: { workspaceSlug: s
       <div className="metric-row">
         <div className="metric-card">
           <span className="metric-label">Total links</span>
-          <span className="metric-value">{links.length}</span>
+          <span className="metric-value">{summary.total}</span>
         </div>
         <div className="metric-card">
           <span className="metric-label">Active</span>
-          <span className="metric-value">{activeCount}</span>
+          <span className="metric-value">{summary.active}</span>
         </div>
         <div className="metric-card">
           <span className="metric-label">Total clicks</span>
-          <span className="metric-value">{totalClicks.toLocaleString()}</span>
+          <span className="metric-value">{summary.clicks.toLocaleString()}</span>
         </div>
       </div>
 
-      <LinksClient links={links} workspaceId={workspace.id} />
+      <LinksClient links={linksPage.items} workspaceId={workspace.id} />
+      <Pager page={page} pageSize={PAGE_SIZE} total={linksPage.total} basePath={`/${workspace.slug}/links`} noun="links" />
     </section>
   );
 }

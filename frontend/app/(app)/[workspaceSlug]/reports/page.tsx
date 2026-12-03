@@ -5,6 +5,7 @@ import { FormEvent, useEffect, useMemo, useState } from "react";
 
 import { aiErrorText } from "@/lib/ai-error";
 import { apiGet, apiPost } from "@/lib/api";
+import type { Page } from "@/lib/paging";
 
 type Workspace = { id: number; slug: string; name: string };
 
@@ -101,6 +102,7 @@ export default function ReportsPage({ params }: { params: { workspaceSlug: strin
   const preset = useMemo(() => semesterPreset(), []);
   const [workspace, setWorkspace] = useState<Workspace | null>(null);
   const [reports, setReports] = useState<ReportSummary[]>([]);
+  const [reportTotal, setReportTotal] = useState(0);
   const [selected, setSelected] = useState<ReportDetail | null>(null);
   const [loading, setLoading] = useState(true);
   const [working, setWorking] = useState(false);
@@ -116,9 +118,11 @@ export default function ReportsPage({ params }: { params: { workspaceSlug: strin
     async function load() {
       try {
         const foundWorkspace = await apiGet<Workspace>(`/workspaces/slug/${params.workspaceSlug}`);
-        const foundReports = await apiGet<ReportSummary[]>(`/workspaces/${foundWorkspace.id}/reports`);
+        const reportPage = await apiGet<Page<ReportSummary>>(`/workspaces/${foundWorkspace.id}/reports`);
+        const foundReports = reportPage.items;
         setWorkspace(foundWorkspace);
         setReports(foundReports);
+        setReportTotal(reportPage.total);
         if (foundReports[0]) {
           const detail = await apiGet<ReportDetail>(`/workspaces/${foundWorkspace.id}/reports/${foundReports[0].id}`);
           setSelected(detail);
@@ -150,6 +154,26 @@ export default function ReportsPage({ params }: { params: { workspaceSlug: strin
     }, 3000);
     return () => window.clearInterval(timer);
   }, [writing, workspace, selected]);
+
+  async function loadMoreReports() {
+    if (!workspace) {
+      return;
+    }
+    setWorking(true);
+    setError(null);
+    try {
+      const page = await apiGet<Page<ReportSummary>>(`/workspaces/${workspace.id}/reports?offset=${reports.length}`);
+      setReports((current) => {
+        const seen = new Set(current.map((item) => item.id));
+        return [...current, ...page.items.filter((item) => !seen.has(item.id))];
+      });
+      setReportTotal(page.total);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Unable to load more reports.");
+    } finally {
+      setWorking(false);
+    }
+  }
 
   async function openReport(reportId: number) {
     if (!workspace) {
@@ -193,6 +217,9 @@ export default function ReportsPage({ params }: { params: { workspaceSlug: strin
         enabled_categories: enabledCategories,
         context_notes: contextNotes.trim() || undefined,
       });
+      if (!reports.some((item) => item.id === report.id)) {
+        setReportTotal((current) => current + 1);
+      }
       setReports((current) => [report, ...current.filter((item) => item.id !== report.id)]);
       setSelected(report);
     } catch (err) {
@@ -314,7 +341,7 @@ export default function ReportsPage({ params }: { params: { workspaceSlug: strin
           <article className="panel-card">
             <div className="card-head compact">
               <h2>Generated reports</h2>
-              <span className="status-pill">{reports.length}</span>
+              <span className="status-pill">{reportTotal}</span>
             </div>
             {loading ? (
               <p className="empty-block">Loading reports...</p>
@@ -347,6 +374,11 @@ export default function ReportsPage({ params }: { params: { workspaceSlug: strin
                     </div>
                   </button>
                 ))}
+                {reports.length < reportTotal ? (
+                  <button type="button" className="btn-ghost" onClick={loadMoreReports} disabled={working}>
+                    Show older reports ({reportTotal - reports.length} more)
+                  </button>
+                ) : null}
               </div>
             )}
           </article>

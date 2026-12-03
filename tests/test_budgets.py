@@ -14,7 +14,7 @@ def test_budgets(client, monkeypatch):
     def check(n, cond, d=""): ok.append(bool(cond)); print(("PASS " if cond else "FAIL ")+n, "" if cond else d)
     j = c.post(P+"/auth/demo-login").json(); H={"Authorization":"Bearer "+j["access_token"]}
     wid = c.get(P+"/workspaces/slug/engineering-faculty-council-demo").json()["id"]
-    b = c.get(P+f"/workspaces/{wid}/budgets", headers=H).json()[0]
+    b = c.get(P+f"/workspaces/{wid}/budgets", headers=H).json()["items"][0]
     line = [l for l in c.get(P+f"/workspaces/{wid}/budgets/{b['id']}", headers=H).json()["lines"] if l["name"]=="Volunteer logistics"][0]
     r = c.post(P+f"/workspaces/{wid}/budgets/{b['id']}/lines/{line['id']}/expenditures", json={"amount":50000}, headers=H)
     check("log spend on seeded demo line", r.status_code == 201 and r.json()["actual_amount"] == line["actual_amount"] + 50000, r.text)

@@ -147,7 +147,7 @@ def test_interrupted_report_gets_standard_summary(client, ai, workspace):
     report = store.find_by_id("reports", r["id"])
     report["generation_started_at"] = datetime.utcnow() - timedelta(minutes=30)
     store.save("reports", report)
-    listed = client.get(P + f"/workspaces/{wid}/reports", headers=H).json()
+    listed = client.get(P + f"/workspaces/{wid}/reports", headers=H).json()["items"]
     assert listed[0]["status"] == "complete"
     detail = client.get(P + f"/workspaces/{wid}/reports/{r['id']}", headers=H).json()
     assert "interrupted" in detail["generation_error"]
