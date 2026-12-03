@@ -5,6 +5,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Response
 
 from .. import models, schemas
 from ..database import DESC, MongoStore, get_db
+from ..dues_standing import CurrentStanding
 from ..pagination import PageParams, contains, page_params
 from ..membership import role_key_from_input, sync_workspace_members_from_legacy
 from ..rbac import ensure_default_roles, require_workspace_permission
@@ -80,8 +81,9 @@ def member_filter(db: MongoStore, workspace_id: int, q: str | None) -> dict:
 def members_out(db: MongoStore, memberships) -> list[schemas.WorkspaceMemberOut]:
     users = db.find_by_ids("users", (m.user_id for m in memberships))
     roles = db.find_by_ids("roles", (m.role_id for m in memberships))
+    standing = CurrentStanding(db, memberships[0].workspace_id) if memberships else None
     return [
-        _member_out(db, membership, users.get(membership.user_id), roles.get(membership.role_id))
+        _member_out(db, membership, users.get(membership.user_id), roles.get(membership.role_id), standing)
         for membership in memberships
         if users.get(membership.user_id) and roles.get(membership.role_id)
     ]
@@ -93,6 +95,8 @@ def _workspace_or_404(db: MongoStore, workspace_id: int):
         raise HTTPException(status_code=404, detail="Workspace not found")
     return workspace
 
+
+DUES_LABELS = {"paid": "Paid", "pending": "Pending", "unpaid": "Not paid", "none": "No dues yet"}
 
 MEMBER_SORT = [("joined_at", DESC), ("created_at", DESC), ("id", DESC)]  # id keeps pages stable on ties
 
@@ -127,7 +131,7 @@ def export_members(
     writer = csv.writer(buffer)
     writer.writerow(["Name", "Level", "Role", "Dues", "Email"])
     for member in members_out(db, memberships):
-        writer.writerow([member.full_name, member.level or "", member.role, member.dues_status, member.email])
+        writer.writerow([member.full_name, member.level or "", member.role, DUES_LABELS.get(member.dues_status, member.dues_status), member.email])
     return Response(
         content=buffer.getvalue(),
         media_type="text/csv",
@@ -172,8 +176,10 @@ def _member_out(
     membership: models.WorkspaceMember,
     user: models.User | None = None,
     role: models.Role | None = None,
+    standing: CurrentStanding | None = None,
 ) -> schemas.WorkspaceMemberOut:
     user = user or db.find_by_id("users", membership.user_id)
+    standing = standing or CurrentStanding(db, membership.workspace_id)
     role = role or db.find_by_id("roles", membership.role_id)
     return schemas.WorkspaceMemberOut(
         id=membership.id,
@@ -185,7 +191,7 @@ def _member_out(
         role=role.name,
         role_key=role.key,
         level=membership.get("level"),
-        dues_status=membership.get("dues_status", "defaulter"),
+        dues_status=standing.of(membership.id),
         status=membership.get("status", "active"),
         is_general_member=membership.get("is_general_member", False),
         created_at=membership.get("joined_at") or membership.created_at,

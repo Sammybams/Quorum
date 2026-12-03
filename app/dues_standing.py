@@ -1,0 +1,60 @@
+"""Where each member stands on dues.
+
+A member's standing always refers to the workspace's current dues cycle (the newest one), worked
+out from that cycle's payments. It used to be a stored "paid" flag that was set once and never
+reset, so everyone who paid last session still read as paid when a new cycle opened.
+"""
+
+from __future__ import annotations
+
+from typing import Iterable
+
+from .database import DESC, MongoStore
+
+OPEN_STATUSES = ["pending", "initiated"]  # recorded or started, not yet confirmed
+
+PAID = "paid"
+PENDING = "pending"
+UNPAID = "unpaid"
+NO_CYCLE = "none"  # the workspace hasn't started collecting dues
+
+
+def current_cycle(db: MongoStore, workspace_id: int):
+    """The newest dues cycle, or None."""
+    cycles = db.find_many("dues_cycles", {"workspace_id": workspace_id}, sort=[("created_at", DESC), ("id", DESC)], limit=1)
+    return cycles[0] if cycles else None
+
+
+def cycle_standing(db: MongoStore, workspace_id: int, cycle_id: int) -> tuple[set[int], dict[int, int]]:
+    """Who has paid this cycle, and who has an unconfirmed payment (member id -> payment to confirm)."""
+    base = {"workspace_id": workspace_id, "cycle_id": cycle_id, "member_id": {"$ne": None}}
+    paid = set(db.collection("dues_payments").distinct("member_id", {**base, "status": PAID}))
+    pending: dict[int, int] = {}
+    for payment in db.find_many("dues_payments", {**base, "status": {"$in": OPEN_STATUSES}}, sort=[("created_at", DESC), ("id", DESC)]):
+        if payment.member_id not in paid:
+            pending.setdefault(payment.member_id, payment.id)
+    return paid, pending
+
+
+class CurrentStanding:
+    """Standing for the current cycle, loaded once and looked up per member."""
+
+    def __init__(self, db: MongoStore, workspace_id: int):
+        self.cycle = current_cycle(db, workspace_id)
+        if self.cycle is None:
+            self.paid: set[int] = set()
+            self.pending: dict[int, int] = {}
+        else:
+            self.paid, self.pending = cycle_standing(db, workspace_id, self.cycle.id)
+
+    def of(self, member_id: int) -> str:
+        if self.cycle is None:
+            return NO_CYCLE
+        if member_id in self.paid:
+            return PAID
+        if member_id in self.pending:
+            return PENDING
+        return UNPAID
+
+    def count_paid(self, member_ids: Iterable[int]) -> int:
+        return len(self.paid & set(member_ids))

@@ -7,6 +7,7 @@ from .. import models, schemas
 from ..database import DESC, MongoStore, get_db
 from ..pagination import PageParams, page_params
 from ..payments import PaymentInitializationError, initialize_paystack_transaction, payment_callback_url
+from ..dues_standing import OPEN_STATUSES, cycle_standing
 from ..rbac import require_workspace_permission
 from .members import MEMBER_SORT, member_filter, members_out
 
@@ -34,22 +35,8 @@ def list_dues_cycles(
     return db.find_many("dues_cycles", {"workspace_id": workspace_id}, sort=[("created_at", DESC)])
 
 
-OPEN_STATUSES = ["pending", "initiated"]  # recorded or started, not yet confirmed
-
-
 def _member_ids(db: MongoStore, workspace_id: int) -> list[int]:
     return db.collection("workspace_members").distinct("id", {"workspace_id": workspace_id})
-
-
-def _cycle_standing(db: MongoStore, workspace_id: int, cycle_id: int) -> tuple[set[int], dict[int, int]]:
-    """Who has paid this cycle, and who has an unconfirmed payment (member id -> payment to confirm)."""
-    base = {"workspace_id": workspace_id, "cycle_id": cycle_id, "member_id": {"$ne": None}}
-    paid = set(db.collection("dues_payments").distinct("member_id", {**base, "status": "paid"}))
-    pending: dict[int, int] = {}
-    for payment in db.find_many("dues_payments", {**base, "status": {"$in": OPEN_STATUSES}}, sort=[("created_at", DESC), ("id", DESC)]):
-        if payment.member_id not in paid:
-            pending.setdefault(payment.member_id, payment.id)
-    return paid, pending
 
 
 @router.get("/summary", response_model=schemas.DuesSummaryOut)
@@ -69,7 +56,7 @@ def dues_summary(
 
     cycles = []
     for cycle in db.find_many("dues_cycles", {"workspace_id": workspace_id}, sort=[("created_at", DESC)]):
-        paid, pending = _cycle_standing(db, workspace_id, cycle.id)
+        paid, pending = cycle_standing(db, workspace_id, cycle.id)
         cycles.append(schemas.DuesCycleSummary(
             cycle_id=cycle.id,
             paid_members=len(paid & member_ids),
@@ -99,7 +86,7 @@ def dues_roster(
     """Each member's standing for one cycle, unpaid first, then pending, then paid."""
     if not db.find_one("dues_cycles", {"workspace_id": workspace_id, "id": cycle_id}):
         raise HTTPException(status_code=404, detail="Dues cycle not found")
-    paid, pending = _cycle_standing(db, workspace_id, cycle_id)
+    paid, pending = cycle_standing(db, workspace_id, cycle_id)
     base = member_filter(db, workspace_id, q)
     segments = {
         "unpaid": {**base, "id": {"$nin": sorted(paid | set(pending))}},
@@ -202,8 +189,6 @@ def create_manual_payment(
             "confirmed_at": now if payload.mark_paid else None,
         },
     )
-    if payload.mark_paid and payload.member_id is not None:
-        db.update_one("workspace_members", {"id": payload.member_id, "workspace_id": workspace_id}, {"dues_status": "paid"})
     return _payment_out(db, payment)
 
 
@@ -283,8 +268,6 @@ def confirm_dues_payment(
     payment["confirmed_by_user_id"] = membership.user_id
     payment["confirmed_at"] = datetime.utcnow()
     db.save("dues_payments", payment)
-    if payment.get("member_id"):
-        db.update_one("workspace_members", {"id": payment.member_id, "workspace_id": workspace_id}, {"dues_status": "paid"})
     return _payment_out(db, payment)
 
 

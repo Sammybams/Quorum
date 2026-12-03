@@ -53,9 +53,6 @@ async def paystack_webhook(
         payment["confirmed_at"] = datetime.utcnow()
         db.save("dues_payments", payment)
 
-        if payment.get("member_id"):
-            db.update_one("workspace_members", {"id": payment.member_id}, {"dues_status": "paid"})
-
         return {"status": "processed", "payment_id": payment.id}
 
     contribution = db.find_one("contributions", {"gateway_ref": reference})

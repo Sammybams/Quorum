@@ -19,7 +19,8 @@ def test_dues(client, monkeypatch):
     cy = c.post(P+f"/workspaces/{w}/dues-cycles", json={"name":"2026 Levy","amount":3500}, headers=H).json()
     r = c.post(P+f"/workspaces/{w}/dues-cycles/{cy['id']}/payments/manual", json={"member_id": m["id"], "method":"cash", "mark_paid": True}, headers=H)
     check("mark paid in one step uses cycle amount", r.status_code == 201 and r.json()["status"] == "paid" and r.json()["amount"] == 3500, r.text)
-    check("member dues_status now paid", store.find_one("workspace_members", {"id": m["id"]}).dues_status == "paid")
+    listed = {x["id"]: x for x in c.get(P+f"/workspaces/{w}/members", headers=H).json()["items"]}
+    check("member reads as paid for the current cycle", listed[m["id"]]["dues_status"] == "paid", listed.get(m["id"]))
     r = c.post(P+f"/workspaces/{w}/dues-cycles/{cy['id']}/payments/checkout", json={}, headers=H)
     check("payment link without member or email rejected", r.status_code == 422, r.text)
     r2 = c.post(P+"/auth/register", json={"organization_name":"Other Org","workspace_slug":"other","admin_name":"Other Owner","admin_email":"x@x.com","password":pw("owner")})

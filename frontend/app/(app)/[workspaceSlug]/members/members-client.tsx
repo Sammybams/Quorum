@@ -30,6 +30,10 @@ type Invitation = {
   email_delivery_sender?: string | null;
   expires_at?: string | null;
 };
+// Dues status for the workspace's current (newest) dues cycle.
+const DUES_LABEL: Record<string, string> = { paid: "Paid", pending: "Pending", unpaid: "Not paid", none: "No dues yet" };
+const DUES_PILL: Record<string, string> = { paid: "ok", pending: "pending" };
+
 type InviteLink = { id: number; token: string; role_name: string; is_active: boolean };
 
 export default function MembersClient({
@@ -275,7 +279,7 @@ export default function MembersClient({
                   <th>Member</th>
                   <th>Level</th>
                   <th>Role</th>
-                  <th>Dues</th>
+                  <th title="For the newest dues cycle">Current dues</th>
                   <th>Email</th>
                 </tr>
               </thead>
@@ -291,8 +295,8 @@ export default function MembersClient({
                     <td>{member.level || "-"}</td>
                     <td>{member.role}</td>
                     <td>
-                      <span className={`status-pill ${member.dues_status?.toLowerCase() === "paid" ? "ok" : "pending"}`}>
-                        {member.dues_status || "Pending"}
+                      <span className={`status-pill ${DUES_PILL[member.dues_status ?? ""] ?? ""}`}>
+                        {DUES_LABEL[member.dues_status ?? ""] ?? "No dues yet"}
                       </span>
                     </td>
                     <td>{member.email || "-"}</td>

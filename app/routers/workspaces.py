@@ -5,6 +5,7 @@ from fastapi import APIRouter, Depends, HTTPException
 
 from .. import schemas
 from ..database import DESC, MongoStore, get_db
+from ..dues_standing import CurrentStanding
 from ..membership import sync_workspace_members_from_legacy
 from ..rbac import ensure_default_roles, get_current_user, hydrate_user, require_workspace_permission, require_workspace_permission_by_slug
 from ..security import verify_password
@@ -74,7 +75,10 @@ def get_workspace_overview(
     # roughly one database round trip of latency instead of ~20 sequential ones.
     queries = {
         "members": lambda: db.count("workspace_members", active_filter),
-        "paid_members": lambda: db.count("workspace_members", {**active_filter, "dues_status": "paid"}),
+        # Paid for the current (newest) cycle, among active members.
+        "paid_members": lambda: CurrentStanding(db, wid).count_paid(
+            db.collection("workspace_members").distinct("id", active_filter)
+        ),
         "dues_cycles_count": lambda: db.count("dues_cycles", {"workspace_id": wid}),
         "events_count": lambda: db.count("events", {"workspace_id": wid}),
         "campaigns_count": lambda: db.count("campaigns", {"workspace_id": wid}),
