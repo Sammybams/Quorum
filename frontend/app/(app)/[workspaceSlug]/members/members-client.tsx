@@ -87,6 +87,41 @@ export default function MembersClient({
     loadInviteData();
   }, [workspace.id]);
 
+  // Invitation emails are sent in the background; check back until each one is sent or failed.
+  const sendingIds = pendingInvitations
+    .filter((invitation) => invitation.email_delivery_status === "sending")
+    .map((invitation) => invitation.id)
+    .join(",");
+  useEffect(() => {
+    if (!sendingIds) {
+      return;
+    }
+    let cancelled = false;
+    let attempts = 0;
+    let timer: number | undefined;
+    async function check() {
+      attempts += 1;
+      const ids = sendingIds.split(",").map(Number);
+      const latest = await Promise.all(
+        ids.map((id) => apiGet<Invitation>(`/workspaces/${workspace.id}/invitations/${id}`).catch(() => null)),
+      );
+      if (cancelled) {
+        return;
+      }
+      const byId = new Map(latest.filter((item): item is Invitation => item !== null).map((item) => [item.id, item]));
+      setPendingInvitations((current) => current.map((item) => byId.get(item.id) ?? item));
+      // The effect re-runs when the set of sending ids changes; keep checking (for about a minute) while it doesn't.
+      if (attempts < 30 && latest.some((item) => item?.email_delivery_status === "sending")) {
+        timer = window.setTimeout(check, 2000);
+      }
+    }
+    timer = window.setTimeout(check, 1500);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
+  }, [sendingIds, workspace.id]);
+
   const inviteUrl = useMemo(() => {
     const token = inviteLinks.find((link) => link.is_active)?.token;
     if (!token) {
@@ -252,7 +287,7 @@ export default function MembersClient({
                     {invitation.expires_at ? ` · expires ${new Date(invitation.expires_at).toLocaleDateString()}` : ""}
                   </span>
                 </div>
-                <span className={`status-pill ${invitation.email_delivery_status === "sent" ? "ok" : "pending"}`}>
+                <span className={`status-pill ${DELIVERY_PILL[invitation.email_delivery_status || ""] || "pending"}`}>
                   {invitation.status}
                 </span>
                 <button type="button" className="btn-secondary" onClick={() => copyDirectInvite(invitation)}>
@@ -459,24 +494,24 @@ export default function MembersClient({
   );
 }
 
+const DELIVERY_PILL: Record<string, string> = { sent: "ok", failed: "danger", not_configured: "danger" };
+
+/** How the invitation email went, in plain words. Gmail is named because the admin connects it themselves. */
 function deliveryLabel(status?: string | null, provider?: string | null, sender?: string | null) {
   if (status === "sent") {
     if (provider === "google") {
       return sender ? `sent from Gmail (${sender})` : "sent from Gmail";
     }
-    if (provider === "smtp_fallback") {
-      return sender ? `sent by Quorum mail after Gmail fallback (${sender})` : "sent by Quorum mail after Gmail fallback";
-    }
-    return sender ? `sent by Quorum mail (${sender})` : "email sent";
+    return "email sent";
+  }
+  if (status === "sending") {
+    return "sending email…";
   }
   if (status === "failed") {
-    if (provider === "google") {
-      return "Gmail send failed";
-    }
-    return "email failed";
+    return "email didn't send · copy the link instead";
   }
   if (status === "not_configured") {
-    return "Google or SMTP delivery not configured";
+    return "email isn't set up · copy the link instead";
   }
   return "email pending";
 }
