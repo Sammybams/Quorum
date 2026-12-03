@@ -5,9 +5,10 @@ from fastapi import APIRouter, Depends, HTTPException, Request, Query
 
 from ..rate_limit import enforce
 from .. import models, schemas
-from ..database import MongoStore, get_db
+from ..database import MongoStore, get_db, store
 from ..pagination import PageParams, page_params, paged
 from ..email import send_invitation_email
+from ..jobs import is_stale, run_in_background
 from ..rbac import require_workspace_permission
 from ..security import hash_password, verify_password
 from ..services.google import GoogleIntegrationError, access_token_for_integration, gmail_send_available, send_gmail_invitation
@@ -44,26 +45,57 @@ def create_invitation(request: Request,
             "token": secrets.token_urlsafe(32),
             "note": payload.note,
             "status": "pending",
-            "email_delivery_status": "pending",
+            "email_delivery_status": "sending",
             "email_delivery_provider": None,
             "email_delivery_sender": None,
+            "email_sending_started_at": datetime.utcnow(),
             "expires_at": datetime.utcnow() + timedelta(hours=72),
         },
     )
-    email_result = _send_workspace_invitation_email(
-        db,
-        workspace=workspace,
-        inviter=inviter,
-        role=role,
-        invitation=invitation,
-    )
-    invitation["email_delivery_status"] = email_result.status
-    invitation["email_delivery_provider"] = email_result.provider
-    invitation["email_delivery_sender"] = email_result.sender
-    if email_result.error:
-        invitation["email_delivery_error"] = email_result.error[:500]
-    invitation = db.save("invitations", invitation)
+    out = _invitation_out(db, invitation)
+    # Sending can take seconds (Gmail, then SMTP as a fallback), so it happens after we reply.
+    # The Members page polls GET /invitations/{id} until the status is no longer "sending".
+    run_in_background("invitation_email", _deliver_invitation_job, invitation.id, inviter.id if inviter else None)
+    return out
+
+
+@router.get("/invitations/{invitation_id}", response_model=schemas.InvitationOut)
+def get_invitation(
+    workspace_id: int,
+    invitation_id: int,
+    db: MongoStore = Depends(get_db),
+    _membership=Depends(require_workspace_permission("members.invite")),
+):
+    invitation = db.find_one("invitations", {"id": invitation_id, "workspace_id": workspace_id})
+    if not invitation:
+        raise HTTPException(status_code=404, detail="Invitation not found")
     return _invitation_out(db, invitation)
+
+
+def _deliver_invitation_job(invitation_id: int, inviter_id: int | None) -> None:
+    """Runs in the background: email the invitation and record whether it went."""
+    db = store
+    invitation = db.find_by_id("invitations", invitation_id)
+    if not invitation:
+        return
+    workspace = db.find_by_id("workspaces", invitation.workspace_id)
+    role = db.find_by_id("roles", invitation.role_id)
+    inviter = db.find_by_id("users", inviter_id) if inviter_id else None
+    try:
+        if not workspace or not role:
+            raise RuntimeError("The workspace or role for this invitation no longer exists.")
+        email_result = _send_workspace_invitation_email(
+            db, workspace=workspace, inviter=inviter, role=role, invitation=invitation,
+        )
+        status, provider, sender, error = email_result.status, email_result.provider, email_result.sender, email_result.error
+    except Exception as exc:  # anything unexpected still ends as "failed", never stuck on "sending"
+        status, provider, sender, error = "failed", None, None, str(exc)
+    invitation["email_delivery_status"] = status
+    invitation["email_delivery_provider"] = provider
+    invitation["email_delivery_sender"] = sender
+    if error:
+        invitation["email_delivery_error"] = error[:500]
+    db.save("invitations", invitation)
 
 
 @router.get("/invitations", response_model=schemas.Page[schemas.InvitationOut])
@@ -203,7 +235,7 @@ def _invitation_out(db: MongoStore, invitation: models.Invitation) -> schemas.In
         role_name=role.name if role else "Unknown role",
         token=invitation.token,
         status=invitation.status,
-        email_delivery_status=invitation.get("email_delivery_status"),
+        email_delivery_status=_delivery_status(invitation),
         email_delivery_provider=invitation.get("email_delivery_provider"),
         email_delivery_sender=invitation.get("email_delivery_sender"),
         expires_at=invitation.get("expires_at"),
@@ -303,6 +335,14 @@ def _ensure_membership(
             "joined_at": datetime.utcnow(),
         },
     )
+
+
+def _delivery_status(invitation: models.Invitation) -> str | None:
+    """"sending" that never finished (the server restarted mid-send) reads as "failed"."""
+    status = invitation.get("email_delivery_status")
+    if status == "sending" and is_stale(invitation.get("email_sending_started_at")):
+        return "failed"
+    return status
 
 
 def _is_expired(expires_at: datetime | None) -> bool:
