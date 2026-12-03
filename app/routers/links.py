@@ -5,6 +5,7 @@ from fastapi import APIRouter, Depends, HTTPException, Response
 
 from .. import schemas
 from ..database import DESC, MongoStore, get_db
+from ..pagination import PageParams, page_params, paged
 from ..rbac import require_workspace_permission
 from ..utils.revalidate import revalidate_path
 from ..utils.urls import validate_public_slug
@@ -59,13 +60,42 @@ def create_link(
     return link
 
 
-@router.get("", response_model=list[schemas.LinkOut])
+@router.get("", response_model=schemas.Page[schemas.LinkOut])
 def list_links(
+    workspace_id: int,
+    page: PageParams = Depends(page_params),
+    db: MongoStore = Depends(get_db),
+    _membership=Depends(require_workspace_permission("dashboard.view")),
+):
+    return paged(db, "short_links", {"workspace_id": workspace_id}, [("created_at", DESC)], page)
+
+
+@router.get("/summary", response_model=schemas.LinkSummaryOut)
+def links_summary(
     workspace_id: int,
     db: MongoStore = Depends(get_db),
     _membership=Depends(require_workspace_permission("dashboard.view")),
 ):
-    return db.find_many("short_links", {"workspace_id": workspace_id}, sort=[("created_at", DESC)])
+    """Totals across every link, so the page header doesn't depend on which page is showing."""
+    rows = list(
+        db.collection("short_links").aggregate(
+            [
+                {"$match": {"workspace_id": workspace_id}},
+                {
+                    "$group": {
+                        "_id": None,
+                        "total": {"$sum": 1},
+                        "active": {"$sum": {"$cond": [{"$eq": ["$is_active", True]}, 1, 0]}},
+                        "clicks": {"$sum": {"$ifNull": ["$click_count", 0]}},
+                    }
+                },
+            ]
+        )
+    )
+    row = rows[0] if rows else {}
+    return schemas.LinkSummaryOut(
+        total=row.get("total", 0), active=row.get("active", 0), clicks=row.get("clicks", 0)
+    )
 
 
 @router.patch("/{link_id}", response_model=schemas.LinkOut)

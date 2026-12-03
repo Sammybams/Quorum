@@ -1,11 +1,12 @@
 from datetime import datetime, timedelta
 import secrets
 
-from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi import APIRouter, Depends, HTTPException, Request, Query
 
 from ..rate_limit import enforce
 from .. import models, schemas
 from ..database import MongoStore, get_db
+from ..pagination import PageParams, page_params, paged
 from ..email import send_invitation_email
 from ..rbac import require_workspace_permission
 from ..security import hash_password, verify_password
@@ -65,14 +66,21 @@ def create_invitation(request: Request,
     return _invitation_out(db, invitation)
 
 
-@router.get("/invitations", response_model=list[schemas.InvitationOut])
+@router.get("/invitations", response_model=schemas.Page[schemas.InvitationOut])
 def list_invitations(
     workspace_id: int,
+    status: str | None = Query(None, max_length=20, description="Only invitations with this status, e.g. pending."),
+    page: PageParams = Depends(page_params),
     db: MongoStore = Depends(get_db),
     _membership: models.WorkspaceMember = Depends(require_workspace_permission("members.invite")),
 ):
-    invitations = db.find_many("invitations", {"workspace_id": workspace_id}, sort=[("created_at", -1)])
-    return [_invitation_out(db, invitation) for invitation in invitations]
+    query: dict = {"workspace_id": workspace_id}
+    if status:
+        query["status"] = status
+    return paged(
+        db, "invitations", query, [("created_at", -1)], page,
+        out=lambda rows: [_invitation_out(db, invitation) for invitation in rows],
+    )
 
 
 @router.post("/invite-links", response_model=schemas.InviteLinkOut, status_code=201)

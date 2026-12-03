@@ -4,6 +4,7 @@ from fastapi import APIRouter, Depends, HTTPException
 
 from .. import models, schemas
 from ..database import DESC, MongoStore, get_db
+from ..pagination import DEFAULT_LIMIT, PageParams, page_params, paged
 from ..rbac import require_workspace_permission
 from ..utils.urls import normalize_slug
 
@@ -39,8 +40,15 @@ def _contribution_out(db: MongoStore, contribution: models.Contribution) -> sche
     )
 
 
+def _confirmed_total(db: MongoStore, query: dict) -> float:
+    rows = list(db.collection("contributions").aggregate([
+        {"$match": {**query, "status": "confirmed"}},
+        {"$group": {"_id": None, "total": {"$sum": "$amount"}}},
+    ]))
+    return float(rows[0]["total"] or 0) if rows else 0.0
+
+
 def _stream_out(db: MongoStore, stream: models.FundingStream) -> schemas.FundingStreamOut:
-    contributions = db.find_many("contributions", {"stream_id": stream.id, "status": "confirmed"})
     return schemas.FundingStreamOut(
         id=stream.id,
         workspace_id=stream.workspace_id,
@@ -48,19 +56,21 @@ def _stream_out(db: MongoStore, stream: models.FundingStream) -> schemas.Funding
         name=stream.name,
         stream_type=stream.stream_type,
         target_amount=stream.get("target_amount"),
-        raised_amount=sum(contribution.amount for contribution in contributions),
+        raised_amount=_confirmed_total(db, {"stream_id": stream.id}),
         created_at=stream.created_at,
     )
 
 
 def _campaign_detail(db: MongoStore, campaign: models.Campaign) -> schemas.CampaignDetailOut:
     streams = db.find_many("funding_streams", {"campaign_id": campaign.id}, sort=[("created_at", DESC)])
-    contributions = db.find_many("contributions", {"campaign_id": campaign.id}, sort=[("created_at", DESC)])
-    confirmed_contributors = {
-        contribution.get("contributor_email") or contribution.get("contributor_name") or str(contribution.id)
-        for contribution in contributions
-        if contribution.status == "confirmed"
-    }
+    # The newest contributions only; the rest page in from /contributions.
+    contributions = db.find_many("contributions", {"campaign_id": campaign.id}, sort=[("created_at", DESC), ("id", DESC)], limit=DEFAULT_LIMIT)
+    contributors = db.collection("contributions").aggregate([
+        {"$match": {"campaign_id": campaign.id, "status": "confirmed"}},
+        {"$group": {"_id": {"$ifNull": ["$contributor_email", {"$ifNull": ["$contributor_name", "$id"]}]}}},
+        {"$count": "n"},
+    ])
+    contributor_count = next(iter(contributors), {}).get("n", 0)
     return schemas.CampaignDetailOut(
         id=campaign.id,
         workspace_id=campaign.workspace_id,
@@ -72,7 +82,8 @@ def _campaign_detail(db: MongoStore, campaign: models.Campaign) -> schemas.Campa
         created_at=campaign.created_at,
         funding_streams=[_stream_out(db, stream) for stream in streams],
         contributions=[_contribution_out(db, contribution) for contribution in contributions],
-        contributor_count=len(confirmed_contributors),
+        contribution_count=db.count("contributions", {"campaign_id": campaign.id}),
+        contributor_count=contributor_count,
     )
 
 
@@ -103,13 +114,14 @@ def create_campaign(
     return db.insert("campaigns", {"workspace_id": workspace_id, "raised_amount": 0, "status": "active", **values})
 
 
-@router.get("", response_model=list[schemas.CampaignOut])
+@router.get("", response_model=schemas.Page[schemas.CampaignOut])
 def list_campaigns(
     workspace_id: int,
+    page: PageParams = Depends(page_params),
     db: MongoStore = Depends(get_db),
     _membership=Depends(require_workspace_permission("campaigns.view")),
 ):
-    return db.find_many("campaigns", {"workspace_id": workspace_id}, sort=[("created_at", DESC)])
+    return paged(db, "campaigns", {"workspace_id": workspace_id}, [("created_at", DESC)], page)
 
 
 @router.get("/{campaign_id}", response_model=schemas.CampaignDetailOut)
@@ -135,16 +147,19 @@ def create_funding_stream(
     return _stream_out(db, stream)
 
 
-@router.get("/{campaign_id}/contributions", response_model=list[schemas.ContributionOut])
+@router.get("/{campaign_id}/contributions", response_model=schemas.Page[schemas.ContributionOut])
 def list_contributions(
     workspace_id: int,
     campaign_id: int,
+    page: PageParams = Depends(page_params),
     db: MongoStore = Depends(get_db),
     _membership=Depends(require_workspace_permission("campaigns.view")),
 ):
     _campaign_or_404(db, workspace_id, campaign_id)
-    contributions = db.find_many("contributions", {"workspace_id": workspace_id, "campaign_id": campaign_id}, sort=[("created_at", DESC)])
-    return [_contribution_out(db, contribution) for contribution in contributions]
+    return paged(
+        db, "contributions", {"workspace_id": workspace_id, "campaign_id": campaign_id}, [("created_at", DESC)], page,
+        out=lambda rows: [_contribution_out(db, contribution) for contribution in rows],
+    )
 
 
 @router.post("/{campaign_id}/contributions/manual", response_model=schemas.ContributionOut)
