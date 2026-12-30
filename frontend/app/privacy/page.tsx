@@ -29,9 +29,10 @@ const policySections = [
     title: "Google user data",
     body: [
       "If a workspace administrator connects Google Workspace, Quorum only uses the granted Google data and scopes to support the features the administrator has chosen to enable. These features may include sending invitations through Gmail, creating calendar events and Google Meet links, and reading transcript documents required for meeting minutes workflows.",
+      "People who schedule meetings can also connect their own Google account. Quorum uses it only to create, change and cancel the calendar events and Google Meet links for meetings they schedule in Quorum, to invite the people they choose, and to read the transcripts of those meetings when asked.",
       "Quorum does not sell Google user data, does not use it for advertising, and does not transfer it to third parties except as necessary to provide the requested product functionality or to comply with the law.",
       "Quorum's use and transfer of information received from Google APIs adheres to the Google API Services User Data Policy, including the Limited Use requirements.",
-      "Google user data is used only for the active workspace connection and can be disconnected by an authorized workspace administrator from the Integrations settings page.",
+      "Google user data is used only for the active workspace connection and can be disconnected by an authorized workspace administrator from the Integrations settings page. A personal Google account can be disconnected by its owner from the form for scheduling a meeting.",
     ],
   },
   {

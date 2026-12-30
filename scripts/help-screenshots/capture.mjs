@@ -27,8 +27,8 @@ const SHOTS = [
   { name: "budgets", height: 1060, path: "budgets", mark: ["button|New budget", "button|Log spend", "button|Add line"] },
   { name: "event-new", path: "events/new", mark: ["main form input", ".event-admin-cover-actions > *", "button[type=submit]|Create"] },
   { name: "event", path: "events/{event}", mark: ["button|Edit details", "button|Copy link", "input[placeholder='Search name or email']"] },
-  { name: "meeting-new", path: "meetings/new", mark: ["main form input", "main form textarea", "button[type=submit]"] },
-  { name: "meeting", height: 1100, path: "meetings/{meeting}", mark: ["textarea", "button|generate minutes", "button|ublish minutes"] },
+  { name: "meeting-new", path: "meetings/new", height: 1180, mark: ["main form input", "main fieldset label|Create a Google Meet link", "main fieldset label|Choose people"] },
+  { name: "meeting", height: 1000, path: "meetings/{meeting}", mark: ["textarea", "button|draft minutes", "button|Write minutes"] },
   { name: "announcements", path: "announcements", mark: ["main form input", "main form label|Who should see it", "main form button[type=submit]"] },
   { name: "links", path: "links", mark: ["button|New Link", "main table button"] },
   { name: "reports", height: 1000, path: "reports", mark: ["button|Semester", "button|Generate audit report", "h2|eports"] },
@@ -146,7 +146,7 @@ try {
     const list = await api(`/workspaces/${workspace}/${path}`);
     return (list.items || list)[0].id;
   };
-  const ids = { slug: SLUG, cycle: await first("dues-cycles"), event: await first("events"), meeting: await first("meetings") };
+  const ids = { slug: SLUG, cycle: await first("dues-cycles"), event: await first("events"), meeting: await first("meetings?when=past") };
 
   let online = false;
   for (const shot of SHOTS.filter(({ name }) => !only.length || only.includes(name))) {
