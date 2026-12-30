@@ -102,12 +102,12 @@ def test_old_member_records_do_not_bring_them_back(client, acme):
     assert names(client, wid, owner) == {"owner@x.com"}
 
 
-def test_pending_invitations_and_join_links_stop(client, acme):
+def test_pending_invitations_and_join_links_stop(client, acme, payments_off):
     wid, owner = acme
     data, past = joined(client, wid, owner)
     to_them = invite(client, wid, owner, "past@x.com", "secretary")
     from_them = invite(client, wid, past, "second-account@x.com", "secretary")
-    unrelated = invite(client, wid, owner, "fresher@x.com")
+    unrelated = invite(client, wid, owner, "fresher@x.com", "owner")  # never shown to them
     link = client.post(f"{P}/workspaces/{wid}/invite-links", headers=owner, json={"role_id": role_of("acme", "secretary").id}).json()["token"]
 
     r = remove(client, wid, owner, data["member_id"])
@@ -352,12 +352,12 @@ def test_a_weaker_role_stops_stronger_invitations_and_links(client, acme, how, p
     assert "2 pending invitations and 1 join link stopped working." in r.json()["message"]
 
 
-def test_transferring_to_a_role_that_cannot_invite_stops_what_they_sent(client, acme):
+def test_transferring_to_a_role_that_cannot_invite_stops_what_they_sent(client, acme, payments_off):
     wid, owner = acme
     past, past_member = join(client, "acme", "past@x.com", role_of("acme", "secretary").id)
     _, other = join(client, "acme", "other@x.com", role_of("acme", "core_member").id)
     sent = invite(client, wid, past, "second@x.com")
-    unrelated = invite(client, wid, owner, "fresher@x.com")
+    unrelated = invite(client, wid, owner, "fresher@x.com", "owner")  # never shown to them
     link = make_link(client, wid, past, role_of("acme", "core_member").id)
     r = transfer(client, wid, owner, past_member.id, target_member_id=other.id,
                  role_id=role_of("acme", "secretary").id, outgoing_member_role_id=role_of("acme", "core_member").id)
@@ -398,13 +398,16 @@ def test_other_workspaces_links_are_left_alone(client, acme, payments_off):
 
 
 @pytest.mark.parametrize("how", ["removed", "can no longer invite", "transferred"])
-def test_losing_invites_also_stops_stronger_invitations_others_sent(client, acme, how, payments_off):
+def test_losing_invites_stops_invitations_they_could_have_copied(client, acme, how, payments_off):
+    """An owner copies another owner's invitation links, then loses access."""
     wid, owner = acme
-    _, past_member = join(client, "acme", "past@x.com", role_of("acme", "owner").id)
+    past, past_member = join(client, "acme", "past@x.com", role_of("acme", "owner").id)
     _, other = join(client, "acme", "other@x.com", role_of("acme", "core_member").id)
     core = role_of("acme", "core_member").id
-    stronger = [(email, invite(client, wid, owner, email, key)) for email, key in (("a@x.com", "owner"), ("b@x.com", "secretary"))]
-    ordinary = invite(client, wid, owner, "fresher@x.com")
+    for email, key in (("a@x.com", "owner"), ("b@x.com", "core_member")):
+        invite(client, wid, owner, email, key)
+    copied = {i["email"]: i["token"] for i in client.get(f"{P}/workspaces/{wid}/invitations", headers=past).json()["items"]}
+    assert len(copied) == 2 and all(copied.values())
     if how == "removed":
         r = remove(client, wid, owner, past_member.id)
     elif how == "transferred":
@@ -413,10 +416,18 @@ def test_losing_invites_also_stops_stronger_invitations_others_sent(client, acme
     else:
         r = change(client, wid, owner, past_member.id, core)
     assert r.status_code == 200, r.text
-    for email, token in stronger:
+    for email, token in copied.items():
         assert accept(client, token, email).status_code == 404
-    assert accept(client, ordinary, "fresher@x.com").status_code == 200
     assert "2 pending invitations stopped working." in r.json()["message"]
+
+
+def test_invitations_they_were_never_shown_keep_working(client, acme, payments_off):
+    wid, owner = acme
+    past, past_member = join(client, "acme", "sec@x.com", role_of("acme", "secretary").id)
+    token = invite(client, wid, owner, "a@x.com", "owner")
+    assert client.get(f"{P}/workspaces/{wid}/invitations", headers=past).json()["items"][0]["token"] is None
+    assert remove(client, wid, owner, past_member.id).status_code == 200
+    assert accept(client, token, "a@x.com").status_code == 200
 
 
 def test_removing_someone_who_could_not_invite_stops_nothing_others_sent(client, acme):
@@ -456,11 +467,11 @@ def test_taking_permissions_from_a_role_stops_stronger_invitations_and_links(cli
     assert accept(client, kept_link, "d@x.com", "join").status_code == 200
 
 
-def test_taking_invites_from_a_role_stops_what_its_holders_sent(client, acme, vice):
+def test_taking_invites_from_a_role_stops_what_its_holders_sent(client, acme, vice, payments_off):
     wid, owner = acme
     base, role, _, headers = vice
     sent = invite(client, wid, headers, "a@x.com")
-    unrelated = invite(client, wid, owner, "fresher@x.com")
+    unrelated = invite(client, wid, owner, "fresher@x.com", "owner")  # never shown to them
     link = make_link(client, wid, headers, role_of("acme", "core_member").id)
     edit_role(client, wid, owner, role, [p for p in base if p != "members.invite"])
     assert accept(client, sent, "a@x.com").status_code == 404

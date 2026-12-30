@@ -96,7 +96,7 @@ export default function ManageMemberDialog({
               <li>They lose access to {workspace.name} straight away, even where they&apos;re already signed in.</li>
               <li>Their dues, payments and attendance stay in your records.</li>
               <li>You can invite them again later.</li>
-              {stopsInvites ? <li>Invitations they sent, invitations to officer roles and all your join links will stop working. You can make new ones.</li> : null}
+              {stopsInvites ? <li>All join links, and pending invitations they sent or could have copied, will stop working. You can make new ones.</li> : null}
             </ul>
           ) : (
             <>
@@ -127,8 +127,8 @@ export default function ManageMemberDialog({
               ) : null}
               {stopsInvites ? (
                 <p className="muted-copy">
-                  This role can&apos;t invite people, so invitations they sent, invitations to stronger roles and all your join links will stop working.
-                  You can make new ones.
+                  This role can&apos;t invite people, so all join links, and pending invitations they sent or could have copied, will stop working. You
+                  can make new ones.
                 </p>
               ) : null}
               {roleId !== member.role_id && controlsMoney(chosen?.permissions) ? (

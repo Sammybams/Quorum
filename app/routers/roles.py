@@ -70,7 +70,7 @@ def update_role(
     if payload.permissions is not None:
         _check_permissions(membership, payload.permissions)
 
-    before = models.Role(permissions=list(role.permissions))
+    before = models.Role(id=role.id, permissions=list(role.permissions))
     if payload.name is not None:
         role["name"] = payload.name.strip()
         if not role.get("is_system_role") and role.key != "core_member":

@@ -193,10 +193,7 @@ def remove_member(
         db, acting, member, held, {"status": "removed", "removed_at": datetime.utcnow(), "removed_by_user_id": acting.user_id}
     )
     end_membership_access(db, member, user)
-    stopped = withdraw_invitations(
-        db, workspace_id, user, sent_to_them=True, could_invite=bool(held and "members.invite" in held.permissions),
-        still_fine=ensure_default_roles(db, workspace_id)["core_member"],
-    )
+    stopped = withdraw_invitations(db, workspace_id, user, held, sent_to_them=True)
     return schemas.AuthStatusResponse(message=f"{user.full_name} was removed and can no longer open this workspace.{_stopped_note(*stopped)}")
 
 

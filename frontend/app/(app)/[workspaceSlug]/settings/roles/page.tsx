@@ -232,7 +232,7 @@ export default function RolesPage(props: { params: Promise<{ workspaceSlug: stri
               <p className="muted-copy">
                 {permissions.includes("members.invite")
                   ? "If anyone has this role, join links and pending invitations for stronger roles will stop working. You can make new ones."
-                  : "If anyone has this role, invitations they sent, invitations to stronger roles and all your join links will stop working. You can make new ones."}
+                  : "If anyone has this role, all join links, and pending invitations they sent or could have copied, will stop working. You can make new ones."}
               </p>
             ) : null}
             {givesControl ? <GrantCode workspaceSlug={params.workspaceSlug} value={code} onChange={setCode} /> : null}
