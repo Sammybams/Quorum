@@ -316,3 +316,84 @@ def test_if_the_saved_secret_becomes_unreadable_nobody_gets_in_with_a_guess(clie
     store.update_one("two_step", {}, {"secret_encrypted": "garbage"})
     assert login(client, code=phone.next_code()).status_code == 403
     assert login(client, code=phone.recovery[0]).status_code == 200
+
+
+# --- Making someone else an owner, to get round the code -----------------------------------------
+
+
+@pytest.fixture
+def grants(client, phone):
+    """Every way to give someone a role that controls money. Each call returns the reply."""
+    wid = wid_of("acme")
+    base, owner, core = f"{P}/workspaces/{wid}", role_of("acme", "owner").id, role_of("acme", "core_member").id
+    _, pal = join(client, "acme", "pal@x.com", core)
+    _, other = join(client, "acme", "other@x.com", core)
+    helper = client.post(f"{base}/roles", headers=phone.headers, json={"name": "Helper", "permissions": ["members.view"]}).json()
+    _, boss = join(client, "acme", "boss@x.com", owner)
+
+    def send(method, path, **body):
+        return lambda **extra: client.request(method, f"{base}/{path}", headers=phone.headers, json={**body, **extra})
+
+    return {
+        "change role": send("PATCH", f"members/{pal.id}", role_id=owner),
+        "swap roles": send("POST", f"members/{boss.id}/transfer-role", target_member_id=other.id, role_id=owner),
+        "swap roles, fallback": send("POST", f"members/{pal.id}/transfer-role", target_member_id=other.id, role_id=core, outgoing_member_role_id=owner),
+        "add": send("POST", "members", full_name="New Pal", email="new@x.com", role="owner"),
+        "invite": send("POST", "invitations", email="friend@x.com", role_id=owner),
+        "join link": send("POST", "invite-links", role_id=owner),
+        "bank access": send("PATCH", f"roles/{helper['id']}", permissions=["members.view", "billing.manage"]),
+        "ownership access": send("PATCH", f"roles/{helper['id']}", permissions=["members.view", "ownership.transfer"]),
+    }
+
+
+GRANTS = ["change role", "swap roles", "swap roles, fallback", "add", "invite", "join link", "bank access", "ownership access"]
+
+
+def powers():
+    """Who holds, or could pick up, a role that controls money."""
+    roles = [r.id for r in store.find_many("roles", {"permissions": {"$in": sorted(two_step.SENSITIVE)}})]
+    where = {"role_id": {"$in": roles}}
+    return sorted(roles), [store.count(name, where) for name in ("workspace_members", "invitations", "invite_links")], store.count("users")
+
+
+@pytest.mark.parametrize("way", GRANTS)
+def test_an_open_session_cannot_give_anyone_control_of_money(client, phone, grants, way):
+    before = powers()
+    for code in (None, phone.wrong(), phone.code(), phone.recovery[0]):  # none, wrong, already used, recovery
+        assert grants[way](code=code).status_code == 403, code
+    assert powers() == before
+    assert grants[way](code=phone.next_code()).status_code in (200, 201)
+    assert powers() != before
+
+
+@pytest.mark.parametrize("way", GRANTS)
+def test_giving_control_of_money_needs_it_on_once_payments_are_open(client, phone, grants, way, monkeypatch):
+    client.post(f"{P}/auth/two-step/turn-off", headers=phone.headers, json={"password": pw("acme"), "code": phone.next_code()})
+    r = grants[way]()
+    assert r.status_code == 403 and "Turn on two-step sign-in" in r.json()["detail"]
+    monkeypatch.delenv("PAYSTACK_SECRET_KEY")
+    assert grants[way]().status_code in (200, 201)  # the pilot carries on as before
+
+
+def test_ordinary_roles_need_no_code(client, phone):
+    base = f"{P}/workspaces/{wid_of('acme')}"
+    secretary = role_of("acme", "secretary").id
+    _, pal = join(client, "acme", "pal@x.com", role_of("acme", "core_member").id)
+    for method, path, body in (("PATCH", f"members/{pal.id}", {"role_id": secretary}), ("POST", "invite-links", {"role_id": secretary}),
+                               ("POST", "invitations", {"email": "a@x.com", "role_id": secretary}), ("POST", "members", {"full_name": "Ada", "email": "b@x.com"}),
+                               ("POST", "roles", {"name": "Treasurer", "permissions": ["billing.manage"]})):  # nobody has a new role yet
+        assert client.request(method, f"{base}/{path}", headers=phone.headers, json=body).status_code in (200, 201), path
+    treasurer = role_of("acme", "treasurer").id
+    r = client.patch(f"{base}/roles/{treasurer}", headers=phone.headers, json={"name": "Finance", "permissions": ["billing.manage", "dues.view"]})
+    assert r.status_code == 200  # it already had the bank account
+    assert client.patch(f"{base}/members/{pal.id}", headers=phone.headers, json={"role_id": treasurer}).status_code == 403
+
+
+def test_an_open_session_cannot_pick_up_an_owner_link_made_earlier(client, phone, grants):
+    invitation, link = grants["invite"](code=phone.next_code()).json(), grants["join link"](code=phone.next_code()).json()
+    assert invitation["token"] and link["token"]  # shown once, to whoever typed the code
+    base = f"{P}/workspaces/{wid_of('acme')}"
+    for path in ("invitations", f"invitations/{invitation['id']}", "invite-links"):
+        r = client.get(f"{base}/{path}", headers=phone.headers)
+        assert r.status_code == 200 and invitation["token"] not in r.text and link["token"] not in r.text
+    assert client.get(f"{P}/invites/{invitation['token']}").status_code == 200  # still works for the person invited

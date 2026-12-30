@@ -2,7 +2,9 @@
 
 import { FormEvent, useEffect, useState } from "react";
 
+import GrantCode from "@/components/grant-code";
 import { apiDelete, apiGet, apiPatch } from "@/lib/api";
+import { controlsMoney } from "@/lib/two-step";
 
 export type ManageAction = "role" | "remove";
 type Role = { id: number; name: string; description?: string | null; permissions: string[]; can_assign?: boolean };
@@ -16,7 +18,7 @@ export default function ManageMemberDialog({
   onClose,
   onDone,
 }: {
-  workspace: { id: number; name: string };
+  workspace: { id: number; name: string; slug: string };
   member: { id: number; full_name: string; role: string; role_id: number };
   action: ManageAction;
   onClose: () => void;
@@ -24,6 +26,7 @@ export default function ManageMemberDialog({
 }) {
   const [roles, setRoles] = useState<Role[] | null>(null);
   const [roleId, setRoleId] = useState(member.role_id);
+  const [code, setCode] = useState("");
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const path = `/workspaces/${workspace.id}/members/${member.id}`;
@@ -57,7 +60,7 @@ export default function ManageMemberDialog({
     try {
       const result = removing
         ? await apiDelete<Result>(path)
-        : await apiPatch<Result, { role_id: number }>(path, { role_id: roleId });
+        : await apiPatch<Result, { role_id: number; code?: string }>(path, { role_id: roleId, code: code || undefined });
       onDone(result.message);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Something went wrong. Try again.");
@@ -114,6 +117,9 @@ export default function ManageMemberDialog({
                 <p className="muted-copy">
                   This role can&apos;t invite people, so invitations they sent and all your join links will stop working. You can make a new link.
                 </p>
+              ) : null}
+              {roleId !== member.role_id && controlsMoney(chosen?.permissions) ? (
+                <GrantCode workspaceSlug={workspace.slug} value={code} onChange={setCode} />
               ) : null}
             </>
           )}

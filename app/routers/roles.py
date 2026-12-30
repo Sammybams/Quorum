@@ -1,8 +1,8 @@
 import re
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Request
 
-from .. import models, schemas
+from .. import models, schemas, two_step
 from ..database import ASC, MongoStore, get_db
 from ..rbac import OWNER_PERMISSIONS, ensure_default_roles, require_can_grant, require_workspace_permission
 
@@ -53,6 +53,7 @@ def create_role(
 
 @router.patch("/{role_id}", response_model=schemas.RoleOut)
 def update_role(
+    request: Request,
     workspace_id: int,
     role_id: int,
     payload: schemas.RoleUpdate,
@@ -78,6 +79,8 @@ def update_role(
     if payload.description is not None:
         role["description"] = payload.description
     if payload.permissions is not None:
+        added = models.Role(permissions=sorted(set(payload.permissions) - set(role.permissions)))
+        two_step.confirm_grant(request, db, membership.user_id, payload.code, added)  # people may already have this role
         role["permissions"] = sorted(set(payload.permissions))
 
     return _role_out(db.save("roles", role))

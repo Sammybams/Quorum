@@ -4,7 +4,7 @@ from datetime import datetime
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
 
-from .. import models, schemas
+from .. import models, schemas, two_step
 from ..database import DESC, MongoStore, get_db
 from ..dues_standing import CurrentStanding
 from ..pagination import PageParams, contains, page_params
@@ -40,6 +40,7 @@ def create_member(
     user = db.find_one("users", {"email": email})
     if user is not None and user.get("password_hash") and role.key != "core_member":
         raise HTTPException(status_code=409, detail="This person already has a Quorum account. Send them an invitation for this role instead.")
+    two_step.confirm_grant(request, db, membership.user_id, payload.code, role)
     if user is None:
         user = db.insert(
             "users",
@@ -157,6 +158,7 @@ def export_members(
 
 @router.patch("/{member_id}", response_model=schemas.AuthStatusResponse)
 def change_member_role(
+    request: Request,
     workspace_id: int,
     member_id: int,
     payload: schemas.MemberRoleUpdate,
@@ -170,6 +172,7 @@ def change_member_role(
     require_can_grant(acting, role)
     if role.id == member.role_id:
         return schemas.AuthStatusResponse(message=f"{user.full_name} is already {role.name}.")
+    two_step.confirm_grant(request, db, acting.user_id, payload.code, role)
 
     _update_keeping_an_owner(db, acting, member, held, {"role_id": role.id, "is_general_member": role.key == "core_member"})
     stopped = (0, 0)
@@ -235,6 +238,7 @@ def _stopped_note(invitations: int, links: int) -> str:
 
 @router.post("/{member_id}/transfer-role", response_model=schemas.AuthStatusResponse)
 def transfer_role(
+    request: Request,
     workspace_id: int,
     member_id: int,
     payload: schemas.TransferRoleRequest,
@@ -254,6 +258,7 @@ def transfer_role(
     owners = {m.id for m in db.find_many("workspace_members", {"workspace_id": workspace_id, "role_id": owner_role.id, "status": "active"})} if owner_role else set()
     if owners and not {m for m in owners | set(after) if after.get(m, owner_role.id) == owner_role.id}:
         raise HTTPException(status_code=409, detail="A workspace needs at least one owner. Transfer ownership first.")
+    two_step.confirm_grant(request, db, membership.user_id, payload.code, role, fallback)
 
     target["role_id"] = role.id
     target["is_general_member"] = role.key == "core_member"

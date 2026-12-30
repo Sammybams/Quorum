@@ -21,6 +21,11 @@ export function needsCode(result: SignInResult): result is { code_needed: true }
   return "code_needed" in result && result.code_needed;
 }
 
+/** Matches SENSITIVE in app/two_step.py. */
+export function controlsMoney(permissions?: string[]): boolean {
+  return Boolean(permissions?.some((item) => item === "billing.manage" || item === "ownership.transfer"));
+}
+
 const CHANGED = "quorum-two-step-changed";
 
 /** The signed-in person's two-step sign-in, kept in step across the page. Null until loaded, or if it couldn't be. */
