@@ -10,7 +10,7 @@ from ..pagination import PageParams, page_params, paged
 from ..email import email_configured, send_invitation_email
 from ..membership import restore_membership
 from ..jobs import is_stale, run_in_background
-from ..rbac import require_can_grant, require_workspace_permission
+from ..rbac import can_grant, require_can_grant, require_workspace_permission
 from ..security import hash_password, verify_password
 from ..utils.validate import check_new_password
 from ..services.google import GoogleIntegrationError, access_token_for_integration, gmail_send_available, send_gmail_invitation
@@ -56,7 +56,7 @@ def create_invitation(request: Request,
             "expires_at": datetime.utcnow() + timedelta(hours=72),
         },
     )
-    out = _invitation_out(db, invitation)
+    out = _invitation_out(db, invitation, membership)
     # Sending can take seconds (Gmail, then SMTP as a fallback), so it happens after we reply.
     # The Members page polls GET /invitations/{id} until the status is no longer "sending".
     run_in_background("invitation_email", _deliver_invitation_job, invitation.id, inviter.id if inviter else None)
@@ -80,12 +80,12 @@ def get_invitation(
     workspace_id: int,
     invitation_id: int,
     db: MongoStore = Depends(get_db),
-    _membership=Depends(require_workspace_permission("members.invite")),
+    membership: models.WorkspaceMember = Depends(require_workspace_permission("members.invite")),
 ):
     invitation = db.find_one("invitations", {"id": invitation_id, "workspace_id": workspace_id})
     if not invitation:
         raise HTTPException(status_code=404, detail="Invitation not found")
-    return _invitation_out(db, invitation)
+    return _invitation_out(db, invitation, membership)
 
 
 def _deliver_invitation_job(invitation_id: int, inviter_id: int | None) -> None:
@@ -119,14 +119,14 @@ def list_invitations(
     status: str | None = Query(None, max_length=20, description="Only invitations with this status, e.g. pending."),
     page: PageParams = Depends(page_params),
     db: MongoStore = Depends(get_db),
-    _membership: models.WorkspaceMember = Depends(require_workspace_permission("members.invite")),
+    membership: models.WorkspaceMember = Depends(require_workspace_permission("members.invite")),
 ):
     query: dict = {"workspace_id": workspace_id}
     if status:
         query["status"] = status
     return paged(
         db, "invitations", query, [("created_at", -1)], page,
-        out=lambda rows: [_invitation_out(db, invitation) for invitation in rows],
+        out=lambda rows: [_invitation_out(db, invitation, membership) for invitation in rows],
     )
 
 
@@ -155,17 +155,17 @@ def create_invite_link(
             "expires_at": min(expires_at, latest),
         },
     )
-    return _invite_link_out(db, link)
+    return _invite_link_out(db, link, membership)
 
 
 @router.get("/invite-links", response_model=list[schemas.InviteLinkOut])
 def list_invite_links(
     workspace_id: int,
     db: MongoStore = Depends(get_db),
-    _membership: models.WorkspaceMember = Depends(require_workspace_permission("members.invite")),
+    membership: models.WorkspaceMember = Depends(require_workspace_permission("members.invite")),
 ):
     links = db.find_many("invite_links", {"workspace_id": workspace_id}, sort=[("created_at", -1)])
-    return [_invite_link_out(db, link) for link in links]
+    return [_invite_link_out(db, link, membership) for link in links]
 
 
 @router.delete("/invite-links/{link_id}", response_model=schemas.InviteLinkOut)
@@ -173,13 +173,14 @@ def turn_off_invite_link(
     workspace_id: int,
     link_id: int,
     db: MongoStore = Depends(get_db),
-    _membership: models.WorkspaceMember = Depends(require_workspace_permission("members.invite")),
+    membership: models.WorkspaceMember = Depends(require_workspace_permission("members.invite")),
 ):
+    # Allowed for a stronger role's link too: it only takes access away, and a leaked link should be quick to stop.
     link = db.find_one("invite_links", {"id": link_id, "workspace_id": workspace_id})
     if not link:
         raise HTTPException(status_code=404, detail="Invite link not found")
     link["is_active"] = False
-    return _invite_link_out(db, db.save("invite_links", link))
+    return _invite_link_out(db, db.save("invite_links", link), membership)
 
 
 @public_router.get("/invites/{token}", response_model=schemas.InvitePreview)
@@ -263,7 +264,12 @@ def accept_invite_link(request: Request, token: str, payload: schemas.InviteLink
     return _auth_response(db, workspace, membership)
 
 
-def _invitation_out(db: MongoStore, invitation: models.Invitation) -> schemas.InvitationOut:
+def _token_for(viewer: models.WorkspaceMember, role: models.Role | None, token: str) -> str | None:
+    """Whoever holds the token can take the role, so only show it to someone who could give that role."""
+    return token if role and can_grant(viewer, role) else None
+
+
+def _invitation_out(db: MongoStore, invitation: models.Invitation, viewer: models.WorkspaceMember) -> schemas.InvitationOut:
     role = db.find_by_id("roles", invitation.role_id)
     return schemas.InvitationOut(
         id=invitation.id,
@@ -271,7 +277,7 @@ def _invitation_out(db: MongoStore, invitation: models.Invitation) -> schemas.In
         email=invitation.email,
         role_id=invitation.role_id,
         role_name=role.name if role else "Unknown role",
-        token=invitation.token,
+        token=_token_for(viewer, role, invitation.token),
         status=invitation.status,
         email_delivery_status=_delivery_status(invitation),
         email_delivery_provider=invitation.get("email_delivery_provider"),
@@ -281,14 +287,14 @@ def _invitation_out(db: MongoStore, invitation: models.Invitation) -> schemas.In
     )
 
 
-def _invite_link_out(db: MongoStore, link: models.InviteLink) -> schemas.InviteLinkOut:
+def _invite_link_out(db: MongoStore, link: models.InviteLink, viewer: models.WorkspaceMember) -> schemas.InviteLinkOut:
     role = db.find_by_id("roles", link.role_id)
     return schemas.InviteLinkOut(
         id=link.id,
         workspace_id=link.workspace_id,
         role_id=link.role_id,
         role_name=role.name if role else "Unknown role",
-        token=link.token,
+        token=_token_for(viewer, role, link.token),
         is_active=link.is_active,
         expires_at=link.get("expires_at"),
         created_at=link.created_at,

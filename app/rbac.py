@@ -167,10 +167,14 @@ DEMO_BLOCKED = {
 DEMO_MESSAGE = "This is a shared demo, so that's switched off here. Create your own workspace to use it."
 
 
+def can_grant(membership: models.WorkspaceMember, role: models.Role) -> bool:
+    """Whether this role has nothing the member doesn't already have."""
+    return set(role.permissions) <= set(membership.role.permissions)
+
+
 def require_can_grant(membership: models.WorkspaceMember, *roles: models.Role | None) -> None:
     """Stop anyone handing out, or taking over, more access than they have themselves."""
-    mine = set(membership.role.permissions)
-    if any(role is not None and not set(role.permissions) <= mine for role in roles):
+    if any(role is not None and not can_grant(membership, role) for role in roles):
         raise HTTPException(status_code=403, detail="That role can do more than yours, so only someone with that access can give or change it.")
 
 
