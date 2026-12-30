@@ -686,7 +686,7 @@ export const HELP_TOPICS: HelpTopic[] = [
         id: "turn-on",
         title: "Turn it on",
         keywords: "2fa authenticator security code phone protect password",
-        intro: "Anyone can use it. Once online payments are open, you need it to change the bank account or hand over the workspace.",
+        intro: "Anyone can use it. Once online payments are open, you need it to change the bank account, hand over the workspace, or give someone a role that can.",
         steps: [
           "Install an authenticator app on your phone, such as Google Authenticator.",
           "Open [Two-step sign-in](settings/two-step), click **Turn on two-step sign-in** and enter your password.",

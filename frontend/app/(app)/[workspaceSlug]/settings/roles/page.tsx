@@ -2,7 +2,9 @@
 
 import { FormEvent, useEffect, useState, use } from "react";
 
+import GrantCode from "@/components/grant-code";
 import { apiGet, apiPatch, apiPost } from "@/lib/api";
+import { controlsMoney } from "@/lib/two-step";
 
 type Workspace = { id: number; slug: string; name: string };
 type Role = {
@@ -33,6 +35,9 @@ export default function RolesPage(props: { params: Promise<{ workspaceSlug: stri
   const [description, setDescription] = useState("");
   const [permissions, setPermissions] = useState<string[]>(["dashboard.view"]);
   const [editingRole, setEditingRole] = useState<Role | null>(null);
+  const [code, setCode] = useState("");
+  // People may already have this role, so adding control of money to it takes a code.
+  const givesControl = editingRole !== null && controlsMoney(permissions.filter((item) => !editingRole.permissions.includes(item)));
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -91,12 +96,13 @@ export default function RolesPage(props: { params: Promise<{ workspaceSlug: stri
     setSaving(true);
     setError(null);
     try {
-      const role = await apiPatch<Role, { name: string; description?: string; permissions: string[] }>(
+      const role = await apiPatch<Role, { name: string; description?: string; permissions: string[]; code?: string }>(
         `/workspaces/${workspace.id}/roles/${editingRole.id}`,
         {
           name,
           description: description || undefined,
           permissions,
+          code: (givesControl && code) || undefined,
         },
       );
       setRoles((current) => current.map((item) => (item.id === role.id ? role : item)));
@@ -109,6 +115,7 @@ export default function RolesPage(props: { params: Promise<{ workspaceSlug: stri
   }
 
   function startEditing(role: Role) {
+    setCode("");
     setEditingRole(role);
     setName(role.name);
     setDescription(role.description || "");
@@ -116,6 +123,7 @@ export default function RolesPage(props: { params: Promise<{ workspaceSlug: stri
   }
 
   function resetForm() {
+    setCode("");
     setEditingRole(null);
     setName("");
     setDescription("");
@@ -136,7 +144,7 @@ export default function RolesPage(props: { params: Promise<{ workspaceSlug: stri
         <p>Define what each exco or member role can see and do across this workspace.</p>
       </header>
 
-      {error ? <p className="form-error">{error}</p> : null}
+      {error && !workspace ? <p className="form-error">{error}</p> : null}
 
       <section className="settings-grid">
         <article className="panel-card settings-roles-card">
@@ -215,6 +223,8 @@ export default function RolesPage(props: { params: Promise<{ workspaceSlug: stri
                 </div>
               ))}
             </div>
+            {givesControl ? <GrantCode workspaceSlug={params.workspaceSlug} value={code} onChange={setCode} /> : null}
+            {error ? <p className="form-error">{error}</p> : null}
             {editingRole?.key === "owner" ? <p className="muted-copy">This role always has full access, so it can&apos;t be changed.</p> : null}
             <button type="submit" className="btn-primary" disabled={saving || editingRole?.key === "owner"}>
               {saving ? "Saving..." : editingRole ? "Save role" : "Create role"}

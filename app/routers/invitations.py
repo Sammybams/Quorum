@@ -38,6 +38,7 @@ def create_invitation(request: Request,
         raise HTTPException(status_code=404, detail="Workspace not found")
     inviter = db.find_by_id("users", membership.user_id)
     _limit_unverified_sender(db, workspace_id, inviter)
+    two_step.confirm_grant(request, db, membership.user_id, payload.code, role)
 
     invitation = db.insert(
         "invitations",
@@ -56,7 +57,7 @@ def create_invitation(request: Request,
             "expires_at": datetime.utcnow() + timedelta(hours=72),
         },
     )
-    out = _invitation_out(db, invitation, membership)
+    out = _invitation_out(db, invitation, membership, just_made=True)
     # Sending can take seconds (Gmail, then SMTP as a fallback), so it happens after we reply.
     # The Members page polls GET /invitations/{id} until the status is no longer "sending".
     run_in_background("invitation_email", _deliver_invitation_job, invitation.id, inviter.id if inviter else None)
@@ -132,6 +133,7 @@ def list_invitations(
 
 @router.post("/invite-links", response_model=schemas.InviteLinkOut, status_code=201)
 def create_invite_link(
+    request: Request,
     workspace_id: int,
     payload: schemas.InviteLinkCreate,
     db: MongoStore = Depends(get_db),
@@ -141,6 +143,7 @@ def create_invite_link(
     if not role:
         raise HTTPException(status_code=404, detail="Role not found")
     require_can_grant(membership, role)
+    two_step.confirm_grant(request, db, membership.user_id, payload.code, role)
     # Links get forwarded, so they always stop working; sooner when the role can change things.
     latest = datetime.utcnow() + timedelta(days=30 if role.key == "core_member" else 7)
     expires_at = payload.expires_at.astimezone(timezone.utc).replace(tzinfo=None) if payload.expires_at else latest
@@ -155,7 +158,7 @@ def create_invite_link(
             "expires_at": min(expires_at, latest),
         },
     )
-    return _invite_link_out(db, link, membership)
+    return _invite_link_out(db, link, membership, just_made=True)
 
 
 @router.get("/invite-links", response_model=list[schemas.InviteLinkOut])
@@ -268,12 +271,18 @@ def accept_invite_link(request: Request, token: str, payload: schemas.InviteLink
     return _auth_response(db, workspace, membership)
 
 
-def _token_for(viewer: models.WorkspaceMember, role: models.Role | None, token: str) -> str | None:
-    """Whoever holds the token can take the role, so only show it to someone who could give that role."""
-    return token if role and can_grant(viewer, role) else None
+def _token_for(db: MongoStore, viewer: models.WorkspaceMember, role: models.Role | None, token: str, just_made: bool) -> str | None:
+    """Whoever holds the token can take the role, so only show it to someone who could give that role.
+
+    When making the invitation takes a fresh code, show the token once: an open session mustn't pick it up later.
+    """
+    if not role or not can_grant(viewer, role):
+        return None
+    once = two_step.is_sensitive(role) and two_step.asks_for_code(db, viewer.user_id)
+    return token if just_made or not once else None
 
 
-def _invitation_out(db: MongoStore, invitation: models.Invitation, viewer: models.WorkspaceMember) -> schemas.InvitationOut:
+def _invitation_out(db: MongoStore, invitation: models.Invitation, viewer: models.WorkspaceMember, *, just_made: bool = False) -> schemas.InvitationOut:
     role = db.find_by_id("roles", invitation.role_id)
     return schemas.InvitationOut(
         id=invitation.id,
@@ -281,7 +290,7 @@ def _invitation_out(db: MongoStore, invitation: models.Invitation, viewer: model
         email=invitation.email,
         role_id=invitation.role_id,
         role_name=role.name if role else "Unknown role",
-        token=_token_for(viewer, role, invitation.token),
+        token=_token_for(db, viewer, role, invitation.token, just_made),
         status=invitation.status,
         email_delivery_status=_delivery_status(invitation),
         email_delivery_provider=invitation.get("email_delivery_provider"),
@@ -291,14 +300,14 @@ def _invitation_out(db: MongoStore, invitation: models.Invitation, viewer: model
     )
 
 
-def _invite_link_out(db: MongoStore, link: models.InviteLink, viewer: models.WorkspaceMember) -> schemas.InviteLinkOut:
+def _invite_link_out(db: MongoStore, link: models.InviteLink, viewer: models.WorkspaceMember, *, just_made: bool = False) -> schemas.InviteLinkOut:
     role = db.find_by_id("roles", link.role_id)
     return schemas.InviteLinkOut(
         id=link.id,
         workspace_id=link.workspace_id,
         role_id=link.role_id,
         role_name=role.name if role else "Unknown role",
-        token=_token_for(viewer, role, link.token),
+        token=_token_for(db, viewer, role, link.token, just_made),
         is_active=link.is_active,
         expires_at=link.get("expires_at"),
         created_at=link.created_at,

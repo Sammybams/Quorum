@@ -95,7 +95,7 @@ def test_a_joining_member_cannot_choose_their_role(client, acme):
     ("invite-links", lambda role: {"role_id": role}),
     ("members", lambda role: {"full_name": "Pal", "email": "pal@x.com", "role": "owner"}),
 ])
-def test_a_secretary_cannot_hand_out_a_stronger_role(client, acme, path, body):
+def test_a_secretary_cannot_hand_out_a_stronger_role(client, acme, path, body, payments_closed):
     wid, owner = acme
     secretary, _ = join(client, "acme", "sec@x.com", role_of("acme", "secretary").id)
     url = f"{P}/workspaces/{wid}/{path}"
@@ -152,7 +152,7 @@ def seen_by(client, wid, headers, invitation, link):
             *(row for row in links if row["id"] == link["id"])]
 
 
-def test_a_secretary_cannot_read_the_way_in_to_a_stronger_role(client, acme):
+def test_a_secretary_cannot_read_the_way_in_to_a_stronger_role(client, acme, payments_closed):
     """Whoever holds the token can accept it with another account, so an owner's token would make them an owner."""
     wid, owner = acme
     secretary, _ = join(client, "acme", "sec@x.com", role_of("acme", "secretary").id)
@@ -188,7 +188,7 @@ def test_a_token_is_hidden_once_its_role_becomes_stronger(client, acme):
     assert [row["token"] for row in seen_by(client, wid, secretary, invitation, link)] == [None] * 4
 
 
-def test_turning_off_a_stronger_link_does_not_reveal_it(client, acme):
+def test_turning_off_a_stronger_link_does_not_reveal_it(client, acme, payments_closed):
     """A secretary may stop a leaked owner link: that only takes access away. The reply must not hand over the token."""
     wid, owner = acme
     secretary, _ = join(client, "acme", "sec@x.com", role_of("acme", "secretary").id)

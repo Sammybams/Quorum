@@ -240,7 +240,7 @@ def test_another_associations_members_and_roles_are_out_of_reach(client, acme):
     assert store.find_by_id("workspace_members", data["member_id"]).status == "active"
 
 
-def test_the_last_owner_stays(client, acme):
+def test_the_last_owner_stays(client, acme, payments_closed):
     wid, owner = acme
     boss = store.find_one("workspace_members", {"workspace_id": wid})
     # Someone with every permission, but not the owner role.

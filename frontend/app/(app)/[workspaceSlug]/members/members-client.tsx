@@ -4,10 +4,12 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { FormEvent, useEffect, useMemo, useState } from "react";
 
+import GrantCode from "@/components/grant-code";
 import { GoogleMark } from "@/components/google-button";
 import Pager from "@/components/pager";
 import { apiDelete, apiDownload, apiGet, apiPost } from "@/lib/api";
 import type { Page } from "@/lib/paging";
+import { controlsMoney } from "@/lib/two-step";
 
 import ManageMemberDialog, { type ManageAction } from "./manage-member-dialog";
 
@@ -25,7 +27,7 @@ type Member = {
   can_change_role?: boolean;
   can_remove?: boolean;
 };
-type Role = { id: number; name: string; key: string; is_system_role: boolean; can_assign?: boolean };
+type Role = { id: number; name: string; key: string; is_system_role: boolean; permissions: string[]; can_assign?: boolean };
 type Invitation = {
   id: number;
   email: string;
@@ -72,6 +74,8 @@ export default function MembersClient({
   const [inviteOpen, setInviteOpen] = useState(false);
   const [email, setEmail] = useState("");
   const [roleId, setRoleId] = useState<number | null>(null);
+  const [code, setCode] = useState("");
+  const givesControl = controlsMoney(roles.find((item) => item.id === roleId)?.permissions);
   const [note, setNote] = useState("");
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -136,7 +140,11 @@ export default function MembersClient({
         return;
       }
       const byId = new Map(latest.filter((item): item is Invitation => item !== null).map((item) => [item.id, item]));
-      setPendingInvitations((current) => current.map((item) => byId.get(item.id) ?? item));
+      setPendingInvitations((current) => current.map((item) => {
+        const updated = byId.get(item.id);
+        // Some links are only sent once, when the invitation is made.
+        return updated ? { ...updated, token: updated.token ?? item.token } : item;
+      }));
       // The effect re-runs when the set of sending ids changes; keep checking (for about a minute) while it doesn't.
       if (attempts < 30 && latest.some((item) => item?.email_delivery_status === "sending")) {
         timer = window.setTimeout(check, 2000);
@@ -224,9 +232,11 @@ export default function MembersClient({
     setLoading(true);
     setError(null);
     try {
-      const link = await apiPost<InviteLink, { role_id: number }>(`/workspaces/${workspace.id}/invite-links`, {
+      const link = await apiPost<InviteLink, { role_id: number; code?: string }>(`/workspaces/${workspace.id}/invite-links`, {
         role_id: roleId,
+        code: (givesControl && code) || undefined,
       });
+      setCode("");
       setInviteLinks((current) => [link, ...current]);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Unable to create invite link.");
@@ -246,12 +256,13 @@ export default function MembersClient({
     setError(null);
 
     try {
-      const invitation = await apiPost<Invitation, { email: string; role_id: number; note?: string }>(
+      const invitation = await apiPost<Invitation, { email: string; role_id: number; note?: string; code?: string }>(
         `/workspaces/${workspace.id}/invitations`,
         {
           email: email.trim().toLowerCase(),
           role_id: roleId,
           note: note.trim() || undefined,
+          code: (givesControl && code) || undefined,
         },
       );
 
@@ -259,6 +270,7 @@ export default function MembersClient({
       setPendingTotal((current) => current + 1);
       setEmail("");
       setNote("");
+      setCode("");
     } catch (err) {
       setError(err instanceof Error ? err.message : "Unable to send invitation.");
     } finally {
@@ -563,6 +575,14 @@ export default function MembersClient({
                 </span>
               </p>
 
+              {givesControl ? (
+                <GrantCode
+                  workspaceSlug={workspace.slug}
+                  value={code}
+                  onChange={setCode}
+                  note="Copy the link as soon as you make it. For safety, it is only shown once."
+                />
+              ) : null}
               {error ? <p className="form-error">{error}</p> : null}
 
               {pendingInvitations.length > 0 ? (

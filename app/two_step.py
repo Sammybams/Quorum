@@ -134,6 +134,11 @@ def needs_code(request: Request, db: MongoStore, user, code: str | None) -> bool
     return False
 
 
+def asks_for_code(db: MongoStore, user_id: int) -> bool:
+    """Whether money and ownership changes need a code from this person."""
+    return payments.online_payments_enabled() or find(db, user_id) is not None
+
+
 def require_set_up(db: MongoStore, user_id: int) -> None:
     """For money and ownership changes, where the caller already has the permission."""
     if payments.online_payments_enabled() and find(db, user_id) is None:
@@ -145,6 +150,17 @@ def confirm(request: Request, db: MongoStore, user, code: str | None) -> None:
     require_set_up(db, user.id)
     if find(db, user.id) is not None:
         check_code(request, db, user, code)
+
+
+def is_sensitive(*roles) -> bool:
+    return any(role is not None and SENSITIVE & set(role.permissions) for role in roles)
+
+
+def confirm_grant(request: Request, db: MongoStore, user_id: int, code: str | None, *roles) -> None:
+    """The same check before giving anyone a role that controls money or ownership. Otherwise an open session
+    could make an accomplice an owner, and they would pass every later check with their own phone."""
+    if is_sensitive(*roles):
+        confirm(request, db, db.find_by_id("users", user_id), code)
 
 
 def begin(db: MongoStore, user) -> str:

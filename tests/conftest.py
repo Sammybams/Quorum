@@ -56,5 +56,11 @@ def fresh_state():
 
 
 @pytest.fixture
+def payments_closed(monkeypatch):
+    """The pilot: nobody has to use two-step sign-in, so owners can be added without a code."""
+    monkeypatch.delenv("PAYSTACK_SECRET_KEY")
+
+
+@pytest.fixture
 def client():
     return TestClient(app)
