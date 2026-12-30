@@ -4,6 +4,7 @@ import QRCode from "qrcode";
 import { FormEvent, useState } from "react";
 
 import CodeField from "@/components/code-field";
+import { SkeletonLines } from "@/components/skeleton";
 import { apiPost } from "@/lib/api";
 import { useTwoStep } from "@/lib/two-step";
 
@@ -163,7 +164,7 @@ export default function TwoStepPage() {
             </div>
           </>
         ) : !status ? (
-          failed ? <p className="form-error">We couldn&apos;t load this. Refresh the page to try again.</p> : <p className="muted-copy">Loading…</p>
+          failed ? <p className="form-error">We couldn&apos;t load this. Refresh the page to try again.</p> : <SkeletonLines />
         ) : !status.available ? (
           <>
             <h2>Not in the demo</h2>

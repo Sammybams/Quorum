@@ -2,6 +2,7 @@
 
 import { FormEvent, useCallback, useEffect, useState, use } from "react";
 
+import { SkeletonLines } from "@/components/skeleton";
 import { apiDelete, apiDownload, apiGet, apiPatch, apiPost } from "@/lib/api";
 import type { Page } from "@/lib/paging";
 
@@ -343,7 +344,7 @@ export default function BudgetsPage(props: { params: Promise<{ workspaceSlug: st
 
       {loading ? (
         <article className="panel-card">
-          <p className="muted-copy">Loading budgets…</p>
+          <SkeletonLines lines={5} label="Loading budgets" />
         </article>
       ) : budgets.length === 0 ? (
         <article className="panel-card empty-state">

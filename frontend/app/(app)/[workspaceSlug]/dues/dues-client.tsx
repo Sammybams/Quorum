@@ -4,6 +4,7 @@ import Link from "next/link";
 import { FormEvent, useCallback, useEffect, useRef, useState } from "react";
 
 import QRCodeDownload from "@/components/QRCodeDownload";
+import { SkeletonLines } from "@/components/skeleton";
 import { apiGet, apiPost } from "@/lib/api";
 import { appOrigin, duesPayPath } from "@/lib/app-url";
 import { PAGE_SIZE, pageQuery, type Page } from "@/lib/paging";
@@ -380,7 +381,7 @@ export default function DuesClient({
           {memberCount === 0 ? (
             <p className="muted-copy">No members yet. Invite members first, then track their dues here.</p>
           ) : !roster ? (
-            <p className="muted-copy">Loading members…</p>
+            <SkeletonLines lines={5} label="Loading members" />
           ) : roster.items.length === 0 ? (
             <p className="muted-copy">{rosterLoading ? "Searching…" : "No members match this filter."}</p>
           ) : (

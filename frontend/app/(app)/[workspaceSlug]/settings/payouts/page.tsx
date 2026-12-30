@@ -4,6 +4,7 @@ import Link from "next/link";
 import { FormEvent, use, useEffect, useState } from "react";
 
 import CodeField from "@/components/code-field";
+import { SkeletonLines } from "@/components/skeleton";
 import { apiDelete, apiGet, apiPost, apiPut } from "@/lib/api";
 import { useTwoStep } from "@/lib/two-step";
 
@@ -139,7 +140,7 @@ export default function PayoutsPage(props: { params: Promise<{ workspaceSlug: st
       ) : null}
 
       {!account ? (
-        error ? null : <p className="muted-copy">Loading…</p>
+        error ? null : <article className="panel-card"><SkeletonLines lines={5} /></article>
       ) : (
         <article className="panel-card">
           {!account.open ? (

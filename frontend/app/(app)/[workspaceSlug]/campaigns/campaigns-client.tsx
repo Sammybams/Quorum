@@ -4,6 +4,7 @@ import { FormEvent, useMemo, useState } from "react";
 import { appHost, appOrigin, campaignPath } from "@/lib/app-url";
 
 import { apiGet, apiPost } from "@/lib/api";
+import { words } from "@/lib/labels";
 import type { Page } from "@/lib/paging";
 
 type Workspace = { id: number; slug: string; name: string };
@@ -249,7 +250,7 @@ export default function CampaignsClient({
               <div className="card-head compact">
                 <h2>Campaign status</h2>
                 <span className={`status-pill ${campaign.status === "active" ? "ok" : "pending"}`}>
-                  {campaign.status}
+                  {words(campaign.status)}
                 </span>
               </div>
               <div className="mini-list">
@@ -298,7 +299,7 @@ export default function CampaignsClient({
                           <td>NGN {contribution.amount.toLocaleString()}</td>
                           <td>
                             <span className={`status-pill ${contribution.status === "confirmed" ? "ok" : "pending"}`}>
-                              {contribution.status}
+                              {words(contribution.status)}
                             </span>
                           </td>
                           <td>
