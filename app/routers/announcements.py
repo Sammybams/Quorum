@@ -3,11 +3,13 @@ from datetime import datetime
 from fastapi import APIRouter, Depends, HTTPException, Query
 
 from .. import schemas
-from ..database import DESC, MongoStore, get_db
+from ..database import DESC, MongoStore, get_db, store
 from ..pagination import PageParams, page_params, paged
 from ..dues_standing import PAID, PENDING, UNPAID, CurrentStanding
 from ..rbac import require_workspace_permission
 from ..email import email_configured, send_announcement_email
+from ..jobs import run_in_background
+from ..outbox import gmail_accounts, has_inbox, senders_for
 from ..rate_limit import RateLimited, hit
 
 router = APIRouter(prefix="/workspaces/{workspace_id}/announcements", tags=["announcements"])
@@ -57,11 +59,14 @@ def _normalize_channels(channels: list[str]) -> list[str]:
 
 
 def _check_can_email(db: MongoStore, workspace_id: int, user_id: int, channels: list[str]) -> None:
-    """Emails go out in Quorum's name, so only people with a proven email can send them, and not without end."""
-    if "email" not in channels or not email_configured():
+    """Without a Gmail these go out in Quorum's name, so the sender's own email has to be proven. And not without end."""
+    if "email" not in channels:
+        return
+    own_gmail = gmail_accounts(db, workspace_id, user_id)
+    if not own_gmail and not email_configured():
         return
     sender = db.find_by_id("users", user_id)
-    if not sender or not sender.get("email_verified"):
+    if not own_gmail and (not sender or not sender.get("email_verified")):
         raise HTTPException(status_code=403, detail="Verify your email before sending announcements by email. Check your inbox for the link.")
     try:
         hit("announcement-email", str(workspace_id), 20, 86_400)
@@ -98,6 +103,7 @@ def _deliver_announcement(db: MongoStore, workspace, announcement) -> None:
     now = datetime.utcnow()
     channels = _normalize_channels(announcement.get("channels") or ["in_app"])
     deliveries = 0
+    to_email = []
     for membership in _eligible_members(db, workspace.id, announcement):
         user = db.find_by_id("users", membership.user_id)
         if not user:
@@ -120,21 +126,30 @@ def _deliver_announcement(db: MongoStore, workspace, announcement) -> None:
                     "delivered_at": now,
                 },
             )
-        if "email" in channels and user.get("email") and not user.email.endswith(".local"):  # the demo's made-up people
-            send_announcement_email(
-                to_email=user.email,
-                full_name=user.full_name,
-                workspace_name=workspace.name,
-                title=announcement.title,
-                body=announcement.body,
-            )
+        if "email" in channels and has_inbox(user):
+            to_email.append(user.id)
         deliveries += 1
+    if to_email:  # one at a time takes a while, so not while someone waits for the page
+        run_in_background("announcement_emails", _send_emails, workspace.id, announcement.id, to_email)
     announcement["status"] = "published"
     announcement["published_at"] = announcement.get("published_at") or now
     announcement["delivered_at"] = now
     announcement["delivery_count"] = deliveries
     announcement["updated_at"] = now
     db.save("announcements", announcement)
+
+
+def _send_emails(workspace_id: int, announcement_id: int, user_ids: list[int]) -> None:
+    db = store
+    workspace = db.find_by_id("workspaces", workspace_id)
+    announcement = db.find_by_id("announcements", announcement_id)
+    # From whoever published it, even when a scheduled one goes out while someone else is looking.
+    senders = senders_for(db, workspace_id, db.find_by_id("users", announcement.get("published_by_user_id")))
+    for user in db.find_by_ids("users", user_ids).values():
+        send_announcement_email(
+            to_email=user.email, full_name=user.full_name, workspace_name=workspace.name,
+            title=announcement.title, body=announcement.body, senders=senders,
+        )
 
 
 def _process_scheduled_announcements(db: MongoStore, workspace_id: int) -> None:
@@ -179,6 +194,7 @@ def create_announcement(
             "channels": _normalize_channels(payload.channels),
             "target_role_ids": payload.target_role_ids,
             "target_levels": payload.target_levels,
+            "published_by_user_id": membership.user_id,
             "archived_at": now if status == "archived" else None,
             "updated_at": now,
         },
@@ -241,6 +257,8 @@ def update_announcement(
     if "status" in values and values["status"] is not None:
         status = _validate_status(values["status"])
         announcement["status"] = status
+        if status in {"published", "scheduled"} and announcement.get("delivered_at") is None:
+            announcement["published_by_user_id"] = membership.user_id
         if status == "published" and announcement.get("published_at") is None:
             announcement["published_at"] = now
         if status == "archived":

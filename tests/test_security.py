@@ -249,7 +249,8 @@ def test_no_address_opens_another_associations_data(client, acme):
 def test_an_ordinary_member_cannot_change_anything(client, acme):
     wid, _ = acme
     member, _ = join(client, "acme", "m@x.com", role_of("acme", "core_member").id)
-    allowed = {f"{P}/workspaces/{{workspace_id}}/events/{{event_id}}/rsvp"}
+    # Their own RSVP, their own news, and their own tasks (someone else's is refused: see test_minutes_and_senders).
+    allowed = {f"{P}/workspaces/{{workspace_id}}/{path}" for path in ("events/{event_id}/rsvp", "notifications/read", "tasks/{task_id}/status")}
     open_doors = [(m, p) for m, p in every_route() if m != "GET" and "{workspace_id}" in p and p not in allowed
                   and client.request(m, fill(p, workspace_id=wid), json={}, headers=member).status_code != 403]
     assert open_doors == []

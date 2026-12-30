@@ -8,15 +8,19 @@ import type { Page } from "@/lib/paging";
 export type Person = { id: number; name: string };
 type Member = { id: number; full_name: string; role: string };
 
-/** Search the workspace's members and tick the ones to invite. */
+/** Search the workspace's members and tick the ones you want, or just one with `single`. */
 export default function PeoplePicker({
   workspaceId,
   chosen,
   onChange,
+  label = "People invited",
+  single = false,
 }: {
   workspaceId: number;
   chosen: Person[];
   onChange: (people: Person[]) => void;
+  label?: string;
+  single?: boolean;
 }) {
   const [query, setQuery] = useState("");
   const [found, setFound] = useState<Page<Member> | null>(null);
@@ -49,7 +53,7 @@ export default function PeoplePicker({
   return (
     <div className="people-picker">
       {chosen.length ? (
-        <ul className="people-chips" aria-label="People invited">
+        <ul className="people-chips" aria-label={label}>
           {chosen.map((person) => (
             <li key={person.id}>
               {person.name}
@@ -86,7 +90,7 @@ export default function PeoplePicker({
                 onChange={(event) =>
                   onChange(
                     event.target.checked
-                      ? [...chosen, { id: member.id, name: member.full_name }]
+                      ? [...(single ? [] : chosen), { id: member.id, name: member.full_name }]
                       : chosen.filter((item) => item.id !== member.id),
                   )
                 }

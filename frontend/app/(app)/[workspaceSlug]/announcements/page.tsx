@@ -1,4 +1,5 @@
 import Pager from "@/components/pager";
+import type { MeetingTools } from "@/lib/meeting";
 import { pageNumber, pageQuery, PAGE_SIZE, type Page } from "@/lib/paging";
 import { serverApiGet } from "@/lib/server-api";
 
@@ -41,6 +42,9 @@ export default async function AnnouncementsPage(
     serverApiGet<Page<Announcement>>(`/workspaces/${workspace.id}/announcements?archived=true&limit=1`),
   ]);
 
+  // Only for a line saying who emails come from, so the page works without it.
+  const tools = await serverApiGet<MeetingTools>(`/workspaces/${workspace.id}/integrations/status`).catch(() => null);
+
   return (
     <AnnouncementsClient
       key={page}
@@ -48,6 +52,7 @@ export default async function AnnouncementsPage(
       initialAnnouncements={current.items}
       initialTotal={current.total}
       initialArchivedCount={archived.total}
+      emails={!tools || tools.is_demo ? null : !tools.email_invites ? "off" : tools.email_from || "quorum"}
       pager={
         <Pager page={page} pageSize={PAGE_SIZE} total={current.total} basePath={`/${workspace.slug}/announcements`} noun="announcements" />
       }

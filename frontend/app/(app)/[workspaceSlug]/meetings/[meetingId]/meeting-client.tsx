@@ -5,55 +5,23 @@ import { useEffect, useState } from "react";
 
 import BackLink from "@/components/back-link";
 import { apiGet, apiPost } from "@/lib/api";
-import { shortDay, taskStatus } from "@/lib/labels";
+import { initials } from "@/lib/labels";
 import {
   linkName,
   MEETING_FLASH,
   meetingStatus,
   meetingTypeLabel,
   meetingWhen,
-  type ActionItem,
   type MeetingDetail,
   type MeetingTools,
 } from "@/lib/meeting";
 
+import ActionItems from "./action-items";
+import AttendanceCard from "./attendance-card";
 import MinutesCard from "./minutes-card";
 import TranscriptCard from "./transcript-card";
 
 type Workspace = { id: number; slug: string; name: string };
-
-function initials(name: string) {
-  const parts = name.trim().split(/\s+/);
-  return ((parts[0]?.[0] || "") + (parts.length > 1 ? parts[parts.length - 1][0] : "")).toUpperCase();
-}
-
-function ActionItems({ items }: { items: ActionItem[] }) {
-  return (
-    <article className="panel-card">
-      <h2>Action items</h2>
-      <ul className="action-items">
-        {items.map((item) => {
-          const status = taskStatus(item.status);
-          return (
-            <li key={item.id}>
-              <span className="people-avatar" aria-hidden="true">
-                {item.assigned_to_name ? initials(item.assigned_to_name) : "?"}
-              </span>
-              <div>
-                <strong>{item.description}</strong>
-                <p>
-                  {item.assigned_to_name || "Nobody assigned"}
-                  {item.due_date ? ` · due ${shortDay(item.due_date)}` : ""}
-                </p>
-              </div>
-              <span className={`status-pill plain ${status.tone}`}>{status.label}</span>
-            </li>
-          );
-        })}
-      </ul>
-    </article>
-  );
-}
 
 export default function MeetingClient({
   workspace,
@@ -69,6 +37,7 @@ export default function MeetingClient({
   const [error, setError] = useState<string | null>(null);
   const [cancelling, setCancelling] = useState(false);
   const [copied, setCopied] = useState(false);
+  const [transcriptOpen, setTranscriptOpen] = useState(false);
 
   const base = `/${workspace.slug}/meetings`;
   const path = `/workspaces/${workspace.id}/meetings/${meeting.id}`;
@@ -147,6 +116,22 @@ export default function MeetingClient({
     </article>
   );
   const showMinutes = !cancelled && (over || meeting.minutes_state !== "none");
+  // Nothing has been said yet at a meeting that hasn't started.
+  const started = !when || when.phase !== "ahead";
+  const showTranscript = meeting.can_manage && !cancelled && (started || Boolean(meeting.transcript));
+  const showAttendance = !cancelled && (Boolean(meeting.present) || (meeting.can_manage && started));
+  // The attendance card then says who came and who didn't.
+  const counted = over && Boolean(meeting.attendance_line);
+  const told = tools.email_invites ? `in Quorum and by email from ${tools.email_from || "Quorum"}` : "in Quorum";
+
+  function askForTranscript() {
+    setTranscriptOpen(true);
+    window.setTimeout(() => {
+      const card = document.getElementById("transcript");
+      card?.scrollIntoView({ behavior: "smooth", block: "start" });
+      card?.querySelector<HTMLButtonElement>(".transcript-sources button")?.focus({ preventScroll: true });
+    }, 50);
+  }
 
   return (
     <section className="page-stack meeting-page">
@@ -197,20 +182,35 @@ export default function MeetingClient({
             <MinutesCard
               meeting={meeting}
               path={path}
+              aiReady={tools.ai_ready}
               onChange={(minutes, state) => setMeeting((current) => ({ ...current, minutes, minutes_state: state }))}
+              onDrafting={setMeeting}
+              onNeedTranscript={askForTranscript}
             />
           ) : (
             agenda
           )}
-          {meeting.action_items.length ? <ActionItems items={meeting.action_items} /> : null}
-          {meeting.can_manage && !cancelled ? (
+          {meeting.action_items.length || (meeting.can_manage && showMinutes) ? (
+            <ActionItems
+              meeting={meeting}
+              workspaceId={workspace.id}
+              path={path}
+              emailsFrom={told}
+              onChange={(items) => setMeeting((current) => ({ ...current, action_items: items }))}
+            />
+          ) : null}
+          {showTranscript ? (
             <TranscriptCard
               meeting={meeting}
               tools={tools}
               workspaceId={workspace.id}
               path={path}
-              open={over && meeting.minutes_state === "none"}
-              onChange={setMeeting}
+              open={transcriptOpen}
+              onToggle={setTranscriptOpen}
+              onChange={(updated) => {
+                setMeeting(updated);
+                setTranscriptOpen(false);
+              }}
             />
           ) : null}
         </div>
@@ -268,40 +268,44 @@ export default function MeetingClient({
             </ul>
           </article>
 
-          <article className="panel-card">
-            <h2>Invited</h2>
-            {meeting.invite_members ? <p className="muted-copy">Every member{meeting.guest_count ? ", and:" : "."}</p> : null}
-            {!invited ? (
-              <p className="muted-copy">
-                Nobody yet.{" "}
-                {meeting.can_manage && !cancelled && !over ? <Link href={`${base}/${meeting.id}/edit`}>Invite people</Link> : null}
-              </p>
-            ) : (
-              <ul className="people-list">
-                {meeting.invitees.map((person) => (
-                  <li key={person.member_id}>
-                    <span className="people-avatar" aria-hidden="true">
-                      {initials(person.name)}
-                    </span>
-                    {person.name}
-                  </li>
-                ))}
-                {meeting.guest_emails.map((address) => (
-                  <li key={address}>
-                    <span className="people-avatar" aria-hidden="true">
-                      @
-                    </span>
-                    {address}
-                  </li>
-                ))}
-                {meeting.guest_count > meeting.guest_emails.length ? (
-                  <li>
-                    {meeting.guest_count} {meeting.guest_count === 1 ? "guest" : "guests"} from outside
-                  </li>
-                ) : null}
-              </ul>
-            )}
-          </article>
+          {showAttendance ? <AttendanceCard meeting={meeting} workspaceId={workspace.id} path={path} onChange={setMeeting} /> : null}
+
+          {!counted ? (
+            <article className="panel-card">
+              <h2>Invited</h2>
+              {meeting.invite_members ? <p className="muted-copy">Every member{meeting.guest_count ? ", and:" : "."}</p> : null}
+              {!invited ? (
+                <p className="muted-copy">
+                  Nobody yet.{" "}
+                  {meeting.can_manage && !cancelled && !over ? <Link href={`${base}/${meeting.id}/edit`}>Invite people</Link> : null}
+                </p>
+              ) : (
+                <ul className="people-list">
+                  {meeting.invitees.map((person) => (
+                    <li key={person.member_id}>
+                      <span className="people-avatar" aria-hidden="true">
+                        {initials(person.name)}
+                      </span>
+                      {person.name}
+                    </li>
+                  ))}
+                  {meeting.guest_emails.map((address) => (
+                    <li key={address}>
+                      <span className="people-avatar" aria-hidden="true">
+                        @
+                      </span>
+                      {address}
+                    </li>
+                  ))}
+                  {meeting.guest_count > meeting.guest_emails.length ? (
+                    <li>
+                      {meeting.guest_count} {meeting.guest_count === 1 ? "guest" : "guests"} from outside
+                    </li>
+                  ) : null}
+                </ul>
+              )}
+            </article>
+          ) : null}
           {showMinutes ? agenda : null}
         </div>
       </section>

@@ -9,14 +9,14 @@ from fastapi.responses import RedirectResponse
 
 from .. import schemas
 from ..database import MongoStore, get_db
-from ..email import email_configured
 from ..meeting_invites import google_accounts, own_provider
-from ..rbac import DEMO_MESSAGE, require_workspace_permission
+from ..outbox import sends_from, why_not
+from ..rbac import DEMO_MESSAGE, require_can_send_as_themselves, require_workspace_permission
 from ..security import create_signed_token, decode_signed_token
 from ..services.google import (
     GOOGLE_CALENDAR_EVENTS_SCOPE,
+    GOOGLE_GMAIL_SEND_SCOPE,
     GOOGLE_SCOPES,
-    OWN_ACCOUNT_SCOPES,
     GoogleIntegrationError,
     build_google_authorization_url,
     calendar_available,
@@ -180,6 +180,7 @@ def integration_status(
     db: MongoStore = Depends(get_db),
     membership=Depends(require_workspace_permission("meetings.view")),
 ):
+    me = db.find_by_id("users", membership.user_id)
     google = db.find_one("integrations", {"workspace_id": workspace_id, "provider": "google_workspace"})
     fireflies = db.find_one("integrations", {"workspace_id": workspace_id, "provider": "fireflies"})
     google_connected = bool(google and google.get("status") == "connected")
@@ -193,7 +194,10 @@ def integration_status(
         my_google_email=mine.get("connected_email") if mine else None,
         can_connect_google=google_configured() and not _in_demo(membership),
         is_demo=_in_demo(membership),
-        email_invites=email_configured(),
+        email_invites=why_not(db, workspace_id, me) is None,
+        email_from=sends_from(db, workspace_id, me),
+        my_google_gmail=gmail_send_available(mine),
+        ai_ready=ai_configured("meeting_minutes"),
     )
 
 
@@ -244,7 +248,7 @@ def google_oauth_callback(code: str | None = None, state: str | None = None, err
     workspace_slug = (state_payload or own).get("workspace_slug") or ""
     page = "settings/integrations"
     if own:
-        page = f"meetings/{own['meeting_id']}/edit" if own.get("meeting_id") else "meetings/new"
+        page = "settings/my-google" if own.get("back") == "settings" else f"meetings/{own['meeting_id']}/edit" if own.get("meeting_id") else "meetings/new"
     redirect_base = f"{_frontend_base()}/{workspace_slug}/{page}"
     if error:
         return RedirectResponse(url=f"{redirect_base}?provider=google_workspace&status=error&message={quote(error)}", status_code=302)
@@ -319,7 +323,7 @@ def start_own_google(
     workspace_id: int,
     payload: schemas.OwnGoogleStart,
     db: MongoStore = Depends(get_db),
-    membership=Depends(require_workspace_permission("meetings.manage")),
+    membership=Depends(require_can_send_as_themselves),
 ):
     _refuse_in_demo(membership)
     if not google_configured():
@@ -333,9 +337,10 @@ def start_own_google(
             "workspace_slug": db.find_by_id("workspaces", workspace_id).slug,
             "user_id": membership.user_id,
             "meeting_id": payload.meeting_id,
+            "back": payload.back,
         },
     )
-    return schemas.GoogleOAuthStartOut(authorization_url=build_google_authorization_url(state=state, scopes=OWN_ACCOUNT_SCOPES))
+    return schemas.GoogleOAuthStartOut(authorization_url=build_google_authorization_url(state=state))
 
 
 @router.post("/google/mine/complete", response_model=schemas.AuthStatusResponse)
@@ -343,7 +348,7 @@ def complete_own_google(
     workspace_id: int,
     payload: schemas.GoogleOAuthComplete,
     db: MongoStore = Depends(get_db),
-    membership=Depends(require_workspace_permission("meetings.manage")),
+    membership=Depends(require_can_send_as_themselves),
 ):
     """Finish connecting someone's own account, only for the person who started it (see complete_google_oauth)."""
     _refuse_in_demo(membership)
@@ -352,20 +357,21 @@ def complete_own_google(
         raise HTTPException(status_code=400, detail="That Google sign-in has expired or was started by someone else. Try connecting again.")
     try:
         tokens = exchange_google_code(code=payload.code)
-        if GOOGLE_CALENDAR_EVENTS_SCOPE not in google_scope_set(tokens.scope):
-            raise HTTPException(status_code=400, detail="Google didn't allow calendar access. Connect again and tick the calendar box.")
+        if not {GOOGLE_CALENDAR_EVENTS_SCOPE, GOOGLE_GMAIL_SEND_SCOPE} & google_scope_set(tokens.scope):
+            raise HTTPException(status_code=400, detail="Google didn't allow calendar or email. Connect again and tick the boxes.")
         profile = get_google_profile(access_token=tokens.access_token)
     except GoogleIntegrationError as exc:
         raise HTTPException(status_code=400, detail=str(exc)[:180]) from exc
     _keep_google_account(db, workspace_id, own_provider(membership.user_id), tokens, profile)
-    return schemas.AuthStatusResponse(message=f"{profile.email or 'Your Google account'} is connected.")
+    missing = "" if GOOGLE_GMAIL_SEND_SCOPE in google_scope_set(tokens.scope) else " You didn't allow sending email, so your messages won't come from it."
+    return schemas.AuthStatusResponse(message=f"{profile.email or 'Your Google account'} is connected.{missing}")
 
 
 @router.delete("/google/mine", response_model=schemas.AuthStatusResponse)
 def disconnect_own_google(
     workspace_id: int,
     db: MongoStore = Depends(get_db),
-    membership=Depends(require_workspace_permission("meetings.manage")),
+    membership=Depends(require_can_send_as_themselves),
 ):
     db.delete_one("integrations", {"workspace_id": workspace_id, "provider": own_provider(membership.user_id)})
     return schemas.AuthStatusResponse(message="Your Google account is disconnected.")

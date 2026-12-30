@@ -46,6 +46,7 @@ WebLink = Annotated[str | None, Field(max_length=2000), AfterValidator(clean_web
 Short = Annotated[str, Field(max_length=200)]
 MeetingTime = Annotated[str, Field(max_length=40), AfterValidator(clean_meeting_time)]
 TimeZone = Annotated[str, Field(max_length=64), AfterValidator(clean_time_zone)]
+DayText = Annotated[str, StringConstraints(pattern=r"^\d{4}-\d{2}-\d{2}$")]
 MemberIds = Annotated[list[int], Field(max_length=1000)]
 GuestEmails = Annotated[list[Email], Field(max_length=30)]
 Agenda = Annotated[list[Annotated[str, Field(max_length=500)]], Field(max_length=100)]
@@ -846,6 +847,7 @@ class TransferRoleRequest(Input):
 
 class OwnGoogleStart(Input):
     meeting_id: int | None = None  # come back to editing this meeting, instead of a new one
+    back: Literal["settings"] | None = None  # or to the person's own Google page
 
 
 class GoogleOAuthComplete(Input):
@@ -1034,6 +1036,26 @@ class TaskUpdate(Changes):
     status: str | None = None
 
 
+class TaskStatusUpdate(Input):
+    status: Literal["todo", "in_progress", "blocked", "done"]
+
+
+class NotificationOut(BaseModel):
+    id: int
+    title: str
+    body: str = ""
+    link: str | None = None
+    read_at: datetime | None = None
+    created_at: datetime
+
+    model_config = {"from_attributes": True}
+
+
+class NotificationsOut(BaseModel):
+    items: list[NotificationOut]
+    unread: int
+
+
 class TaskOut(BaseModel):
     id: int
     workspace_id: int
@@ -1044,6 +1066,7 @@ class TaskOut(BaseModel):
     due_date: str | None = None
     priority: str
     status: str
+    mine: bool = False  # given to the person asking
     linked_module: str | None = None
     linked_id: int | None = None
     created_by_user_id: int | None = None
@@ -1106,8 +1129,18 @@ class MeetingMinutesUpdate(Changes):
     decisions: list[str] | None = None
 
 
+class TranscriptFileOut(BaseModel):
+    text: str
+
+
+class AttendanceUpdate(Input):
+    member_ids: MemberIds
+    others: list[Short] = Field(default_factory=list, max_length=200)  # people who were there but aren't members
+
+
 class TranscriptUpload(Input):
     transcript: str = Field(min_length=10, max_length=2_000_000)  # the route explains the real limit
+    draft: bool = True  # also have AI write the minutes from it
 
 
 class MeetingOut(BaseModel):
@@ -1145,7 +1178,10 @@ class IntegrationStatusOut(BaseModel):
     my_google_email: str | None = None
     can_connect_google: bool = False
     is_demo: bool = False
-    email_invites: bool = False  # Quorum can email members itself
+    my_google_gmail: bool = False
+    email_invites: bool = False  # this person's messages can be emailed
+    email_from: str | None = None  # the Gmail they go out from; None means Quorum's own address
+    ai_ready: bool = False
 
 
 class MeetingMinutesOut(BaseModel):
@@ -1171,6 +1207,14 @@ class ActionItemCreate(Input):
     due_date: str | None = None
 
 
+class ActionItemUpdate(Changes):
+    keep = frozenset({"description"})
+
+    description: str | None = Field(default=None, min_length=2, max_length=500)
+    assigned_to_member_id: int | None = None
+    due_date: DayText | None = None
+
+
 class ActionItemOut(BaseModel):
     id: int
     meeting_id: int
@@ -1193,6 +1237,11 @@ class MeetingDetailOut(MeetingOut):
     invitees: list[InviteeOut] = Field(default_factory=list)
     guest_emails: list[str] = Field(default_factory=list)  # only for people who can manage meetings
     guest_count: int = 0
+    # Who was there: None until someone records it or a call does
+    present: list[InviteeOut] | None = None
+    present_others: list[str] = Field(default_factory=list)
+    attendance_source: str | None = None
+    attendance_line: str | None = None
     on_google: bool = False
     can_manage: bool = False
     can_publish: bool = False

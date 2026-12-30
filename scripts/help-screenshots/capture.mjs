@@ -28,7 +28,7 @@ const SHOTS = [
   { name: "event-new", path: "events/new", mark: ["main form input", ".event-admin-cover-actions > *", "button[type=submit]|Create"] },
   { name: "event", path: "events/{event}", mark: ["button|Edit details", "button|Copy link", "input[placeholder='Search name or email']"] },
   { name: "meeting-new", path: "meetings/new", height: 1180, mark: ["main form input", "main fieldset label|Create a Google Meet link", "main fieldset label|Choose people"] },
-  { name: "meeting", height: 1000, path: "meetings/{meeting}", mark: ["textarea", "button|draft minutes", "button|Write minutes"] },
+  { name: "meeting", height: 1000, path: "meetings/{meeting}", click: ["summary|Transcript"], mark: [".transcript-card button|Upload a file", "button|Draft minutes with AI", "button|Write them myself"] },
   { name: "announcements", path: "announcements", mark: ["main form input", "main form label|Who should see it", "main form button[type=submit]"] },
   { name: "links", path: "links", mark: ["button|New Link", "main table button"] },
   { name: "reports", height: 1000, path: "reports", mark: ["button|Semester", "button|Generate audit report", "h2|eports"] },

@@ -3,7 +3,7 @@ from datetime import datetime
 
 from . import models
 from .database import MongoStore
-from .rbac import can_grant, ensure_default_roles
+from .rbac import SENDS_AS_THEMSELVES, can_grant, ensure_default_roles
 
 
 def sync_workspace_members_from_legacy(db: MongoStore, workspace: models.Workspace) -> None:
@@ -118,7 +118,7 @@ def withdraw_after_role_change(
 
     Returns how many invitations and links were stopped.
     """
-    if "meetings.manage" not in role.permissions:  # they can't schedule meetings now, so forget the Google account they used for it
+    if not set(SENDS_AS_THEMSELVES) & set(role.permissions):  # nothing to send now, so forget the Google account they used for it
         db.delete_one("integrations", {"workspace_id": workspace_id, "provider": f"google_user:{user.id}"})
     if held is None or "members.invite" not in held.permissions:
         return 0, 0  # they couldn't see any

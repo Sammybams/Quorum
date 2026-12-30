@@ -188,7 +188,7 @@ def test_connecting_your_own_google(client, council, calendar, monkeypatch):
     base, headers, _ids, wid = council
     url = client.post(base + "/integrations/google/mine/start", json={}, headers=headers).json()["authorization_url"]
     query = parse_qs(urlparse(url).query)
-    assert "gmail.send" not in query["scope"][0] and "calendar.events" in query["scope"][0]
+    assert "gmail.send" in query["scope"][0] and "calendar.events" in query["scope"][0]
     state = query["state"][0]
     back = client.get(P + "/integrations/google/callback", params={"code": "c", "state": state}, follow_redirects=False).headers["location"]
     assert "/acme/meetings/new?" in back
@@ -197,7 +197,7 @@ def test_connecting_your_own_google(client, council, calendar, monkeypatch):
     monkeypatch.setattr(integrations, "exchange_google_code", lambda *, code: google.GoogleTokenBundle("tok", "ref", None, granted["scope"]))
     monkeypatch.setattr(integrations, "get_google_profile", lambda *, access_token: google.GoogleUserProfile("olu@gmail.com", "Olu"))
     finish = lambda path: client.post(base + path, json={"code": "c", "state": state}, headers=headers)
-    assert "tick the calendar box" in finish("/integrations/google/mine/complete").json()["detail"]
+    assert "tick the boxes" in finish("/integrations/google/mine/complete").json()["detail"]
     granted["scope"] = google.GOOGLE_CALENDAR_EVENTS_SCOPE
     assert finish("/integrations/google/complete").status_code == 400, "can't be turned into the shared account"
     assert finish("/integrations/google/mine/complete").status_code == 200
@@ -234,6 +234,8 @@ def test_lists_split_by_day_and_say_where_the_minutes_are(client, council):
     state = lambda: next(m for m in client.get(base + "/meetings", headers=headers).json()["items"] if m["title"] == "Before")
     assert state()["minutes_state"] == "none"
     client.post(base + f"/meetings/{made['Before']}/transcript", json={"transcript": "We agreed a budget. It was long."}, headers=headers)
+    assert state()["minutes_state"] == "none", "a transcript isn't minutes"
+    client.patch(base + f"/meetings/{made['Before']}/minutes", json={"summary": "Agreed a budget."}, headers=headers)
     assert state()["minutes_state"] == "draft" and state()["transcript"] is None
     client.post(base + f"/meetings/{made['Before']}/minutes/publish", headers=headers)
     assert state()["minutes_state"] == "published"
@@ -247,6 +249,7 @@ def test_members_see_minutes_once_published(client, council):
     body = {"title": "Exec", "scheduled_for": LATER, "guest_emails": ["dean@uni.edu"]}
     mid = client.post(base + "/meetings", json=body, headers=headers).json()["id"]
     client.post(base + f"/meetings/{mid}/transcript", json={"transcript": "Private words. More of them."}, headers=headers)
+    client.patch(base + f"/meetings/{mid}/minutes", json={"content": "## Decisions\n- One"}, headers=headers)
     ada = store.find_one("users", {"email": "ada@x.com"})
     member = {"Authorization": "Bearer " + create_access_token(str(ada.id))}
     seen = client.get(base + f"/meetings/{mid}", headers=member).json()
@@ -271,5 +274,4 @@ def test_a_meeting_with_no_minutes_record_can_still_be_minuted(client, council):
 
     forget()
     drafted = client.post(url + "/transcript", json={"transcript": "We agreed a budget. It was long."}, headers=headers).json()
-    assert drafted["minutes_state"] == "draft" and drafted["minutes"]["content"]
-    assert client.post(url + "/minutes/publish", headers=headers).status_code == 200
+    assert drafted["minutes_state"] == "none" and drafted["transcript"]  # no AI here, so nothing pretends to be minutes

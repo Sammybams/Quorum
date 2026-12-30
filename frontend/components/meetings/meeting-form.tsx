@@ -182,7 +182,7 @@ export default function MeetingForm({
   }
 
   async function disconnectGoogle() {
-    if (!window.confirm("Disconnect your Google account? Meetings already on your calendar stay there, but Quorum can't update them.")) return;
+    if (!window.confirm("Disconnect your Google account? Meetings already on your calendar stay there, but Quorum can't update them, and your messages stop coming from you.")) return;
     setConnecting(true);
     try {
       await apiDelete(`/workspaces/${workspace.id}/integrations/google/mine`);
@@ -257,8 +257,8 @@ export default function MeetingForm({
         : tools.is_demo
           ? "In your own workspace, Quorum emails an invite to each person. The demo doesn't send emails."
           : tools.email_invites
-            ? `Quorum emails ${whom} the details, with a file that adds it to their calendar.`
-            : "Emails aren't switched on yet, so tell people yourself for now.";
+            ? `${tools.email_from ? `An email goes to ${whom} from ${tools.email_from}` : `Quorum emails ${whom}`}, with a file that adds it to their calendar.`
+            : "Nobody will be emailed until you connect your Google account above.";
 
   return (
     <form className="schedule-meeting-form" onSubmit={submit}>
@@ -386,6 +386,15 @@ export default function MeetingForm({
             {tools.my_google_calendar ? (
               <p className="meeting-google-line">
                 Your Google account is connected{tools.my_google_email ? ` as ${tools.my_google_email}` : ""}.{" "}
+                {!tools.my_google_gmail ? (
+                  <>
+                    It can&apos;t send email for you yet.{" "}
+                    <button type="button" className="text-link-button" onClick={connectGoogle} disabled={connecting}>
+                      Connect again
+                    </button>{" "}
+                    to allow that.{" "}
+                  </>
+                ) : null}
                 <button type="button" className="text-link-button" onClick={disconnectGoogle} disabled={connecting}>
                   Disconnect
                 </button>
@@ -394,8 +403,8 @@ export default function MeetingForm({
               <div className="meeting-google-connect">
                 <p>
                   {tools.google_calendar
-                    ? `Meetings are scheduled from ${tools.google_email || "the shared account"}. To use your own calendar instead, connect your Google account.`
-                    : "Connect your Google account to create Meet links and send calendar invites from your own calendar."}
+                    ? `Meetings are scheduled from ${tools.google_email || "the shared account"}. Connect your Google account and they come from you instead.`
+                    : "Connect your Google account to create Meet links, and so invites come from you."}
                 </p>
                 <GoogleButton label={connecting ? "Connecting…" : "Connect my Google"} onClick={connectGoogle} disabled={connecting} />
               </div>

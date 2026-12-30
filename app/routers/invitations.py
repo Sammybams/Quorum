@@ -13,7 +13,7 @@ from ..jobs import is_stale, run_in_background
 from ..rbac import can_grant, require_can_grant, require_workspace_permission
 from ..security import hash_password, verify_password
 from ..utils.validate import check_new_password
-from ..services.google import GoogleIntegrationError, access_token_for_integration, gmail_send_available, send_gmail_invitation
+from ..outbox import gmail_accounts, senders_for
 from .auth import _auth_response
 
 router = APIRouter(prefix="/workspaces/{workspace_id}", tags=["invitations"])
@@ -68,7 +68,7 @@ def _limit_unverified_sender(db: MongoStore, workspace_id: int, inviter) -> None
     """Throwaway accounts could use Quorum to email strangers, so they get a few invitations until their own email is proven."""
     if not email_configured() or (inviter and inviter.get("email_verified")):
         return
-    if gmail_send_available(db.find_one("integrations", {"workspace_id": workspace_id, "provider": "google_workspace"})):
+    if inviter and gmail_accounts(db, workspace_id, inviter.id):
         return  # sent from their own Gmail
     try:
         hit("invite-unverified", str(inviter.id if inviter else workspace_id), 5, 86_400)
@@ -426,46 +426,6 @@ def _send_workspace_invitation_email(
     role: models.Role,
     invitation: models.Invitation,
 ):
-    integration = db.find_one("integrations", {"workspace_id": workspace.id, "provider": "google_workspace"})
-
-    if gmail_send_available(integration):
-        try:
-            access_token, expires_at = access_token_for_integration(integration)
-            integration["expires_at"] = expires_at
-            integration["updated_at"] = datetime.utcnow()
-            db.save("integrations", integration)
-            google_result = send_gmail_invitation(
-                access_token=access_token,
-                connected_email=integration.get("connected_email") or "",
-                sender_name=(inviter.full_name if inviter else None) or integration.get("connected_name") or workspace.name,
-                to_email=invitation.email,
-                workspace_name=workspace.name,
-                role_name=role.name,
-                token=invitation.token,
-                note=invitation.get("note"),
-                reply_to=inviter.email if inviter else None,
-            )
-            if google_result.status == "sent":
-                return google_result
-            smtp_result = send_invitation_email(
-                to_email=invitation.email,
-                workspace_name=workspace.name,
-                role_name=role.name,
-                token=invitation.token,
-                note=invitation.get("note"),
-                reply_to=inviter.email if inviter else None,
-            )
-            if smtp_result.status == "sent":
-                return type(smtp_result)(
-                    status=smtp_result.status,
-                    error=google_result.error,
-                    provider="smtp_fallback",
-                    sender=smtp_result.sender,
-                )
-            return smtp_result
-        except GoogleIntegrationError as exc:
-            invitation["email_delivery_error"] = str(exc)[:500]
-
     return send_invitation_email(
         to_email=invitation.email,
         workspace_name=workspace.name,
@@ -473,4 +433,5 @@ def _send_workspace_invitation_email(
         token=invitation.token,
         note=invitation.get("note"),
         reply_to=inviter.email if inviter else None,
+        senders=senders_for(db, workspace.id, inviter),
     )
