@@ -465,11 +465,14 @@ def test_the_shared_demo_cannot_be_used_to_reach_other_people(client):
     headers, wid = {"Authorization": "Bearer " + r.json()["access_token"]}, wid_of(r.json()["workspace_slug"])
     base = f"{P}/workspaces/{wid}"
     role = store.find_one("roles", {"workspace_id": wid, "key": "core_member"}).id
+    someone = store.find_one("workspace_members", {"workspace_id": wid, "role_id": role}).id
     for method, path, body in [
         ("POST", "/invitations", {"email": "stranger@x.com", "role_id": role}),
         ("POST", "/invite-links", {"role_id": role}),
         ("POST", "/members", {"full_name": "Stranger", "email": "stranger@x.com"}),
         ("POST", "/links", {"slug": "free-data", "destination_url": "https://evil.example"}),
+        ("DELETE", f"/members/{someone}", None),
+        ("PATCH", f"/members/{someone}", {"role_id": role}),
         ("PATCH", "", {"name": "Hacked"}),
         ("POST", "/roles", {"name": "Boss", "permissions": []}),
         ("POST", "/integrations/google/oauth/start", {}),

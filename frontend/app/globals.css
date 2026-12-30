@@ -2147,6 +2147,40 @@ select:-webkit-autofill {
   border-color: #fecaca;
 }
 
+.member-actions button {
+  white-space: nowrap;
+}
+
+@media (max-width: 760px) {
+  /* The table scrolls sideways on phones; keep the buttons in view. */
+  .data-table .member-actions {
+    background: var(--surface-lowest);
+    position: sticky;
+    right: 0;
+  }
+
+  .member-actions .action-row {
+    align-items: stretch;
+    flex-direction: column;
+  }
+}
+
+.manage-member-points {
+  color: var(--text-muted);
+  display: grid;
+  font-size: 12px;
+  gap: 8px;
+  line-height: 1.5;
+  margin: 0;
+  padding-left: 18px;
+}
+
+.manage-member-remove {
+  font-size: 12px;
+  min-height: 34px;
+  padding: 0 14px;
+}
+
 .expires-label {
   margin-left: 6px;
 }

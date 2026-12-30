@@ -53,7 +53,7 @@ export async function apiPut<TResponse, TPayload>(path: string, payload: TPayloa
   return res.json() as Promise<TResponse>;
 }
 
-export async function apiDelete(path: string): Promise<void> {
+export async function apiDelete<TResponse = void>(path: string): Promise<TResponse> {
   const res = await fetchWithRefresh(`${API_BASE_URL}${path}`, {
     method: "DELETE",
     headers: authHeaders(),
@@ -62,6 +62,8 @@ export async function apiDelete(path: string): Promise<void> {
   if (!res.ok) {
     throw new Error(await readError(res));
   }
+
+  return (res.status === 204 ? undefined : await res.json()) as TResponse;
 }
 
 async function readError(res: Response) {

@@ -8,6 +8,7 @@ from .. import models, schemas, two_step
 from ..database import MongoStore, get_db, store
 from ..pagination import PageParams, page_params, paged
 from ..email import email_configured, send_invitation_email
+from ..membership import restore_membership
 from ..jobs import is_stale, run_in_background
 from ..rbac import require_can_grant, require_workspace_permission
 from ..security import hash_password, verify_password
@@ -105,12 +106,11 @@ def _deliver_invitation_job(invitation_id: int, inviter_id: int | None) -> None:
         status, provider, sender, error = email_result.status, email_result.provider, email_result.sender, email_result.error
     except Exception as exc:  # anything unexpected still ends as "failed", never stuck on "sending"
         status, provider, sender, error = "failed", None, None, str(exc)
-    invitation["email_delivery_status"] = status
-    invitation["email_delivery_provider"] = provider
-    invitation["email_delivery_sender"] = sender
+    delivery = {"email_delivery_status": status, "email_delivery_provider": provider, "email_delivery_sender": sender}
     if error:
-        invitation["email_delivery_error"] = error[:500]
-    db.save("invitations", invitation)
+        delivery["email_delivery_error"] = error[:500]
+    # Only these fields: the invitation may have been accepted or cancelled while the email was going out.
+    db.update_one("invitations", {"id": invitation.id}, delivery)
 
 
 @router.get("/invitations", response_model=schemas.Page[schemas.InvitationOut])
@@ -260,6 +260,9 @@ def accept_invite_link(request: Request, token: str, payload: schemas.InviteLink
     user = _resolve_accepting_user(db, payload.email.strip().lower(), payload)
     if two_step.needs_code(request, db, user, payload.code):
         return schemas.CodeNeeded()
+    if db.find_one("workspace_members", {"workspace_id": workspace.id, "user_id": user.id, "status": "removed"}):
+        # They may have kept the link. Coming back takes an invitation meant for them.
+        raise HTTPException(status_code=403, detail="You were removed from this workspace. Ask an officer to send an invitation to your email.")
     membership = _ensure_membership(db, workspace, user, role)
     return _auth_response(db, workspace, membership)
 
@@ -371,10 +374,7 @@ def _ensure_membership(
     if membership:
         # Re-joining never changes the role of someone already active (an invite must not demote an owner).
         if membership.get("status") != "active":
-            membership["role_id"] = role.id
-            membership["is_general_member"] = role.key == "core_member"
-            membership["status"] = "active"
-            membership = db.save("workspace_members", membership)
+            membership = restore_membership(db, membership, role, user)
         return membership
 
     return db.insert(

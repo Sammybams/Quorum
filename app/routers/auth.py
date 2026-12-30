@@ -331,6 +331,8 @@ def refresh_token(request: Request, payload: schemas.RefreshTokenRequest, db: Mo
         raise HTTPException(status_code=401, detail="User not found")
 
     db.update_one("auth_sessions", {"id": session.id}, {"revoked_at": datetime.utcnow()})
+    if session.get("member_id") and not db.find_one("workspace_members", {"id": session.get("member_id"), "status": "active"}):
+        raise HTTPException(status_code=401, detail="You no longer have access to this workspace. Sign in again.")
     access_token, refresh_token_value = _issue_session_tokens(
         db,
         user.id,

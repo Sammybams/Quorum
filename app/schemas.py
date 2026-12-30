@@ -94,6 +94,10 @@ class MemberCreate(MemberBase, Input):
     level: Short | None = None
 
 
+class MemberRoleUpdate(Input):
+    role_id: int
+
+
 class MemberOut(MemberBase):
     id: int
     workspace_id: int
@@ -156,6 +160,8 @@ class WorkspaceMemberOut(BaseModel):
     status: str
     is_general_member: bool
     created_at: datetime
+    can_change_role: bool = False  # whether the person asking may do these to this member
+    can_remove: bool = False
 
 
 class DuesCycleCreate(Input):
@@ -214,6 +220,7 @@ class DuesRosterEntry(BaseModel):
     status: Literal["paid", "pending", "unpaid"]
     # The payment to confirm when status is "pending".
     pending_payment_id: int | None = None
+    is_former: bool = False  # removed from the workspace after paying
 
 
 class DuesRosterCounts(BaseModel):

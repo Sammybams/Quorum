@@ -1,3 +1,4 @@
+import re
 from datetime import datetime
 
 from . import models
@@ -6,7 +7,8 @@ from .rbac import ensure_default_roles
 
 
 def sync_workspace_members_from_legacy(db: MongoStore, workspace: models.Workspace) -> None:
-    legacy_members = db.find_many("members", {"workspace_id": workspace.id})
+    # People who were removed keep their old record, marked, so it can't bring them back.
+    legacy_members = db.find_many("members", {"workspace_id": workspace.id, "removed_at": None})
     if not legacy_members:
         return
 
@@ -61,6 +63,43 @@ def sync_workspace_members_from_legacy(db: MongoStore, workspace: models.Workspa
                 },
             )
         member_user_ids.add(user.id)
+
+
+def end_membership_access(db: MongoStore, membership: models.WorkspaceMember, user: models.User) -> None:
+    """Close the ways back in for someone just removed: old member records and open sign-ins."""
+    mark_old_records(db, membership.workspace_id, user, datetime.utcnow())
+    db.update_many("auth_sessions", {"member_id": membership.id, "revoked_at": None}, {"revoked_at": datetime.utcnow()})
+
+
+def mark_old_records(db: MongoStore, workspace_id: int, user: models.User, removed_at: datetime | None) -> None:
+    same_email = {"$regex": rf"^\s*{re.escape(user.email)}\s*$", "$options": "i"}
+    db.update_many("members", {"workspace_id": workspace_id, "email": same_email}, {"removed_at": removed_at})
+
+
+def restore_membership(db: MongoStore, membership: models.WorkspaceMember, role: models.Role, user: models.User) -> models.WorkspaceMember:
+    """Bring back someone who was removed. Same record, so their dues and attendance are still theirs."""
+    membership["role_id"] = role.id
+    membership["is_general_member"] = role.key == "core_member"
+    membership["status"] = "active"
+    membership["removed_at"] = membership["removed_by_user_id"] = None
+    mark_old_records(db, membership.workspace_id, user, None)
+    return db.save("workspace_members", membership)
+
+
+def withdraw_invitations(
+    db: MongoStore, workspace_id: int, user: models.User, *, sent_to_them: bool, could_invite: bool
+) -> tuple[int, int]:
+    """Cancel invitations a departing officer sent or was sent, and join links they could have copied.
+
+    Returns how many invitations and links were stopped.
+    """
+    whose = [{"invited_by_user_id": user.id}] + ([{"email": user.email}] if sent_to_them else [])
+    invitations = db.update_many(
+        "invitations", {"workspace_id": workspace_id, "status": "pending", "$or": whose}, {"status": "cancelled"}
+    )
+    # Anyone who can invite can see every join link, so there's no telling which ones they kept.
+    links = db.update_many("invite_links", {"workspace_id": workspace_id, "is_active": True}, {"is_active": False}) if could_invite else 0
+    return invitations, links
 
 
 def role_key_from_input(role: str | None) -> str:

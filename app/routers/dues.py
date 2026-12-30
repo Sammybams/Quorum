@@ -38,7 +38,8 @@ def list_dues_cycles(
 
 
 def _member_ids(db: MongoStore, workspace_id: int) -> list[int]:
-    return db.collection("workspace_members").distinct("id", {"workspace_id": workspace_id})
+    """Current members, not people who were removed."""
+    return db.collection("workspace_members").distinct("id", {"workspace_id": workspace_id, "status": "active"})
 
 
 @router.get("/summary", response_model=schemas.DuesSummaryOut)
@@ -49,6 +50,7 @@ def dues_summary(
 ):
     """Totals for the dues page, so it doesn't need every member and payment."""
     member_ids = set(_member_ids(db, workspace_id))
+    everyone = set(db.collection("workspace_members").distinct("id", {"workspace_id": workspace_id}))
     totals: dict[tuple[int, str], tuple[float, int]] = {}
     for row in db.collection("dues_payments").aggregate([
         {"$match": {"workspace_id": workspace_id}},
@@ -59,12 +61,13 @@ def dues_summary(
     cycles = []
     for cycle in db.find_many("dues_cycles", {"workspace_id": workspace_id}, sort=[("created_at", DESC)]):
         paid, pending = cycle_standing(db, workspace_id, cycle.id)
+        payers = (paid | set(pending)) & everyone  # someone removed later still paid, so they still count
         cycles.append(schemas.DuesCycleSummary(
             cycle_id=cycle.id,
-            paid_members=len(paid & member_ids),
-            pending_members=len(set(pending) & member_ids),
+            paid_members=len(paid & everyone),
+            pending_members=len(set(pending) & everyone),
             collected=totals.get((cycle.id, "paid"), (0.0, 0))[0],
-            expected=float(cycle.amount) * len(member_ids),
+            expected=float(cycle.amount) * len(member_ids | payers),
         ))
     return schemas.DuesSummaryOut(
         member_count=len(member_ids),
@@ -85,13 +88,15 @@ def dues_roster(
     db: MongoStore = Depends(get_db),
     membership=Depends(require_workspace_permission("dues.view")),
 ):
-    """Each member's standing for one cycle, unpaid first, then pending, then paid."""
+    """Each member's standing for one cycle, unpaid first, then pending, then paid.
+
+    People who were removed stay on it only for cycles they paid towards."""
     if not db.find_one("dues_cycles", {"workspace_id": workspace_id, "id": cycle_id}):
         raise HTTPException(status_code=404, detail="Dues cycle not found")
     paid, pending = cycle_standing(db, workspace_id, cycle_id)
     base = member_filter(db, workspace_id, q)
     segments = {
-        "unpaid": {**base, "id": {"$nin": sorted(paid | set(pending))}},
+        "unpaid": {**base, "status": "active", "id": {"$nin": sorted(paid | set(pending))}},
         "pending": {**base, "id": {"$in": sorted(pending)}},
         "paid": {**base, "id": {"$in": sorted(paid)}},
     }
@@ -119,6 +124,7 @@ def dues_roster(
             email=people[row.id].email if show_email else None,
             status=key,
             pending_payment_id=pending.get(row.id),
+            is_former=row.get("status") != "active",
         )
         for key, row in memberships
         if row.id in people

@@ -1,12 +1,15 @@
 "use client";
 
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { FormEvent, useEffect, useMemo, useState } from "react";
 
 import { GoogleMark } from "@/components/google-button";
 import Pager from "@/components/pager";
 import { apiDelete, apiDownload, apiGet, apiPost } from "@/lib/api";
 import type { Page } from "@/lib/paging";
+
+import ManageMemberDialog, { type ManageAction } from "./manage-member-dialog";
 
 type Workspace = { id: number; slug: string; name: string };
 type Member = {
@@ -16,7 +19,11 @@ type Member = {
   level?: string | null;
   email?: string | null;
   role: string;
+  role_id: number;
   dues_status?: string;
+  // Whether the person signed in may do these to this member.
+  can_change_role?: boolean;
+  can_remove?: boolean;
 };
 type Role = { id: number; name: string; key: string; is_system_role: boolean; can_assign?: boolean };
 type Invitation = {
@@ -50,6 +57,11 @@ export default function MembersClient({
   query: string;
 }) {
   const members = membersPage.items;
+  const router = useRouter();
+  const [managing, setManaging] = useState<{ member: Member; action: ManageAction } | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+  const [inviteVersion, setInviteVersion] = useState(0);
+  const canManage = members.some((member) => member.can_change_role || member.can_remove);
   const [exporting, setExporting] = useState(false);
   const [roles, setRoles] = useState<Role[]>([]);
   const [pendingInvitations, setPendingInvitations] = useState<Invitation[]>([]);
@@ -87,7 +99,19 @@ export default function MembersClient({
     }
 
     loadInviteData();
-  }, [workspace.id]);
+  }, [workspace.id, inviteVersion]);
+
+  function onManaged(message: string) {
+    setManaging(null);
+    setNotice(message);
+    setInviteVersion((current) => current + 1); // some invitations and links may have been stopped
+    router.refresh();
+  }
+
+  function manage(member: Member, action: ManageAction) {
+    setNotice(null);
+    setManaging({ member, action });
+  }
 
   // Invitation emails are sent in the background; check back until each one is sent or failed.
   const sendingIds = pendingInvitations
@@ -325,6 +349,11 @@ export default function MembersClient({
         </section>
       ) : null}
 
+      {notice ? (
+        <p className="form-success" role="status">
+          {notice}
+        </p>
+      ) : null}
       {error && !inviteOpen ? <p className="form-error">{error}</p> : null}
 
       <section className="panel-card">
@@ -364,6 +393,7 @@ export default function MembersClient({
                   <th>Role</th>
                   <th title="For the newest dues cycle">Current dues</th>
                   <th>Email</th>
+                  {canManage ? <th className="member-actions">Actions</th> : null}
                 </tr>
               </thead>
               <tbody>
@@ -383,6 +413,32 @@ export default function MembersClient({
                       </span>
                     </td>
                     <td>{member.email || "-"}</td>
+                    {canManage ? (
+                      <td className="member-actions">
+                        <div className="action-row">
+                          {member.can_change_role ? (
+                            <button
+                              type="button"
+                              className="btn-ghost-sm"
+                              aria-label={`Change role for ${member.full_name}`}
+                              onClick={() => manage(member, "role")}
+                            >
+                              Change role
+                            </button>
+                          ) : null}
+                          {member.can_remove ? (
+                            <button
+                              type="button"
+                              className="btn-ghost-sm"
+                              aria-label={`Remove ${member.full_name}`}
+                              onClick={() => manage(member, "remove")}
+                            >
+                              Remove
+                            </button>
+                          ) : null}
+                        </div>
+                      </td>
+                    ) : null}
                   </tr>
                 ))}
               </tbody>
@@ -398,6 +454,16 @@ export default function MembersClient({
           noun="members"
         />
       </section>
+
+      {managing ? (
+        <ManageMemberDialog
+          workspace={workspace}
+          member={managing.member}
+          action={managing.action}
+          onClose={() => setManaging(null)}
+          onDone={onManaged}
+        />
+      ) : null}
 
       {inviteOpen ? (
         <div className="modal-backdrop" role="presentation" onClick={() => setInviteOpen(false)}>
