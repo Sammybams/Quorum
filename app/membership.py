@@ -3,7 +3,7 @@ from datetime import datetime
 
 from . import models
 from .database import MongoStore
-from .rbac import ensure_default_roles
+from .rbac import can_grant, ensure_default_roles
 
 
 def sync_workspace_members_from_legacy(db: MongoStore, workspace: models.Workspace) -> None:
@@ -100,6 +100,29 @@ def withdraw_invitations(
     # Anyone who can invite can copy join links, so there's no telling which ones they kept.
     links = db.update_many("invite_links", {"workspace_id": workspace_id, "is_active": True}, {"is_active": False}) if could_invite else 0
     return invitations, links
+
+
+def withdraw_after_role_change(
+    db: MongoStore, workspace_id: int, user: models.User, held: models.Role | None, role: models.Role
+) -> tuple[int, int]:
+    """Stop the invitations and join links someone could use to get back access their new role doesn't have.
+
+    Returns how many invitations and links were stopped.
+    """
+    if held is None or "members.invite" not in held.permissions:
+        return 0, 0  # they couldn't see any
+    if "members.invite" not in role.permissions:
+        return withdraw_invitations(db, workspace_id, user, sent_to_them=False, could_invite=True)
+    if set(held.permissions) <= set(role.permissions):
+        return 0, 0
+    now = models.WorkspaceMember(role=role)
+    too_strong = [other.id for other in db.find_many("roles", {"workspace_id": workspace_id}) if not can_grant(now, other)]
+    # Whoever sent them: officers can read each other's invitations, and holding the link is enough to accept one.
+    query = {"workspace_id": workspace_id, "role_id": {"$in": too_strong}}
+    return (
+        db.update_many("invitations", {**query, "status": "pending"}, {"status": "cancelled"}),
+        db.update_many("invite_links", {**query, "is_active": True}, {"is_active": False}),
+    )
 
 
 def role_key_from_input(role: str | None) -> str:

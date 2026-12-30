@@ -9,7 +9,8 @@ from ..database import DESC, MongoStore, get_db
 from ..dues_standing import CurrentStanding
 from ..pagination import PageParams, contains, page_params
 from ..membership import (
-    end_membership_access, restore_membership, role_key_from_input, sync_workspace_members_from_legacy, withdraw_invitations,
+    end_membership_access, restore_membership, role_key_from_input, sync_workspace_members_from_legacy, withdraw_after_role_change,
+    withdraw_invitations,
 )
 from ..rate_limit import enforce
 from ..rbac import ensure_default_roles, require_can_grant, require_workspace_permission
@@ -172,9 +173,7 @@ def change_member_role(
         return schemas.AuthStatusResponse(message=f"{user.full_name} is already {role.name}.")
 
     _update_keeping_an_owner(db, acting, member, held, {"role_id": role.id, "is_general_member": role.key == "core_member"})
-    stopped = (0, 0)
-    if held and "members.invite" in held.permissions and "members.invite" not in role.permissions:
-        stopped = withdraw_invitations(db, workspace_id, user, sent_to_them=False, could_invite=True)
+    stopped = withdraw_after_role_change(db, workspace_id, user, held, role)
     return schemas.AuthStatusResponse(message=f"{user.full_name} is now {role.name}.{_stopped_note(*stopped)}")
 
 
@@ -249,6 +248,7 @@ def transfer_role(
     fallback = db.find_one("roles", {"id": payload.outgoing_member_role_id, "workspace_id": workspace_id}) if payload.outgoing_member_role_id else None
     held = db.find_by_ids("roles", (outgoing.role_id, target.role_id))
     require_can_grant(membership, role, fallback, *held.values())
+    held_before = {member.id: held.get(member.role_id) for member in (outgoing, target)}
     owner_role = db.find_one("roles", {"workspace_id": workspace_id, "key": "owner"})
     after = {target.id: role.id, **({outgoing.id: fallback.id} if fallback else {})}
     owners = {m.id for m in db.find_many("workspace_members", {"workspace_id": workspace_id, "role_id": owner_role.id, "status": "active"})} if owner_role else set()
@@ -264,11 +264,19 @@ def transfer_role(
         outgoing["is_general_member"] = fallback.key == "core_member"
         db.save("workspace_members", outgoing)
 
+    # The person receiving the role may have held a stronger one, so check them both.
+    changed = [(target, role)] + ([(outgoing, fallback)] if fallback else [])
+    users = db.find_by_ids("users", (member.user_id for member, _ in changed))
+    stopped = [
+        withdraw_after_role_change(db, workspace_id, users[member.user_id], held_before.get(member.id), new_role)
+        for member, new_role in changed
+    ]
+
     for task in db.find_many("tasks", {"workspace_id": workspace_id, "assigned_to_member_id": outgoing.id}):
         task["assigned_to_member_id"] = target.id
         db.save("tasks", task)
 
-    return schemas.AuthStatusResponse(message="Role transferred.")
+    return schemas.AuthStatusResponse(message=f"Role transferred.{_stopped_note(*map(sum, zip(*stopped)))}")
 
 
 def _member_out(
