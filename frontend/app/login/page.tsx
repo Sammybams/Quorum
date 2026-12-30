@@ -5,9 +5,11 @@ import { useRouter } from "next/navigation";
 import { FormEvent, useEffect, useState } from "react";
 
 import BrandWordmark from "@/components/brand-wordmark";
+import CodeStep from "@/components/code-step";
 import ThemeToggle from "@/components/theme-toggle";
 import { apiPost } from "@/lib/api";
 import { readLastWorkspaceSlug, saveSession, type QuorumSession, type QuorumWorkspace } from "@/lib/session";
+import { needsCode, type SignInResult } from "@/lib/two-step";
 
 function sortWorkspaces(workspaces: QuorumWorkspace[], preferredSlug: string) {
   const noisyTokens = ["test", "demo", "sample", "http", "sandbox"];
@@ -34,6 +36,7 @@ export default function LoginPage() {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [pendingSession, setPendingSession] = useState<QuorumSession | null>(null);
+  const [codeNeeded, setCodeNeeded] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -42,19 +45,31 @@ export default function LoginPage() {
     setLastWorkspaceSlug(remembered);
   }, []);
 
-  async function onSubmit(event: FormEvent<HTMLFormElement>) {
+  function onSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    signIn();
+  }
+
+  async function signIn(code?: string) {
     setLoading(true);
     setError(null);
 
     try {
-      const result = await apiPost<QuorumSession, { email: string; password: string }>(
+      const result = await apiPost<SignInResult, { email: string; password: string; code?: string }>(
         "/auth/login",
         {
           email: email.trim().toLowerCase(),
           password,
+          code,
         },
       );
+
+      if (needsCode(result)) {
+        setCodeNeeded(true);
+        return;
+      }
+      setCodeNeeded(false);
+      setPassword("");
 
       if (result.workspace_slug) {
         saveSession(result);
@@ -177,11 +192,13 @@ export default function LoginPage() {
             <div className="auth-card-head-top">
               <div>
                 <p className="eyebrow">Secure access</p>
-                <h2>{pendingSession ? "Choose a workspace" : "Welcome back"}</h2>
+                <h2>{pendingSession ? "Choose a workspace" : codeNeeded ? "Enter your code" : "Welcome back"}</h2>
                 <p>
                   {pendingSession
                     ? "Your account belongs to multiple communities. Pick where you want to work."
-                    : "Sign in once, then choose the workspace you want to manage."}
+                    : codeNeeded
+                      ? "Two-step sign-in is on for this account."
+                      : "Sign in once, then choose the workspace you want to manage."}
                 </p>
               </div>
               <ThemeToggle compact />
@@ -210,6 +227,18 @@ export default function LoginPage() {
                 Use a different account
               </button>
             </div>
+          ) : codeNeeded ? (
+            <CodeStep
+              onSubmit={signIn}
+              onBack={() => {
+                setCodeNeeded(false);
+                setPassword("");
+                setError(null);
+              }}
+              busy={loading}
+              error={error}
+              action="Sign in"
+            />
           ) : (
             <form onSubmit={onSubmit} className="form-stack">
               <label>

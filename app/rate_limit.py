@@ -103,6 +103,23 @@ def limit_password_tries(request: Request, email: str) -> None:
     enforce(request, "login-email", limit=50, window=900, key=email, message=message)
 
 
+def limit_code_tries(request: Request, user_id: int, *, guessable: bool) -> None:
+    """One shared count for every place a two-step sign-in code can be typed.
+
+    Six digits can be guessed with enough tries, so those are capped per account across all networks.
+    That could keep the real person out while someone else is guessing, so recovery codes, which are far
+    too long to guess, only count per network and always give them a way in.
+    """
+    kind = "app" if guessable else "recovery"
+    message = "Too many codes tried. Wait 15 minutes, or use a recovery code." if guessable else "Too many codes tried. Wait 15 minutes."
+    enforce(request, f"code-{kind}-ip", limit=8, window=900, key=f"{user_id}|{client_ip(request)}", message=message)
+    if guessable:
+        enforce(request, "code-app", limit=20, window=3600, key=str(user_id),
+                message="Too many codes tried for this account. Try again in an hour, or use a recovery code.")
+        enforce(request, "code-app-day", limit=60, window=86_400, key=str(user_id),
+                message="Too many codes tried for this account today. Try again tomorrow, or use a recovery code.")
+
+
 def wait_text(seconds: int) -> str:
     if seconds < 90:
         return "a minute"

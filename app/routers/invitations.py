@@ -4,7 +4,7 @@ import secrets
 from fastapi import APIRouter, Depends, HTTPException, Request, Query
 
 from ..rate_limit import RateLimited, enforce, hit, limit_password_tries
-from .. import models, schemas
+from .. import models, schemas, two_step
 from ..database import MongoStore, get_db, store
 from ..pagination import PageParams, page_params, paged
 from ..email import email_configured, send_invitation_email
@@ -202,7 +202,7 @@ def preview_invitation(token: str, db: MongoStore = Depends(get_db)):
     )
 
 
-@public_router.post("/invites/{token}/accept", response_model=schemas.AuthLoginResponse)
+@public_router.post("/invites/{token}/accept", response_model=schemas.AuthLoginResponse | schemas.CodeNeeded)
 def accept_invitation(request: Request, token: str, payload: schemas.InvitationAccept, db: MongoStore = Depends(get_db)):
     enforce(request, "invite-accept", limit=20, window=3600)
     invitation = db.find_one("invitations", {"token": token})
@@ -216,6 +216,8 @@ def accept_invitation(request: Request, token: str, payload: schemas.InvitationA
 
     limit_password_tries(request, invitation.email.strip().lower())
     user = _resolve_accepting_user(db, invitation.email, payload, claim_workspace_id=workspace.id, claim_role=role)
+    if two_step.needs_code(request, db, user, payload.code):
+        return schemas.CodeNeeded()
     membership = _ensure_membership(db, workspace, user, role)
     invitation["status"] = "accepted"
     invitation["accepted_at"] = datetime.utcnow()
@@ -242,7 +244,7 @@ def preview_invite_link(token: str, db: MongoStore = Depends(get_db)):
     )
 
 
-@public_router.post("/join/{token}/accept", response_model=schemas.AuthLoginResponse)
+@public_router.post("/join/{token}/accept", response_model=schemas.AuthLoginResponse | schemas.CodeNeeded)
 def accept_invite_link(request: Request, token: str, payload: schemas.InviteLinkAccept, db: MongoStore = Depends(get_db)):
     enforce(request, "invite-accept", limit=20, window=3600)
     link = db.find_one("invite_links", {"token": token, "is_active": True})
@@ -256,6 +258,8 @@ def accept_invite_link(request: Request, token: str, payload: schemas.InviteLink
 
     limit_password_tries(request, payload.email.strip().lower())
     user = _resolve_accepting_user(db, payload.email.strip().lower(), payload)
+    if two_step.needs_code(request, db, user, payload.code):
+        return schemas.CodeNeeded()
     membership = _ensure_membership(db, workspace, user, role)
     return _auth_response(db, workspace, membership)
 

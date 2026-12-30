@@ -269,6 +269,20 @@ def send_payout_change_email(*, to_email: str, workspace_name: str, workspace_sl
     )
 
 
+def send_two_step_email(*, to_email: str, full_name: str, what: str) -> EmailResult:
+    if not email_configured():
+        return EmailResult(status="not_configured")
+
+    return _send_simple_email(
+        to_email=to_email,
+        subject="Your Quorum sign-in changed",
+        intro=f"Hi {full_name}, {what[0].lower()}{what[1:]}",
+        action_label="Change your password",
+        action_url=f"{_frontend_url()}/forgot-password",
+        footer="If this was you, there's nothing to do. If it wasn't, change your password now and tell your officers.",
+    )
+
+
 def _deliver(message: EmailMessage) -> None:
     host = os.getenv("SMTP_HOST", "")
     port = int(os.getenv("SMTP_PORT", "587"))

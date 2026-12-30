@@ -42,6 +42,7 @@ OptionalEmail = Annotated[str | None, AfterValidator(clean_optional_email)]
 NewPassword = Annotated[str, Field(max_length=256), AfterValidator(check_new_password)]
 WebLink = Annotated[str | None, Field(max_length=2000), AfterValidator(clean_web_link)]
 Short = Annotated[str, Field(max_length=200)]
+SignInCode = Annotated[str, Field(max_length=40)]  # from an authenticator app, or a recovery code
 
 
 class Page(BaseModel, Generic[T]):
@@ -271,6 +272,7 @@ class PayoutAccountUpdate(BankAccountIn):
     model_config = AS_TYPED
 
     password: str = Field(max_length=200)
+    code: SignInCode | None = None
 
 
 class PayoutAccountOut(BaseModel):
@@ -632,6 +634,49 @@ class AuthLoginRequest(Input):
     workspace_slug: Short | None = None
     email: str = Field(max_length=254)
     password: str | None = Field(default=None, max_length=256)
+    code: SignInCode | None = None
+
+
+class CodeNeeded(BaseModel):
+    """The password was right, but this account also needs a code. Carries nothing that signs anyone in."""
+
+    code_needed: Literal[True] = True
+
+
+class TwoStepStatus(BaseModel):
+    on: bool
+    required: bool
+    available: bool  # false for the shared demo
+    recovery_codes_left: int = 0
+
+
+class PasswordConfirm(Input):
+    model_config = AS_TYPED
+
+    password: str = Field(max_length=256)
+
+
+class PasswordAndCode(PasswordConfirm):
+    code: SignInCode
+
+
+class TwoStepSetup(BaseModel):
+    secret: str
+    app_link: str
+
+
+class TwoStepTurnOn(Input):
+    code: SignInCode
+
+
+class RecoveryCodes(BaseModel):
+    recovery_codes: list[str]
+
+
+class TwoStepOn(RecoveryCodes):
+    # Everyone else is signed out, so this device gets a new session.
+    access_token: str
+    refresh_token: str
 
 
 class AuthLoginResponse(BaseModel):
@@ -757,6 +802,7 @@ class InvitationAccept(Input):
     full_name: PersonName
     password: str = Field(min_length=1, max_length=256)  # a new password, or an existing account's current one
     phone_number: Annotated[str, Field(max_length=40)] | None = None
+    code: SignInCode | None = None
 
 
 class InviteLinkAccept(InvitationAccept):
@@ -768,6 +814,7 @@ class TransferOwnershipRequest(Input):
 
     target_member_id: int
     password: str = Field(max_length=256)
+    code: SignInCode | None = None
     fallback_role_id: int | None = None
 
 

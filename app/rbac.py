@@ -154,6 +154,9 @@ def get_current_user(
     # A password reset signs every device out, including one a thief is using.
     if int(payload.get("iat", 0)) < int(user.get("password_changed_at") or 0):
         raise HTTPException(status_code=401, detail="Your password was changed. Sign in again.")
+    # So does turning on two-step sign-in: older sessions never passed the second step.
+    if int(payload.get("iat", 0)) < int(user.get("signed_out_at") or 0):
+        raise HTTPException(status_code=401, detail="Sign in again.")
     # Not hydrated here: most endpoints only need the user id. Call hydrate_user() where memberships are needed.
     return user
 

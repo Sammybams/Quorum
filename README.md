@@ -130,6 +130,7 @@ Important routes:
 - `/{workspaceSlug}/settings/workspace`
 - `/{workspaceSlug}/settings/integrations`
 - `/{workspaceSlug}/settings/payouts` - bank account for online payments
+- `/{workspaceSlug}/settings/two-step` - two-step sign-in for your own account
 - `/{workspaceSlug}/help` - user guide
 - `/{workspaceSlug}/pay/{cycleId}` - public dues payment page
 - `/portal/{workspaceSlug}`
@@ -187,6 +188,7 @@ Logical segmentation:
   - `revoked_tokens`
   - `email_verification_tokens`
   - `password_reset_tokens`
+  - `two_step`
   - `invitations`
   - `invite_links`
 - `finance`
@@ -295,6 +297,16 @@ Login is email-first. After successful authentication:
 - the last real workspace used is remembered and prioritized
 
 There is no requirement for an explicit workspace field during normal login.
+
+### Two-step sign-in
+
+Anyone can add a code from an authenticator app to their sign-in (`app/two_step.py`). Once `PAYSTACK_SECRET_KEY` is
+set, people whose role has `billing.manage` or `ownership.transfer` can't change the bank account or transfer
+ownership without it. The shared secret is encrypted with a key made from `APP_SECRET`: if that changes, codes stop
+working and people need a recovery code to get in.
+
+If someone loses both their phone and their recovery codes, first confirm who they are in person or by a call, then
+delete their record (matched by `user_id`) from the `two_step` collection.
 
 ## Why Login Can Feel Slow
 

@@ -6698,6 +6698,68 @@ select:-webkit-autofill {
   margin: 4px 0 0;
 }
 
+/* ---------- Two-step sign-in ---------- */
+.two-step-page .panel-card {
+  max-width: 640px;
+}
+
+.two-step-page .form-actions,
+.two-step-page details + .form-stack {
+  margin-top: 18px;
+}
+
+.two-step-steps {
+  display: grid;
+  gap: 8px;
+  margin: 14px 0;
+  padding-left: 20px;
+}
+
+.two-step-qr {
+  background: #fff;
+  border-radius: 14px;
+  display: block;
+  margin: 4px 0 14px;
+}
+
+.two-step-page summary {
+  cursor: pointer;
+  font-weight: 600;
+}
+
+.two-step-key {
+  display: block;
+  font-size: 1rem;
+  margin-top: 8px;
+  overflow-wrap: anywhere;
+}
+
+.recovery-codes {
+  background: var(--surface-low);
+  border-radius: 14px;
+  display: grid;
+  font-family: ui-monospace, Menlo, Consolas, monospace;
+  gap: 8px 24px;
+  grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
+  list-style: none;
+  margin: 16px 0 0;
+  padding: 16px;
+}
+
+.form-stack input.code-input {
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.12em;
+}
+
+.two-step-banner {
+  margin-bottom: 18px;
+}
+
+.status-note a {
+  color: inherit;
+  text-decoration: underline;
+}
+
 /* ---------- Help guide ---------- */
 .help-page a:not([class]) {
   color: var(--primary);

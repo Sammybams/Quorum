@@ -8,7 +8,7 @@ from app import payments
 from app.database import store
 from app.payments import PaymentProviderError, PaystackInitialization
 from app.routers import payouts as payout_routes
-from tests.helpers import pw
+from tests.helpers import Phone, pw
 
 P = "/api/v1"
 BANKS = [{"id": 1, "name": "First Test Bank", "code": "011"}, {"id": 2, "name": "Second Test Bank", "code": "022"}]
@@ -28,7 +28,9 @@ def register(client, slug, email):
 @pytest.fixture
 def world(client, monkeypatch):
     w = World()
-    w.wid, w.headers = register(client, "acme", "o@x.com")
+    w.wid, headers = register(client, "acme", "o@x.com")
+    w.phone = Phone(client, headers, pw("owner"))
+    w.headers = w.phone.headers
     w.url = f"{P}/workspaces/{w.wid}/payout-account"
     w.created, w.checkouts, w.emails = [], [], []
 
@@ -46,7 +48,7 @@ def world(client, monkeypatch):
     monkeypatch.setattr(payments, "initialize_paystack_transaction", init)
     monkeypatch.setattr(payout_routes, "send_payout_change_email", lambda **kwargs: w.emails.append(kwargs))
     w.save = lambda number="0123456789", bank=1, password=pw("owner"), headers=None: client.put(
-        w.url, json={"bank_id": bank, "account_number": number, "password": password}, headers=headers or w.headers
+        w.url, json={"bank_id": bank, "account_number": number, "password": password, "code": w.phone.next_code()}, headers=headers or w.headers
     )
     w.status = lambda: client.get(w.url, headers=w.headers).json()
     return w
@@ -114,7 +116,9 @@ def test_each_association_is_paid_into_its_own_account(client, world):
     world.save()
     assert pay("acme", cycle).status_code == 201
     assert pay("beta", other_cycle).status_code == 503
-    client.put(f"{P}/workspaces/{other_wid}/payout-account", json={"bank_id": 2, "account_number": "0222222222", "password": pw("owner")}, headers=other_headers)
+    phone = Phone(client, other_headers, pw("owner"))
+    details = {"bank_id": 2, "account_number": "0222222222", "password": pw("owner"), "code": phone.next_code()}
+    client.put(f"{P}/workspaces/{other_wid}/payout-account", json=details, headers=phone.headers)
     assert pay("beta", other_cycle).status_code == 201
     assert [c["subaccount"] for c in world.checkouts] == ["ACCT_1", "ACCT_2"]
     assert client.get(f"{P}/public/w/acme/dues/{cycle['id']}").json()["paid_to"] == "ACME STUDENTS, First Test Bank"

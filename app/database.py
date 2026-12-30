@@ -63,6 +63,7 @@ class MongoStore:
         "revoked_tokens": "identity",
         "email_verification_tokens": "identity",
         "password_reset_tokens": "identity",
+        "two_step": "identity",
         "invitations": "identity",
         "invite_links": "identity",
         "dues_cycles": "finance",
@@ -100,6 +101,7 @@ class MongoStore:
         "revoked_tokens",
         "email_verification_tokens",
         "password_reset_tokens",
+        "two_step",
         "invitations",
         "invite_links",
         "members",
@@ -163,6 +165,7 @@ class MongoStore:
         self.collection("revoked_tokens").create_index([("jti", ASCENDING)], unique=True)
         self.collection("email_verification_tokens").create_index([("token", ASCENDING)], unique=True)
         self.collection("password_reset_tokens").create_index([("token", ASCENDING)], unique=True)
+        self.collection("two_step").create_index([("user_id", ASCENDING)], unique=True)
         self.collection("invitations").create_index([("token", ASCENDING)], unique=True)
         self.collection("invite_links").create_index([("token", ASCENDING)], unique=True)
         # Event and campaign slugs are unique per workspace (public URLs are /{workspace}/e/{slug}

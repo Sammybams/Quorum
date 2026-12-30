@@ -2,9 +2,9 @@
 
 import logging
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Request
 
-from .. import payments, schemas
+from .. import payments, schemas, two_step
 from ..database import MongoStore, get_db
 from ..email import send_payout_change_email
 from ..jobs import run_in_background
@@ -94,17 +94,20 @@ def check_bank_account(
 
 @router.put("", response_model=schemas.PayoutAccountOut)
 def set_payout_account(
+    request: Request,
     workspace_id: int,
     payload: schemas.PayoutAccountUpdate,
     db: MongoStore = Depends(get_db),
     membership=Depends(require_workspace_permission(MANAGE)),
 ):
-    # Whoever controls this controls the money, so an unlocked laptop isn't enough.
+    # Whoever controls this controls the money, so neither an unlocked laptop nor a stolen password is enough.
+    two_step.require_set_up(db, membership.user_id)
     _limit("payout-save", str(membership.user_id), 10)
     user = db.find_by_id("users", membership.user_id)
     if not user or not verify_password(payload.password, user.get("password_hash")):
         raise HTTPException(status_code=403, detail="That password isn't right.")
     bank, number, name = _verified(payload.bank_id, payload.account_number)
+    two_step.confirm(request, db, user, payload.code)  # last, so a mistake above doesn't use up the code
     workspace = db.find_by_id("workspaces", workspace_id)
     try:
         account = save_account(db, workspace, bank, number, name, user.id)
