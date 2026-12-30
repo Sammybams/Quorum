@@ -1,7 +1,9 @@
 """Checks for values people type, shared by the request schemas."""
 
 import re
+from datetime import datetime
 from urllib.parse import urlparse
+from zoneinfo import ZoneInfo
 
 _EMAIL = re.compile(r"[A-Za-z0-9.!#$%&'*+/=?^_`{|}~-]+@(?:[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?\.)+[A-Za-z]{2,}")
 _COMMON_PASSWORDS = {
@@ -55,3 +57,19 @@ def clean_image_link(value: str | None) -> str | None:
     """A web address, or the path of a cover uploaded to Quorum."""
     value = (value or "").strip()
     return value if re.fullmatch(r"/public/events/\d+/cover(\?v=\d+)?", value) else clean_web_link(value)
+
+
+def clean_meeting_time(value: str) -> str:
+    """The time on the clock where the meeting is, always written the same way so meetings sort by it."""
+    try:
+        return datetime.fromisoformat(value.strip().replace(" ", "T")).strftime("%Y-%m-%d %H:%M")
+    except ValueError:
+        raise ValueError("Choose a date and time") from None
+
+
+def clean_time_zone(value: str) -> str:
+    try:
+        ZoneInfo(value)
+    except (KeyError, ValueError, OSError):
+        return "Africa/Lagos"
+    return value

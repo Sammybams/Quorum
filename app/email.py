@@ -182,6 +182,33 @@ def send_password_reset_email(*, to_email: str, full_name: str, token: str) -> E
     )
 
 
+MEETING_EMAILS = {
+    "invite": ("Invitation", "You're invited to"),
+    "update": ("Updated", "The details changed for"),
+    "cancel": ("Cancelled", "This meeting is cancelled:"),
+}
+
+
+def send_meeting_email(
+    *, to_email: str, full_name: str, workspace_name: str, workspace_slug: str, meeting, when: str, kind: str, calendar: str
+) -> EmailResult:
+    if not email_configured():
+        return EmailResult(status="not_configured")
+
+    label, opening = MEETING_EMAILS[kind]
+    where = meeting.get("venue") or ("Online" if meeting.get("virtual_link") else "")
+    link = f"Join online: {meeting.virtual_link}" if meeting.get("virtual_link") and kind != "cancel" else ""
+    return _send_simple_email(
+        to_email=to_email,
+        subject=f"{label}: {meeting.title} ({when})",
+        intro=f"Hi {full_name}, {opening[0].lower()}{opening[1:]} {meeting.title}, {when}{f', {where}' if where else ''}.",
+        action_label="Open the meeting",
+        action_url=f"{_frontend_url()}/{workspace_slug}/meetings/{meeting.id}",
+        footer=" ".join(filter(None, [link, f"Sent by {workspace_name} on Quorum."])),
+        calendar=calendar,
+    )
+
+
 def _send_simple_email(
     *,
     to_email: str,
@@ -190,6 +217,7 @@ def _send_simple_email(
     action_label: str,
     action_url: str,
     footer: str,
+    calendar: str | None = None,
 ) -> EmailResult:
     from_email = os.getenv("SMTP_FROM_EMAIL", "")
     from_name = os.getenv("SMTP_FROM_NAME", "Quorum")
@@ -224,6 +252,9 @@ def _send_simple_email(
         """,
         subtype="html",
     )
+
+    if calendar:
+        message.add_attachment(calendar, subtype="calendar", filename="meeting.ics")
 
     try:
         _deliver(message)

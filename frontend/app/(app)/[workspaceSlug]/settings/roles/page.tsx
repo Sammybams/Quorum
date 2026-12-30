@@ -3,6 +3,7 @@
 import { FormEvent, useEffect, useState, use } from "react";
 
 import GrantCode from "@/components/grant-code";
+import { SkeletonLines } from "@/components/skeleton";
 import { apiGet, apiPatch, apiPost } from "@/lib/api";
 import { controlsMoney } from "@/lib/two-step";
 
@@ -157,7 +158,7 @@ export default function RolesPage(props: { params: Promise<{ workspaceSlug: stri
             <h2>Workspace roles</h2>
           </div>
           {loading ? (
-            <p className="empty-block">Loading roles...</p>
+            <SkeletonLines lines={5} label="Loading roles" />
           ) : (
             <div className="role-list">
               {roles.map((role) => (

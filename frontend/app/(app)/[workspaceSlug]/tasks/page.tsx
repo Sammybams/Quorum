@@ -1,4 +1,5 @@
 import Pager from "@/components/pager";
+import { shortDay, taskStatus, words } from "@/lib/labels";
 import { pageNumber, pageQuery, PAGE_SIZE, type Page } from "@/lib/paging";
 import { serverApiGet } from "@/lib/server-api";
 
@@ -57,10 +58,12 @@ export default async function TasksPage(
                 {tasks.map((task) => (
                   <tr key={task.id}>
                     <td>{task.title}</td>
-                    <td>{task.assigned_to_name || "-"}</td>
-                    <td>{task.due_date || "-"}</td>
-                    <td>{task.priority}</td>
-                    <td>{task.status}</td>
+                    <td>{task.assigned_to_name || "Nobody yet"}</td>
+                    <td>{shortDay(task.due_date) || "No date"}</td>
+                    <td>{words(task.priority)}</td>
+                    <td>
+                      <span className={`status-pill plain ${taskStatus(task.status).tone}`}>{taskStatus(task.status).label}</span>
+                    </td>
                   </tr>
                 ))}
               </tbody>

@@ -32,9 +32,11 @@ import uvicorn  # noqa: E402
 
 from app import payments, rbac, two_step  # noqa: E402
 from app.main import app  # noqa: E402
-from app.routers import payouts  # noqa: E402
+from app.routers import integrations, payouts  # noqa: E402
 
 rbac.DEMO_BLOCKED.clear()  # the pictures show things the public demo switches off
+if "--as-demo" not in sys.argv:
+    integrations._in_demo = lambda membership: False
 payments.resolve_account_name = lambda bank_code, account_number: "ENGINEERING FACULTY COUNCIL"
 payments.create_subaccount = lambda **kwargs: "ACCT_demo"
 payments.list_banks = lambda: [{"id": 1, "name": "Guaranty Trust Bank", "code": "058"}, {"id": 2, "name": "Zenith Bank", "code": "057"}]

@@ -16,7 +16,7 @@ from .utils.urls import app_base_url, event_path
 logger = logging.getLogger(__name__)
 
 # Bump when the content below changes, so an existing demo picks it up on its next visit.
-CONTENT_VERSION = 1
+CONTENT_VERSION = 2
 
 # (name, level, dues: paid / pending / unpaid)
 PEOPLE = [
@@ -79,6 +79,9 @@ MEETINGS = {
         ["Sponsor pipeline", "Volunteer rota", "Hall inspection report", "Final timetable"]),
     "Mid-Session General Meeting": ("general", 12, "16:00", "ETF Lecture Theatre",
         ["President's update", "Financial report", "Open questions", "Any other business"]),
+    # Held already, with no minutes yet: a place to try the AI draft.
+    "Volunteer Leads Check-in": ("committee", -2, "13:00", "Faculty Foyer",
+        ["Sign-ups so far", "Shift gaps", "Briefing on Sunday"]),
 }
 
 # Tasks the planning meeting produced (created by the seed): days until due, status.
@@ -308,9 +311,16 @@ def _move_dates(db: MongoStore, wid: int, now: datetime) -> None:
             "delivery_count": {"all_members": 24, "dues_defaulters": 7, "general_members": 22}[audience] if sent else 0,
         }))
     _write(db, "announcements", posts)
+    members = db.find_many("workspace_members", {"workspace_id": wid, "is_demo": True, "status": "active"}, sort=[("id", 1)], limit=7)
+    exco = [member.id for member in members]
     _write(db, "meetings", [
-        ({"workspace_id": wid, "title": "Engineering Week Planning Council"}, {"scheduled_for": on(-5, "17:00"), "created_at": ago(8)}),
-        *(({"workspace_id": wid, "title": title}, {"scheduled_for": on(day, time), "status": "scheduled", "created_at": ago(3)})
+        ({"workspace_id": wid, "title": "Engineering Week Planning Council"},
+         {"scheduled_for": on(-5, "17:00"), "created_at": ago(8), "duration_minutes": 90, "status": "completed", "invitee_member_ids": exco}),
+        *(({"workspace_id": wid, "title": title}, {
+            "scheduled_for": on(day, time), "status": "scheduled", "created_at": ago(3), "duration_minutes": 60,
+            "invite_members": _kind == "general", "invitee_member_ids": [] if _kind == "general" else exco,
+            "virtual_link": "https://meet.google.com/efc-demo-week" if _kind == "executive" else None,
+        })
           for title, (_kind, day, time, _venue, _agenda) in MEETINGS.items()),
     ])
     planning = db.find_one("meetings", {"workspace_id": wid, "title": "Engineering Week Planning Council"})

@@ -9,10 +9,14 @@ from fastapi.responses import RedirectResponse
 
 from .. import schemas
 from ..database import MongoStore, get_db
-from ..rbac import require_workspace_permission
+from ..email import email_configured
+from ..meeting_invites import google_accounts, own_provider
+from ..rbac import DEMO_MESSAGE, require_workspace_permission
 from ..security import create_signed_token, decode_signed_token
 from ..services.google import (
+    GOOGLE_CALENDAR_EVENTS_SCOPE,
     GOOGLE_SCOPES,
+    OWN_ACCOUNT_SCOPES,
     GoogleIntegrationError,
     build_google_authorization_url,
     calendar_available,
@@ -20,6 +24,7 @@ from ..services.google import (
     gmail_send_available,
     get_google_profile,
     google_configured,
+    google_scope_set,
     store_google_tokens,
 )
 from ..services.fireflies import FirefliesError, list_fireflies_transcripts, verify_fireflies_key
@@ -29,6 +34,7 @@ from ..services.ai import ai_configured, ai_usage_summary, credits_for, owner_em
 
 router = APIRouter(prefix="/workspaces/{workspace_id}/integrations", tags=["integrations"])
 callback_router = APIRouter(tags=["integrations"])
+OWN_GOOGLE = "google_own_account"  # keeps these sign-ins from being used to connect the shared account
 
 
 def _frontend_base() -> str:
@@ -172,16 +178,22 @@ def ai_status(
 def integration_status(
     workspace_id: int,
     db: MongoStore = Depends(get_db),
-    _membership=Depends(require_workspace_permission("meetings.view")),
+    membership=Depends(require_workspace_permission("meetings.view")),
 ):
     google = db.find_one("integrations", {"workspace_id": workspace_id, "provider": "google_workspace"})
     fireflies = db.find_one("integrations", {"workspace_id": workspace_id, "provider": "fireflies"})
     google_connected = bool(google and google.get("status") == "connected")
+    mine = google_accounts(db, workspace_id, membership.user_id).get("mine")
     return schemas.IntegrationStatusOut(
         google_connected=google_connected,
         google_calendar=calendar_available(google),
         google_email=google.get("connected_email") if google_connected else None,
         fireflies_connected=bool(fireflies and fireflies.get("status") == "connected"),
+        my_google_calendar=calendar_available(mine),
+        my_google_email=mine.get("connected_email") if mine else None,
+        can_connect_google=google_configured() and not _in_demo(membership),
+        is_demo=_in_demo(membership),
+        email_invites=email_configured(),
     )
 
 
@@ -225,11 +237,15 @@ def google_oauth_callback(code: str | None = None, state: str | None = None, err
     if not state:
         raise HTTPException(status_code=400, detail="Missing OAuth state.")
     state_payload = decode_signed_token(state, expected_type="google_oauth")
-    if not state_payload:
+    own = None if state_payload else decode_signed_token(state, expected_type=OWN_GOOGLE)
+    if not state_payload and not own:
         raise HTTPException(status_code=400, detail="Invalid OAuth state.")
 
-    workspace_slug = state_payload.get("workspace_slug") or ""
-    redirect_base = f"{_frontend_base()}/{workspace_slug}/settings/integrations"
+    workspace_slug = (state_payload or own).get("workspace_slug") or ""
+    page = "settings/integrations"
+    if own:
+        page = f"meetings/{own['meeting_id']}/edit" if own.get("meeting_id") else "meetings/new"
+    redirect_base = f"{_frontend_base()}/{workspace_slug}/{page}"
     if error:
         return RedirectResponse(url=f"{redirect_base}?provider=google_workspace&status=error&message={quote(error)}", status_code=302)
     if not code:
@@ -261,10 +277,14 @@ def complete_google_oauth(
     except GoogleIntegrationError as exc:
         raise HTTPException(status_code=400, detail=str(exc)[:180]) from exc
 
-    existing = db.find_one("integrations", {"workspace_id": workspace_id, "provider": "google_workspace"})
+    return _google_integration_out(workspace_id, _keep_google_account(db, workspace_id, "google_workspace", tokens, profile))
+
+
+def _keep_google_account(db: MongoStore, workspace_id: int, provider: str, tokens, profile):
+    existing = db.find_one("integrations", {"workspace_id": workspace_id, "provider": provider})
     values = {
         "workspace_id": workspace_id,
-        "provider": "google_workspace",
+        "provider": provider,
         "status": "connected",
         "connected_email": profile.email,
         "connected_name": profile.name,
@@ -279,8 +299,73 @@ def complete_google_oauth(
     previous_refresh = integration.get("refresh_token")
     integration.update(values)
     store_google_tokens(integration, tokens.access_token, tokens.refresh_token or previous_refresh)
-    if existing:
-        db.save("integrations", integration)
-    else:
-        db.insert("integrations", integration)
-    return _google_integration_out(workspace_id, integration)
+    return db.save("integrations", integration) if existing else db.insert("integrations", integration)
+
+
+# ---- A person's own Google account, for scheduling meetings from their own calendar ----
+
+
+def _in_demo(membership) -> bool:
+    return bool(membership.get("is_demo"))
+
+
+def _refuse_in_demo(membership) -> None:
+    if _in_demo(membership):  # everyone in the demo is the same person, so they'd all be using that account
+        raise HTTPException(status_code=403, detail=DEMO_MESSAGE)
+
+
+@router.post("/google/mine/start", response_model=schemas.GoogleOAuthStartOut)
+def start_own_google(
+    workspace_id: int,
+    payload: schemas.OwnGoogleStart,
+    db: MongoStore = Depends(get_db),
+    membership=Depends(require_workspace_permission("meetings.manage")),
+):
+    _refuse_in_demo(membership)
+    if not google_configured():
+        raise HTTPException(status_code=400, detail="Google sign-in isn't available on this Quorum server yet.")
+    state = create_signed_token(
+        str(workspace_id),
+        900,
+        {
+            "type": OWN_GOOGLE,
+            "workspace_id": workspace_id,
+            "workspace_slug": db.find_by_id("workspaces", workspace_id).slug,
+            "user_id": membership.user_id,
+            "meeting_id": payload.meeting_id,
+        },
+    )
+    return schemas.GoogleOAuthStartOut(authorization_url=build_google_authorization_url(state=state, scopes=OWN_ACCOUNT_SCOPES))
+
+
+@router.post("/google/mine/complete", response_model=schemas.AuthStatusResponse)
+def complete_own_google(
+    workspace_id: int,
+    payload: schemas.GoogleOAuthComplete,
+    db: MongoStore = Depends(get_db),
+    membership=Depends(require_workspace_permission("meetings.manage")),
+):
+    """Finish connecting someone's own account, only for the person who started it (see complete_google_oauth)."""
+    _refuse_in_demo(membership)
+    state = decode_signed_token(payload.state, expected_type=OWN_GOOGLE)
+    if not state or state.get("workspace_id") != workspace_id or state.get("user_id") != membership.user_id:
+        raise HTTPException(status_code=400, detail="That Google sign-in has expired or was started by someone else. Try connecting again.")
+    try:
+        tokens = exchange_google_code(code=payload.code)
+        if GOOGLE_CALENDAR_EVENTS_SCOPE not in google_scope_set(tokens.scope):
+            raise HTTPException(status_code=400, detail="Google didn't allow calendar access. Connect again and tick the calendar box.")
+        profile = get_google_profile(access_token=tokens.access_token)
+    except GoogleIntegrationError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)[:180]) from exc
+    _keep_google_account(db, workspace_id, own_provider(membership.user_id), tokens, profile)
+    return schemas.AuthStatusResponse(message=f"{profile.email or 'Your Google account'} is connected.")
+
+
+@router.delete("/google/mine", response_model=schemas.AuthStatusResponse)
+def disconnect_own_google(
+    workspace_id: int,
+    db: MongoStore = Depends(get_db),
+    membership=Depends(require_workspace_permission("meetings.manage")),
+):
+    db.delete_one("integrations", {"workspace_id": workspace_id, "provider": own_provider(membership.user_id)})
+    return schemas.AuthStatusResponse(message="Your Google account is disconnected.")

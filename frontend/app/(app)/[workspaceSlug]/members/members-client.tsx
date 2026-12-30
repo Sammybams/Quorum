@@ -8,6 +8,7 @@ import GrantCode from "@/components/grant-code";
 import { GoogleMark } from "@/components/google-button";
 import Pager from "@/components/pager";
 import { apiDelete, apiDownload, apiGet, apiPost } from "@/lib/api";
+import { words } from "@/lib/labels";
 import type { Page } from "@/lib/paging";
 import { controlsMoney } from "@/lib/two-step";
 
@@ -341,7 +342,7 @@ export default function MembersClient({
                   </span>
                 </div>
                 <span className={`status-pill ${DELIVERY_PILL[invitation.email_delivery_status || ""] || "pending"}`}>
-                  {invitation.status}
+                  {words(invitation.status)}
                 </span>
                 {invitation.token ? (
                   <button type="button" className="btn-secondary" onClick={() => copyDirectInvite(invitation)}>

@@ -4,10 +4,11 @@ import logging
 import base64
 import json
 import os
+import uuid
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from email.message import EmailMessage
-from urllib.parse import urlencode
+from urllib.parse import quote, urlencode
 from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
 
@@ -40,8 +41,14 @@ GOOGLE_SCOPES = [
 ]
 
 
+# Someone connecting their own account to schedule meetings isn't asked to let Quorum send email as them.
+OWN_ACCOUNT_SCOPES = [scope for scope in GOOGLE_SCOPES if scope != GOOGLE_GMAIL_SEND_SCOPE]
+
+
 class GoogleIntegrationError(RuntimeError):
-    pass
+    def __init__(self, message: str, status: int | None = None):
+        super().__init__(message)
+        self.status = status
 
 
 @dataclass
@@ -82,7 +89,7 @@ def google_redirect_uri() -> str:
     return f"{backend_base.rstrip('/')}{api_prefix}/integrations/google/callback"
 
 
-def build_google_authorization_url(*, state: str) -> str:
+def build_google_authorization_url(*, state: str, scopes: list[str] = GOOGLE_SCOPES) -> str:
     if not google_configured():
         raise GoogleIntegrationError("Google OAuth is not configured.")
     query = urlencode(
@@ -90,7 +97,7 @@ def build_google_authorization_url(*, state: str) -> str:
             "client_id": os.getenv("GOOGLE_CLIENT_ID"),
             "redirect_uri": google_redirect_uri(),
             "response_type": "code",
-            "scope": " ".join(GOOGLE_SCOPES),
+            "scope": " ".join(scopes),
             "access_type": "offline",
             "include_granted_scopes": "true",
             "prompt": "consent",
@@ -261,26 +268,17 @@ def create_calendar_event(
     duration_minutes: int,
     time_zone: str,
     attendee_emails: list[str],
+    location: str = "",
     with_meet: bool = True,
 ) -> GoogleCalendarEvent:
     """Create an event on the connected account's primary calendar, optionally with a Meet link.
 
     Google emails the invite to every attendee (sendUpdates=all).
     """
-    import uuid
-
-    end = start + timedelta(minutes=duration_minutes)
-    body: dict = {
-        "summary": title,
-        "description": description,
-        "start": {"dateTime": start.strftime("%Y-%m-%dT%H:%M:%S"), "timeZone": time_zone},
-        "end": {"dateTime": end.strftime("%Y-%m-%dT%H:%M:%S"), "timeZone": time_zone},
-        "attendees": [{"email": email} for email in attendee_emails],
-    }
+    body = _event_body(title, description, start, duration_minutes, time_zone, location)
+    body["attendees"] = [{"email": email} for email in attendee_emails]
     if with_meet:
-        body["conferenceData"] = {
-            "createRequest": {"requestId": uuid.uuid4().hex, "conferenceSolutionKey": {"type": "hangoutsMeet"}}
-        }
+        body["conferenceData"] = _new_meet_link()
     query = urlencode({"conferenceDataVersion": 1 if with_meet else 0, "sendUpdates": "all" if attendee_emails else "none"})
     data = _google_request(
         f"https://www.googleapis.com/calendar/v3/calendars/primary/events?{query}",
@@ -288,13 +286,79 @@ def create_calendar_event(
         data=json.dumps(body).encode("utf-8"),
         headers={"Authorization": f"Bearer {access_token}", "Content-Type": "application/json"},
     )
-    conference = data.get("conferenceData") or {}
+    return _event_out(data)
+
+
+def _event_body(title: str, description: str, start: datetime, duration_minutes: int, time_zone: str, location: str) -> dict:
+    end = start + timedelta(minutes=duration_minutes)
+    return {
+        "summary": title,
+        "description": description,
+        "location": location,
+        "start": {"dateTime": start.strftime("%Y-%m-%dT%H:%M:%S"), "timeZone": time_zone},
+        "end": {"dateTime": end.strftime("%Y-%m-%dT%H:%M:%S"), "timeZone": time_zone},
+    }
+
+
+def _new_meet_link() -> dict:
+    return {"createRequest": {"requestId": uuid.uuid4().hex, "conferenceSolutionKey": {"type": "hangoutsMeet"}}}
+
+
+def _event_out(data: dict) -> GoogleCalendarEvent:
     return GoogleCalendarEvent(
         event_id=data["id"],
         html_link=data.get("htmlLink"),
         meet_link=data.get("hangoutLink"),
-        meeting_code=conference.get("conferenceId"),
+        meeting_code=(data.get("conferenceData") or {}).get("conferenceId"),
     )
+
+
+def update_calendar_event(
+    *,
+    access_token: str,
+    event_id: str,
+    title: str,
+    description: str,
+    start: datetime,
+    duration_minutes: int,
+    time_zone: str,
+    attendee_emails: list[str],
+    previous_emails: list[str],
+    location: str = "",
+    with_meet: bool = True,
+) -> GoogleCalendarEvent:
+    """Change an event Quorum created. Replies people already gave are kept, and so is anyone added in Google itself."""
+    url = f"https://www.googleapis.com/calendar/v3/calendars/primary/events/{quote(event_id, safe='')}"
+    headers = {"Authorization": f"Bearer {access_token}", "Content-Type": "application/json"}
+    current = _google_request(url, headers=headers)
+    wanted, previous = set(attendee_emails), set(previous_emails)
+    kept = [
+        person for person in current.get("attendees") or []
+        if (address := (person.get("email") or "").lower()) in wanted or address not in previous or address.endswith("@fireflies.ai")
+    ]
+    already = {(person.get("email") or "").lower() for person in kept}
+    body = _event_body(title, description, start, duration_minutes, time_zone, location)
+    body["attendees"] = kept + [{"email": email} for email in attendee_emails if email not in already]
+    if with_meet and not current.get("conferenceData"):
+        body["conferenceData"] = _new_meet_link()
+    elif not with_meet and current.get("conferenceData"):
+        body["conferenceData"] = None
+    everyone = bool(body["attendees"] or current.get("attendees"))
+    query = urlencode({"conferenceDataVersion": 1, "sendUpdates": "all" if everyone else "none"})
+    return _event_out(_google_request(f"{url}?{query}", method="PATCH", data=json.dumps(body).encode("utf-8"), headers=headers))
+
+
+def delete_calendar_event(*, access_token: str, event_id: str) -> None:
+    """Take an event off the calendar; Google tells everyone invited. Already gone counts as done."""
+    try:
+        _google_request(
+            f"https://www.googleapis.com/calendar/v3/calendars/primary/events/{quote(event_id, safe='')}?sendUpdates=all",
+            method="DELETE",
+            headers={"Authorization": f"Bearer {access_token}"},
+        )
+    except GoogleIntegrationError as exc:
+        if exc.status not in {404, 410}:
+            raise
 
 
 def meet_space_name_for_code(*, access_token: str, meeting_code: str) -> str | None:
@@ -370,10 +434,10 @@ def _google_request(url: str, *, method: str = "GET", data: bytes | None = None,
             raw = response.read().decode("utf-8")
     except HTTPError as exc:
         detail = exc.read().decode("utf-8", errors="replace")
-        raise GoogleIntegrationError(_friendly_google_error(exc.code, detail)) from exc
+        raise GoogleIntegrationError(_friendly_google_error(exc.code, detail), exc.code) from exc
     except (URLError, TimeoutError) as exc:
         raise GoogleIntegrationError("Could not reach Google. Try again in a moment.") from exc
-    return json.loads(raw)
+    return json.loads(raw) if raw.strip() else {}
 
 
 def _friendly_google_error(status: int, detail: str) -> str:
