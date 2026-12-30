@@ -4,7 +4,6 @@ import { FormEvent, ReactNode, useState } from "react";
 import { useEffect } from "react";
 
 import { apiGet, apiPatch, apiPost } from "@/lib/api";
-import type { Page } from "@/lib/paging";
 
 type Workspace = { id: number; slug: string; name: string };
 type Role = { id: number; name: string };
@@ -28,12 +27,43 @@ type Announcement = {
   updated_at: string;
 };
 
+const AUDIENCES: Record<string, { label: string; icon: string; tone: string }> = {
+  all_members: { label: "All members", icon: "groups", tone: "blue" },
+  admins: { label: "Admins only", icon: "shield_person", tone: "violet" },
+  general_members: { label: "General members", icon: "group", tone: "green" },
+  paid_members: { label: "Members who have paid", icon: "paid", tone: "green" },
+  dues_defaulters: { label: "Members who owe dues", icon: "payments", tone: "amber" },
+  roles: { label: "Specific roles", icon: "badge", tone: "violet" },
+  levels: { label: "Specific levels", icon: "school", tone: "violet" },
+};
+
+const ZONE = "Africa/Lagos";
+
+/** The server sends UTC times without saying so. */
+function toDate(value: string) {
+  return new Date(/Z|[+-]\d\d:\d\d$/.test(value) ? value : `${value}Z`);
+}
+
+function dayAndTime(value: string) {
+  const options = { timeZone: ZONE, weekday: "short", day: "numeric", month: "short", hour: "numeric", minute: "2-digit", hour12: true } as const;
+  return toDate(value).toLocaleString("en-GB", options);
+}
+
+function whenPosted(value: string) {
+  const date = toDate(value);
+  const day = (moment: Date) => Date.parse(moment.toLocaleDateString("en-CA", { timeZone: ZONE }));
+  const days = Math.round((day(new Date()) - day(date)) / 86_400_000);
+  if (days === 0) return `Today, ${date.toLocaleTimeString("en-GB", { timeZone: ZONE, hour: "numeric", minute: "2-digit", hour12: true })}`;
+  if (days === 1) return "Yesterday";
+  if (days > 1 && days < 7) return `${days} days ago`;
+  return date.toLocaleDateString("en-GB", { timeZone: ZONE, day: "numeric", month: "long", year: "numeric" });
+}
+
 export default function AnnouncementsClient({
   workspace,
   initialAnnouncements,
   initialTotal,
   initialArchivedCount,
-  pageQuery,
   pager,
 }: {
   workspace: Workspace;
@@ -41,8 +71,6 @@ export default function AnnouncementsClient({
   initialAnnouncements: Announcement[];
   initialTotal: number;
   initialArchivedCount: number;
-  /** `limit=…&offset=…` for the page being shown, to reload it. */
-  pageQuery: string;
   pager?: ReactNode;
 }) {
   const [announcements, setAnnouncements] = useState(initialAnnouncements);
@@ -146,25 +174,6 @@ export default function AnnouncementsClient({
     }
   }
 
-  async function processScheduled() {
-    setLoading(true);
-    setError(null);
-    try {
-      await apiPost<{ message: string }, Record<string, never>>(`/workspaces/${workspace.id}/announcements/process-scheduled`, {});
-      const [current, archived] = await Promise.all([
-        apiGet<Page<Announcement>>(`/workspaces/${workspace.id}/announcements?${pageQuery}`),
-        apiGet<Page<Announcement>>(`/workspaces/${workspace.id}/announcements?archived=true&limit=1`),
-      ]);
-      setAnnouncements(current.items);
-      setTotal(current.total);
-      setArchivedCount(archived.total);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Unable to process scheduled announcements.");
-    } finally {
-      setLoading(false);
-    }
-  }
-
   function toggleChannel(channel: string, checked: boolean) {
     setChannels((current) => {
       if (checked) {
@@ -179,77 +188,120 @@ export default function AnnouncementsClient({
     setSelectedRoleIds((current) => (checked ? [...current, roleId] : current.filter((item) => item !== roleId)));
   }
 
-  const visibleAnnouncements = announcements.filter((announcement) => announcement.status !== "archived");
+  const current = announcements.filter((item) => item.status !== "archived");
+  const groups = [
+    { title: "Pinned", items: current.filter((item) => item.status === "published" && item.is_pinned) },
+    { title: "Recent", items: current.filter((item) => item.status === "published" && !item.is_pinned) },
+    { title: "Not sent yet", items: current.filter((item) => item.status !== "published") },
+  ].filter((group) => group.items.length);
+
+  function post(item: Announcement) {
+    const audience = AUDIENCES[item.audience || "all_members"] || AUDIENCES.all_members;
+    const sent = item.status === "published";
+    const reach = item.delivery_count || 0;
+    return (
+      <article key={item.id} className={`post-card ${item.is_pinned && sent ? "is-pinned" : ""} ${sent ? "" : "is-unsent"}`}>
+        <span className={`dash-feed-icon post-icon tone-${sent ? audience.tone : "slate"}`} aria-hidden="true">
+          <span className="material-symbols-outlined">
+            {item.status === "scheduled" ? "schedule" : sent ? audience.icon : "edit_note"}
+          </span>
+        </span>
+        <div className="post-main">
+          <h3>{item.title}</h3>
+          <p className="post-byline" suppressHydrationWarning>
+            {sent
+              ? whenPosted(item.published_at || item.created_at)
+              : item.status === "scheduled" && item.scheduled_for
+                ? `Goes out ${dayAndTime(item.scheduled_for)}`
+                : "Draft"}
+          </p>
+          <p className="post-body">{item.body}</p>
+          <ul className="post-facts">
+            <li>
+              <span className="material-symbols-outlined" aria-hidden="true">
+                visibility
+              </span>
+              {audience.label}
+            </li>
+            {sent ? (
+              <li>
+                <span className="material-symbols-outlined" aria-hidden="true">
+                  send
+                </span>
+                Sent to {reach} {reach === 1 ? "person" : "people"}
+                {item.channels?.includes("email") ? ", in app and by email" : ", in app"}
+              </li>
+            ) : null}
+          </ul>
+        </div>
+        <div className="post-actions">
+          {sent ? (
+            <button
+              type="button"
+              className="btn-ghost"
+              disabled={loading}
+              aria-label={`${item.is_pinned ? "Unpin" : "Pin"} ${item.title}`}
+              onClick={() => updateAnnouncement(item.id, { is_pinned: !item.is_pinned })}
+            >
+              {item.is_pinned ? "Unpin" : "Pin"}
+            </button>
+          ) : (
+            <button
+              type="button"
+              className="btn-ghost"
+              disabled={loading}
+              aria-label={`Publish ${item.title} now`}
+              onClick={() => updateAnnouncement(item.id, { status: "published" })}
+            >
+              Publish now
+            </button>
+          )}
+          <button
+            type="button"
+            className="btn-ghost"
+            disabled={loading}
+            aria-label={`Archive ${item.title}`}
+            onClick={() => updateAnnouncement(item.id, { status: "archived" })}
+          >
+            Archive
+          </button>
+        </div>
+      </article>
+    );
+  }
 
   return (
     <section className="page-stack">
-      <header className="page-head row">
-        <div>
-          <p className="eyebrow">Announcements</p>
-          <h1>Member updates</h1>
-          <p>
-            {workspace.name} · {total} visible · {archivedCount} archived
-          </p>
-        </div>
-        <button type="button" className="btn-secondary" onClick={processScheduled} disabled={loading}>
-          Process scheduled
-        </button>
+      <header className="page-head">
+        <p className="eyebrow">{workspace.name}</p>
+        <h1>Announcements</h1>
+        <p>
+          {total} current{archivedCount ? ` · ${archivedCount} archived` : ""}
+        </p>
       </header>
 
       {error ? <p className="form-error">{error}</p> : null}
 
       <section className="content-grid">
-        <article className="panel-card">
-          <div className="card-head compact">
-            <h2>Published feed</h2>
-            <span className="status-pill">{total} updates</span>
-          </div>
-          {visibleAnnouncements.length === 0 ? (
-            <div className="empty-state">
+        <div className="post-feed">
+          {groups.length === 0 ? (
+            <article className="panel-card empty-state">
               <span className="material-symbols-outlined" aria-hidden="true">
                 campaign
               </span>
               <h2>No announcements yet</h2>
-              <p>Publish a member update and it will appear on the dashboard and public portal.</p>
-            </div>
+              <p>Publish one and it will appear on the dashboard and your public page.</p>
+            </article>
           ) : (
-            <div className="activity-list">
-              {visibleAnnouncements.map((announcement) => (
-                <div key={announcement.id} className="activity-item">
-                  <div>
-                    <h3>{announcement.title}</h3>
-                    <p>{announcement.body}</p>
-                    <p className="muted-copy">
-                      Audience: {(announcement.audience || "all_members").replaceAll("_", " ")} · Delivered: {announcement.delivery_count || 0}
-                    </p>
-                  </div>
-                  <div className="activity-meta">
-                    <span>{announcement.is_pinned ? "Pinned" : announcement.status}</span>
-                    <button
-                      type="button"
-                      className="btn-secondary"
-                      disabled={loading}
-                      onClick={() =>
-                        updateAnnouncement(announcement.id, { is_pinned: !announcement.is_pinned })
-                      }
-                    >
-                      {announcement.is_pinned ? "Unpin" : "Pin"}
-                    </button>
-                    <button
-                      type="button"
-                      className="btn-ghost"
-                      disabled={loading}
-                      onClick={() => updateAnnouncement(announcement.id, { status: "archived" })}
-                    >
-                      Archive
-                    </button>
-                  </div>
-                </div>
-              ))}
-            </div>
+            groups.map((group) => (
+              <section key={group.title} className="post-group">
+                <h2>{group.title}</h2>
+                {group.items.map(post)}
+              </section>
+            ))
           )}
           {pager}
-        </article>
+        </div>
 
         <aside className="panel-card">
           <div className="card-head compact">
@@ -261,11 +313,11 @@ export default function AnnouncementsClient({
               <input value={title} onChange={(event) => setTitle(event.target.value)} required />
             </label>
             <label>
-              Body
-              <textarea value={body} onChange={(event) => setBody(event.target.value)} required />
+              Message
+              <textarea rows={6} value={body} onChange={(event) => setBody(event.target.value)} required />
             </label>
             <label>
-              Status
+              When
               <span className="select-shell">
                 <select value={status} onChange={(event) => setStatus(event.target.value)}>
                   <option value="published">Publish now</option>
@@ -284,14 +336,14 @@ export default function AnnouncementsClient({
               </label>
             ) : null}
             <label>
-              Audience
+              Who should see it
               <span className="select-shell">
                 <select value={audience} onChange={(event) => setAudience(event.target.value)}>
                   <option value="all_members">All members</option>
                   <option value="admins">Admins only</option>
                   <option value="general_members">General members</option>
-                  <option value="paid_members">Paid members</option>
-                  <option value="dues_defaulters">Dues defaulters</option>
+                  <option value="paid_members">Members who have paid</option>
+                  <option value="dues_defaulters">Members who owe dues</option>
                   <option value="roles">Specific roles</option>
                   <option value="levels">Specific levels</option>
                 </select>
@@ -332,7 +384,7 @@ export default function AnnouncementsClient({
                 checked={isPinned}
                 onChange={(event) => setIsPinned(event.target.checked)}
               />
-              Pin on dashboard and portal
+              Pin to the top
             </label>
             <button type="submit" className="btn-primary" disabled={loading}>
               {status === "scheduled" ? "Schedule" : status === "draft" ? "Save draft" : "Publish"}

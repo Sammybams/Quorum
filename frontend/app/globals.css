@@ -2807,6 +2807,7 @@ select:-webkit-autofill {
 }
 
 .stitch-hero {
+  align-items: center;
   display: grid;
   gap: 34px;
   grid-template-columns: 1.05fr 0.95fr;
@@ -3030,14 +3031,22 @@ select:-webkit-autofill {
   padding: 14px 16px;
 }
 
+/* minmax(0, …) lets a wide table scroll inside its card instead of stretching the page. */
 .report-section {
   display: grid;
   gap: 12px;
+  grid-template-columns: minmax(0, 1fr);
 }
 
 .report-category-grid {
   display: grid;
   gap: 18px;
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.report-category-card .data-table,
+.print-scorecard-table .data-table {
+  min-width: 460px;
 }
 
 .report-category-card,
@@ -3064,7 +3073,7 @@ select:-webkit-autofill {
 
 @media (max-width: 960px) {
   .report-layout {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
   }
 
   .report-builder-card {
@@ -3109,6 +3118,7 @@ select:-webkit-autofill {
   border-radius: 28px;
   display: grid;
   gap: 20px;
+  grid-template-columns: minmax(0, 1fr);
   padding: 32px;
 }
 
@@ -3138,6 +3148,7 @@ select:-webkit-autofill {
 .print-block {
   display: grid;
   gap: 14px;
+  grid-template-columns: minmax(0, 1fr);
 }
 
 .print-section-head {
@@ -3262,16 +3273,16 @@ select:-webkit-autofill {
 
 .stitch-app-window-body {
   display: grid;
-  grid-template-columns: 110px minmax(0, 1fr);
-  min-height: 360px;
+  grid-template-columns: 116px minmax(0, 1fr);
 }
 
 .stitch-app-nav {
   background: var(--surface-low);
   border-right: 1px solid var(--outline);
-  display: grid;
-  gap: 8px;
-  padding: 18px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 16px 12px;
 }
 
 .stitch-app-nav span {
@@ -3288,13 +3299,15 @@ select:-webkit-autofill {
 
 .stitch-app-main {
   display: grid;
-  gap: 16px;
-  padding: 18px;
+  align-content: start;
+  gap: 12px;
+  min-width: 0;
+  padding: 16px;
 }
 
 .stitch-app-stats {
   display: grid;
-  gap: 12px;
+  gap: 8px;
   grid-template-columns: repeat(3, minmax(0, 1fr));
 }
 
@@ -3302,44 +3315,57 @@ select:-webkit-autofill {
 .stitch-preview-stats div {
   background: var(--surface-low);
   border: 1px solid var(--outline);
-  border-radius: 18px;
-  display: grid;
-  gap: 4px;
-  padding: 14px;
+  border-radius: 14px;
+  /* Numbers line up along the bottom, even when one label needs two lines. */
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  justify-content: space-between;
+  min-width: 0;
+  padding: 12px;
 }
 
 .stitch-app-stats article small,
 .stitch-preview-stats small {
   font-size: 10px;
   font-weight: 700;
+  line-height: 1.3;
+  overflow-wrap: anywhere;
   text-transform: uppercase;
 }
 
 .stitch-app-stats article strong,
 .stitch-preview-stats strong {
   font-size: 1.15rem;
+  line-height: 1.2;
 }
 
 .stitch-app-panels {
   display: grid;
-  gap: 14px;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
 }
 
 .stitch-app-panel {
   background: var(--surface-low);
   border: 1px solid var(--outline);
-  border-radius: 20px;
+  border-radius: 14px;
   display: grid;
-  gap: 14px;
-  padding: 16px;
+  gap: 12px;
+  min-width: 0;
+  padding: 14px;
 }
 
 .stitch-app-panel-head {
-  align-items: flex-start;
+  align-items: baseline;
   display: flex;
-  gap: 8px;
+  flex-wrap: wrap;
+  gap: 2px 8px;
   justify-content: space-between;
+}
+
+.stitch-app-panel-head span {
+  font-size: 12px;
+  white-space: nowrap;
 }
 
 .stitch-progress-track {
@@ -3386,6 +3412,19 @@ select:-webkit-autofill {
   width: 9px;
 }
 
+.stitch-app-panel ul {
+  gap: 6px;
+}
+
+.stitch-app-panel li {
+  font-size: 13px;
+}
+
+.stitch-app-panel li::before {
+  height: 7px;
+  width: 7px;
+}
+
 .stitch-bars,
 .stitch-mini-chart {
   align-items: flex-end;
@@ -3395,10 +3434,15 @@ select:-webkit-autofill {
   margin: 20px 0;
 }
 
+.stitch-mini-chart {
+  height: 56px;
+  margin: 0;
+}
+
 .stitch-bars span,
 .stitch-mini-chart span {
   background: var(--primary-container);
-  border-radius: 999px 999px 0 0;
+  border-radius: 6px 6px 0 0;
   flex: 1;
 }
 
@@ -3510,6 +3554,7 @@ select:-webkit-autofill {
 }
 
 .stitch-preview-card {
+  align-content: start;
   border: 1px solid var(--outline);
   display: grid;
   gap: 16px;
@@ -3522,7 +3567,7 @@ select:-webkit-autofill {
 
 .stitch-preview-stats {
   display: grid;
-  gap: 12px;
+  gap: 8px;
   grid-template-columns: repeat(3, minmax(0, 1fr));
 }
 
@@ -3651,6 +3696,42 @@ select:-webkit-autofill {
   padding: 6px 10px;
 }
 
+@media (max-width: 900px) {
+  .portal-grid,
+  .settings-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .settings-editor-card {
+    position: static;
+  }
+}
+
+@media (max-width: 640px) {
+  .print-report-page {
+    border-radius: 20px;
+    padding: 18px;
+  }
+
+  .print-report-cover {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+/* Side by side these get too narrow on a phone; printing keeps two columns. */
+@media screen and (max-width: 640px) {
+  .print-two-column {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+/* Three cards side by side get too narrow for their labels before the page itself does. */
+@media (max-width: 1100px) {
+  .stitch-showcase-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
 @media (max-width: 980px) {
   .auth-screen,
   .signup-grid,
@@ -3729,13 +3810,6 @@ select:-webkit-autofill {
   .stitch-actions {
     flex-wrap: wrap;
     justify-content: flex-end;
-  }
-
-  .stitch-app-window-body,
-  .stitch-app-panels,
-  .stitch-app-stats,
-  .stitch-preview-stats {
-    grid-template-columns: 1fr;
   }
 
   .workspace-canvas {
@@ -3859,8 +3933,18 @@ select:-webkit-autofill {
     position: relative;
   }
 
-  .stitch-links {
+  .stitch-links,
+  .stitch-app-nav {
     display: none;
+  }
+
+  .stitch-app-window-body {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .stitch-hero-art {
+    min-height: 0;
+    padding: 12px;
   }
 
   .theme-toggle-copy {
@@ -7083,5 +7167,118 @@ select:-webkit-autofill {
   /* The menu bar stays at the top of the page here. */
   .help-task {
     scroll-margin-top: 84px;
+  }
+}
+
+/* ---------- Announcements ---------- */
+.post-feed {
+  align-content: start;
+  display: grid;
+  gap: 24px;
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.post-group {
+  display: grid;
+  gap: 12px;
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.post-group > h2 {
+  color: var(--text-muted);
+  font-size: 13px;
+  font-weight: 600;
+  margin: 0;
+}
+
+.post-card {
+  background: var(--surface-lowest);
+  border: 1px solid var(--outline);
+  border-radius: 14px;
+  display: grid;
+  gap: 4px 14px;
+  grid-template-columns: 40px minmax(0, 1fr) auto;
+  padding: 18px;
+}
+
+.post-card.is-pinned {
+  background: linear-gradient(var(--primary-soft), var(--primary-soft)), var(--surface-lowest);
+  border-color: color-mix(in srgb, var(--primary) 35%, transparent);
+}
+
+.post-card.is-unsent {
+  border-style: dashed;
+}
+
+.post-icon {
+  height: 40px;
+  width: 40px;
+}
+
+.post-icon .material-symbols-outlined {
+  font-size: 20px;
+}
+
+.post-main h3 {
+  font-size: 16px;
+  font-weight: 600;
+  line-height: 1.35;
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.post-byline {
+  color: var(--text-muted);
+  font-size: 12.5px;
+  margin: 2px 0 0;
+}
+
+.post-body {
+  color: var(--text);
+  font-size: 14px;
+  line-height: 1.65;
+  margin: 10px 0 0;
+  max-width: 68ch;
+  overflow-wrap: anywhere;
+  white-space: pre-line;
+}
+
+.post-facts {
+  color: var(--text-muted);
+  display: flex;
+  flex-wrap: wrap;
+  font-size: 12.5px;
+  gap: 4px 16px;
+  list-style: none;
+  margin: 14px 0 0;
+  padding: 0;
+}
+
+.post-facts li {
+  align-items: center;
+  display: flex;
+  gap: 6px;
+}
+
+.post-facts .material-symbols-outlined {
+  font-size: 16px;
+}
+
+.post-actions {
+  align-items: center;
+  align-self: start;
+  display: flex;
+  gap: 2px;
+}
+
+@media (max-width: 640px) {
+  .post-card {
+    grid-template-columns: 40px minmax(0, 1fr);
+    padding: 14px;
+  }
+
+  .post-actions {
+    grid-column: 2;
+    margin-left: -10px;
   }
 }

@@ -48,7 +48,6 @@ export default async function AnnouncementsPage(
       initialAnnouncements={current.items}
       initialTotal={current.total}
       initialArchivedCount={archived.total}
-      pageQuery={query}
       pager={
         <Pager page={page} pageSize={PAGE_SIZE} total={current.total} basePath={`/${workspace.slug}/announcements`} noun="announcements" />
       }

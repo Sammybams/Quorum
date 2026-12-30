@@ -1,4 +1,4 @@
-from datetime import datetime
+from datetime import datetime, timedelta
 from urllib.parse import urlparse
 from uuid import uuid4
 
@@ -300,7 +300,9 @@ def get_public_portal(workspace_slug: str, db: MongoStore = Depends(get_db)):
         raise HTTPException(status_code=404, detail="Workspace not found")
 
     links = db.find_many("short_links", {"workspace_id": workspace.id, "is_active": True}, sort=[("created_at", DESC)])
-    events = db.find_many("events", {"workspace_id": workspace.id}, sort=[("created_at", DESC)], limit=5)
+    # Event times are wall-clock strings in WAT ("YYYY-MM-DD HH:MM"), which sort as text.
+    today = (datetime.utcnow() + timedelta(hours=1)).strftime("%Y-%m-%d")
+    events = db.find_many("events", {"workspace_id": workspace.id, "starts_at": {"$gte": today}}, sort=[("starts_at", 1)], limit=5)
     announcements = db.find_many(
         "announcements",
         # Anyone can open the portal, so only show what was meant for everyone.

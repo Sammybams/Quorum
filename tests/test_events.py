@@ -40,7 +40,7 @@ def test_events(client, monkeypatch):
     from app.demo_seed import ensure_demo_workspace
     ws, _ = ensure_demo_workspace(store)
     evs = store.find_many("events", {"workspace_id": ws.id})
-    check("demo counts match attendees", all(e.rsvp_count == store.count("event_attendees", {"event_id": e.id}) for e in evs) and len(evs) == 2, [(e.slug, e.rsvp_count, store.count("event_attendees", {"event_id": e.id})) for e in evs])
+    check("demo counts match attendees", all(e.rsvp_count == store.count("event_attendees", {"event_id": e.id}) for e in evs) and len(evs) == 7, [(e.slug, e.rsvp_count, store.count("event_attendees", {"event_id": e.id})) for e in evs])
     review = store.find_one("events", {"slug": "efc-treasury-welfare-review"})
     store.delete_many("event_attendees", {"event_id": review.id}); store.update_one("events", {"id": review.id}, {"rsvp_count": 5})
     store.update_one("workspaces", {"id": ws.id}, {"demo_seed_version": 3})

@@ -2,6 +2,7 @@ import Link from "next/link";
 
 import BrandWordmark from "@/components/brand-wordmark";
 import ThemeToggle from "@/components/theme-toggle";
+import WakeServer from "@/components/wake-server";
 import { SUPPORT_EMAIL } from "@/lib/support";
 
 const valueCards = [
@@ -42,7 +43,7 @@ const workflowCards = [
     stats: [
       { label: "Raised", value: "₦742k" },
       { label: "Goal", value: "₦1.2m" },
-      { label: "Contributors", value: "48" },
+      { label: "Donors", value: "48" },
     ],
     items: ["Track streams and donation links", "Review contribution ledger", "Monitor campaign pace in real time"],
   },
@@ -50,7 +51,7 @@ const workflowCards = [
     title: "Meetings to minutes",
     eyebrow: "Meetings",
     stats: [
-      { label: "Agenda items", value: "8" },
+      { label: "Agenda", value: "8" },
       { label: "Attendees", value: "14" },
       { label: "Actions", value: "6" },
     ],
@@ -90,6 +91,7 @@ const resourceCards = [
 export default function HomePage() {
   return (
     <main className="stitch-landing">
+      <WakeServer />
       <nav className="stitch-nav">
         <div className="stitch-nav-inner">
           <Link href="/" className="stitch-logo" aria-label="Quorum home">
@@ -180,7 +182,7 @@ export default function HomePage() {
                     <ul>
                       <li>Donations link active</li>
                       <li>3 funding streams attached</li>
-                      <li>48 confirmed contributors</li>
+                      <li>48 confirmed donors</li>
                     </ul>
                   </article>
                   <article className="stitch-app-panel">

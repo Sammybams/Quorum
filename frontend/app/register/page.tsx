@@ -5,6 +5,7 @@ import { useAppHost } from "@/lib/use-app-host";
 import { FormEvent, useEffect, useMemo, useState } from "react";
 
 import BrandWordmark from "@/components/brand-wordmark";
+import WakeServer, { SlowNote } from "@/components/wake-server";
 import { apiPost } from "@/lib/api";
 import { saveSession, type QuorumSession } from "@/lib/session";
 
@@ -160,6 +161,7 @@ export default function RegisterPage() {
 
   return (
     <main className="signup-screen">
+      <WakeServer />
       <header className="signup-top">
         <Link className="wordmark" href="/">
           <BrandWordmark />
@@ -374,6 +376,7 @@ export default function RegisterPage() {
                 {loading ? "Creating..." : step === 1 ? "Continue" : "Create workspace"}
               </button>
             </div>
+            <SlowNote waiting={loading} />
           </form>
         </section>
       </section>

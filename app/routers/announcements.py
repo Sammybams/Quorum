@@ -120,7 +120,7 @@ def _deliver_announcement(db: MongoStore, workspace, announcement) -> None:
                     "delivered_at": now,
                 },
             )
-        if "email" in channels and user.get("email"):
+        if "email" in channels and user.get("email") and not user.email.endswith(".local"):  # the demo's made-up people
             send_announcement_email(
                 to_email=user.email,
                 full_name=user.full_name,
