@@ -30,10 +30,11 @@ pymongo.MongoClient = mongomock.MongoClient
 
 import uvicorn  # noqa: E402
 
-from app import payments  # noqa: E402
+from app import payments, rbac  # noqa: E402
 from app.main import app  # noqa: E402
 from app.routers import payouts  # noqa: E402
 
+rbac.DEMO_BLOCKED.clear()  # the pictures show things the public demo switches off
 payments.resolve_account_name = lambda bank_code, account_number: "ENGINEERING FACULTY COUNCIL"
 payments.create_subaccount = lambda **kwargs: "ACCT_demo"
 payments.list_banks = lambda: [{"id": 1, "name": "Guaranty Trust Bank", "code": "058"}, {"id": 2, "name": "Zenith Bank", "code": "057"}]

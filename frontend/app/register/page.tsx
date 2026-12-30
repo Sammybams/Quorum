@@ -312,7 +312,10 @@ export default function RegisterPage() {
                     Password
                     <input
                       type="password"
-                      placeholder="Create password"
+                      placeholder="At least 8 characters"
+                      minLength={8}
+                      maxLength={256}
+                      autoComplete="new-password"
                       value={password}
                       onChange={(event) => setPassword(event.target.value)}
                       required

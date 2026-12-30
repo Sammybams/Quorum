@@ -5,7 +5,7 @@ import { FormEvent, useEffect, useMemo, useState } from "react";
 
 import { GoogleMark } from "@/components/google-button";
 import Pager from "@/components/pager";
-import { apiDownload, apiGet, apiPost } from "@/lib/api";
+import { apiDelete, apiDownload, apiGet, apiPost } from "@/lib/api";
 import type { Page } from "@/lib/paging";
 
 type Workspace = { id: number; slug: string; name: string };
@@ -18,7 +18,7 @@ type Member = {
   role: string;
   dues_status?: string;
 };
-type Role = { id: number; name: string; key: string; is_system_role: boolean };
+type Role = { id: number; name: string; key: string; is_system_role: boolean; can_assign?: boolean };
 type Invitation = {
   id: number;
   email: string;
@@ -34,7 +34,7 @@ type Invitation = {
 const DUES_LABEL: Record<string, string> = { paid: "Paid", pending: "Pending", unpaid: "Not paid", none: "No dues yet" };
 const DUES_PILL: Record<string, string> = { paid: "ok", pending: "pending" };
 
-type InviteLink = { id: number; token: string; role_name: string; is_active: boolean };
+type InviteLink = { id: number; token: string; role_name: string; is_active: boolean; expires_at?: string | null };
 
 export default function MembersClient({
   workspace,
@@ -73,11 +73,13 @@ export default function MembersClient({
           apiGet<Page<Invitation>>(`/workspaces/${workspace.id}/invitations?status=pending`),
           apiGet<InviteLink[]>(`/workspaces/${workspace.id}/invite-links`),
         ]);
-        setRoles(loadedRoles);
+        // Only roles this person may give; the server refuses the rest.
+        const assignable = loadedRoles.filter((item) => item.can_assign !== false);
+        setRoles(assignable);
         setPendingInvitations(loadedInvitations.items);
         setPendingTotal(loadedInvitations.total);
         setInviteLinks(loadedInviteLinks);
-        const coreRole = loadedRoles.find((item) => item.key === "core_member") || loadedRoles[0] || null;
+        const coreRole = assignable.find((item) => item.key === "core_member") || assignable[0] || null;
         setRoleId(coreRole?.id || null);
       } catch {
         // Role/invite loading requires a logged-in admin token; the page itself can still render read-only.
@@ -122,8 +124,12 @@ export default function MembersClient({
     };
   }, [sendingIds, workspace.id]);
 
+  const activeLinks = useMemo(
+    () => inviteLinks.filter((link) => link.is_active && (!link.expires_at || new Date(`${link.expires_at.replace(/Z$/, "")}Z`) > new Date())),
+    [inviteLinks],
+  );
   const inviteUrl = useMemo(() => {
-    const token = inviteLinks.find((link) => link.is_active)?.token;
+    const token = activeLinks[0]?.token;
     if (!token) {
       return null;
     }
@@ -131,7 +137,17 @@ export default function MembersClient({
       return `/join/${token}`;
     }
     return `${window.location.origin}/join/${token}`;
-  }, [inviteLinks]);
+  }, [activeLinks]);
+
+  async function turnOffLink(link: InviteLink) {
+    setError(null);
+    try {
+      await apiDelete(`/workspaces/${workspace.id}/invite-links/${link.id}`);
+      setInviteLinks((current) => current.map((item) => (item.id === link.id ? { ...item, is_active: false } : item)));
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Unable to turn off the link.");
+    }
+  }
 
   async function copyInviteLink() {
     if (!inviteUrl) {
@@ -408,13 +424,29 @@ export default function MembersClient({
               <span>{inviteUrl || "No bulk invite link yet. Generate one to copy a /join link."}</span>
               <div className="invite-link-actions">
                 <button type="button" className="btn-secondary" onClick={createInviteLink} disabled={loading || !roleId}>
-                  {inviteUrl ? "Regenerate link" : "Generate link"}
+                  {inviteUrl ? "New link" : "Generate link"}
                 </button>
                 <button type="button" className="btn-secondary" onClick={copyInviteLink} disabled={!inviteUrl}>
                   {copied ? "Copied" : "Copy link"}
                 </button>
               </div>
             </div>
+
+            {activeLinks.length > 0 ? (
+              <div className="invite-modal-list invite-active-links">
+                {activeLinks.map((link) => (
+                  <div className="invite-modal-row" key={link.id}>
+                    <div>
+                      <span>Joins as {link.role_name}</span>
+                      <strong>{link.expires_at ? `Works until ${new Date(`${link.expires_at.replace(/Z$/, "")}Z`).toLocaleDateString()}` : "Never expires"}</strong>
+                    </div>
+                    <button type="button" className="btn-secondary" onClick={() => turnOffLink(link)}>
+                      Turn off
+                    </button>
+                  </div>
+                ))}
+              </div>
+            ) : null}
 
             <form className="form-stack" onSubmit={onSubmit}>
               <label>

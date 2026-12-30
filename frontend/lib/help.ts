@@ -114,7 +114,7 @@ export const HELP_TOPICS: HelpTopic[] = [
           "Choose the role everyone should get, then click **Generate link**.",
           "Click **Copy link** and share it in your group chat.",
         ],
-        note: "Anyone with the link can join with that role, so choose **Core Member** for a link you share widely.",
+        note: "Anyone with the link can join with that role, so choose **Core Member** for a link you share widely. Core Member links work for 30 days and other roles for 7. Click **Turn off** next to a link to stop it sooner. You can only give roles that can do no more than yours.",
       },
       {
         id: "find",

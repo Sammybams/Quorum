@@ -7,7 +7,6 @@ The product is designed to feel less like a generic admin panel and more like a 
 ## Live Environments
 
 - Frontend: https://quorum-taupe.vercel.app/
-- Backend API docs: https://quorum-9djb.onrender.com/docs
 
 ## What Quorum Does
 
@@ -167,13 +166,8 @@ Main router groups:
 - `public`
 - `webhooks`
 
-The OpenAPI docs are available locally at:
-
-- `http://localhost:8000/docs`
-
-And in the deployed environment at:
-
-- https://quorum-9djb.onrender.com/docs
+The OpenAPI docs are available locally at `http://localhost:8000/docs`. The deployed server hides them; set
+`SHOW_API_DOCS=true` there to show them for a while.
 
 ## Database Model
 

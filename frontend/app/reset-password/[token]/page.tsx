@@ -43,7 +43,7 @@ export default function ResetPasswordPage(props: { params: Promise<{ token: stri
           <form className="form-stack" onSubmit={submit}>
             <label>
               New password
-              <input type="password" value={password} onChange={(event) => setPassword(event.target.value)} required />
+              <input type="password" value={password} onChange={(event) => setPassword(event.target.value)} placeholder="At least 8 characters" minLength={8} maxLength={256} autoComplete="new-password" required />
             </label>
             <label>
               Confirm password

@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { FormEvent, Suspense, useEffect, useState, use } from "react";
+import { FormEvent, Suspense, useEffect, useRef, useState, use } from "react";
 import { useSearchParams } from "next/navigation";
 
 import GoogleButton, { GoogleMark } from "@/components/google-button";
@@ -91,9 +91,8 @@ function IntegrationsPageContent({ params }: { params: { workspaceSlug: string }
   const [google, setGoogle] = useState<Integration | null>(null);
   const [fireflies, setFireflies] = useState<Integration | null>(null);
   const [error, setError] = useState<string | null>(searchParams.get("status") === "error" ? searchParams.get("message") : null);
-  const [notice, setNotice] = useState<string | null>(
-    searchParams.get("status") === "connected" ? "Google is connected. Meetings can now be scheduled on your calendar." : null,
-  );
+  const [notice, setNotice] = useState<string | null>(null);
+  const finishing = useRef(false); // the code works once, and effects run twice in development
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState<string | null>(null);
   const [firefliesKey, setFirefliesKey] = useState("");
@@ -104,6 +103,19 @@ function IntegrationsPageContent({ params }: { params: { workspaceSlug: string }
       try {
         const found = await apiGet<Workspace>(`/workspaces/slug/${params.workspaceSlug}`);
         setWorkspace(found);
+        // Back from Google: finish as the signed-in person, and take the one-time code out of the address first.
+        const code = searchParams.get("google_code");
+        const state = searchParams.get("google_state");
+        if (code && state && !finishing.current) {
+          finishing.current = true;
+          window.history.replaceState(null, "", window.location.pathname);
+          try {
+            await apiPost(`/workspaces/${found.id}/integrations/google/complete`, { code, state });
+            setNotice("Google is connected. Meetings can now be scheduled on your calendar.");
+          } catch (err) {
+            setError(err instanceof Error ? err.message : "Unable to connect Google.");
+          }
+        }
         const integrations = await apiGet<Integration[]>(`/workspaces/${found.id}/integrations`);
         setGoogle(integrations.find((item) => item.provider === "google_workspace") || null);
         setFireflies(integrations.find((item) => item.provider === "fireflies") || null);

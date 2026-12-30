@@ -215,7 +215,8 @@ export default function RolesPage(props: { params: Promise<{ workspaceSlug: stri
                 </div>
               ))}
             </div>
-            <button type="submit" className="btn-primary" disabled={saving}>
+            {editingRole?.key === "owner" ? <p className="muted-copy">This role always has full access, so it can&apos;t be changed.</p> : null}
+            <button type="submit" className="btn-primary" disabled={saving || editingRole?.key === "owner"}>
               {saving ? "Saving..." : editingRole ? "Save role" : "Create role"}
             </button>
           </form>
