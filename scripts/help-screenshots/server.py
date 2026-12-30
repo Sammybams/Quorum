@@ -30,7 +30,7 @@ pymongo.MongoClient = mongomock.MongoClient
 
 import uvicorn  # noqa: E402
 
-from app import payments, rbac  # noqa: E402
+from app import payments, rbac, two_step  # noqa: E402
 from app.main import app  # noqa: E402
 from app.routers import payouts  # noqa: E402
 
@@ -39,6 +39,7 @@ payments.resolve_account_name = lambda bank_code, account_number: "ENGINEERING F
 payments.create_subaccount = lambda **kwargs: "ACCT_demo"
 payments.list_banks = lambda: [{"id": 1, "name": "Guaranty Trust Bank", "code": "058"}, {"id": 2, "name": "Zenith Bank", "code": "057"}]
 payouts.verify_password = lambda password, stored: True  # the demo owner has no password
+two_step.require_set_up = two_step.confirm = lambda *args: None  # or a phone
 
 if __name__ == "__main__":
     uvicorn.run(app, host="127.0.0.1", port=8012, log_level="warning")

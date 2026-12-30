@@ -5,8 +5,10 @@ import { useRouter } from "next/navigation";
 import { FormEvent, useEffect, useState, use } from "react";
 
 import BrandWordmark from "@/components/brand-wordmark";
+import CodeStep from "@/components/code-step";
 import { apiGet, apiPost } from "@/lib/api";
-import { saveSession, type QuorumSession } from "@/lib/session";
+import { saveSession } from "@/lib/session";
+import { needsCode, type SignInResult } from "@/lib/two-step";
 
 type InvitePreview = {
   workspace_name: string;
@@ -25,6 +27,7 @@ export default function JoinLinkPage(props: { params: Promise<{ token: string }>
   const [password, setPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
   const [error, setError] = useState<string | null>(null);
+  const [codeNeeded, setCodeNeeded] = useState(false);
   const [loading, setLoading] = useState(true);
   const [submitting, setSubmitting] = useState(false);
 
@@ -42,25 +45,33 @@ export default function JoinLinkPage(props: { params: Promise<{ token: string }>
     load();
   }, [params.token]);
 
-  async function joinWorkspace(event: FormEvent<HTMLFormElement>) {
+  function joinWorkspace(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (password !== confirmPassword) {
       setError("Passwords do not match.");
       return;
     }
+    accept();
+  }
 
+  async function accept(code?: string) {
     setSubmitting(true);
     setError(null);
     try {
       const session = await apiPost<
-        QuorumSession,
-        { full_name: string; email: string; phone_number?: string; password: string }
+        SignInResult,
+        { full_name: string; email: string; phone_number?: string; password: string; code?: string }
       >(`/join/${params.token}/accept`, {
         full_name: fullName.trim(),
         email: email.trim().toLowerCase(),
         phone_number: phoneNumber.trim() || undefined,
         password,
+        code,
       });
+      if (needsCode(session)) {
+        setCodeNeeded(true);
+        return;
+      }
       saveSession(session);
       router.push(`/${session.workspace_slug}/dashboard`);
     } catch (err) {
@@ -93,41 +104,60 @@ export default function JoinLinkPage(props: { params: Promise<{ token: string }>
         </aside>
 
         <section className="signup-card">
-          <h2>Create your member account</h2>
-          <form className="form-stack" onSubmit={joinWorkspace}>
-            <label>
-              Full name
-              <input value={fullName} onChange={(event) => setFullName(event.target.value)} required />
-            </label>
-            <label>
-              Email
-              <input type="email" value={email} onChange={(event) => setEmail(event.target.value)} required />
-            </label>
-            <label>
-              Phone number
-              <input value={phoneNumber} onChange={(event) => setPhoneNumber(event.target.value)} />
-            </label>
-            <div className="form-two">
-              <label>
-                Password
-                <input type="password" value={password} onChange={(event) => setPassword(event.target.value)} required />
-                <small>At least 8 characters. Already have a Quorum account? Enter its current password.</small>
-              </label>
-              <label>
-                Confirm password
-                <input
-                  type="password"
-                  value={confirmPassword}
-                  onChange={(event) => setConfirmPassword(event.target.value)}
-                  required
-                />
-              </label>
-            </div>
-            {error ? <p className="form-error">{error}</p> : null}
-            <button className="btn-primary" type="submit" disabled={submitting || loading || !preview}>
-              {submitting ? "Joining..." : "Join workspace"}
-            </button>
-          </form>
+          {codeNeeded ? (
+            <>
+              <h2>Enter your code</h2>
+              <p>You already have a Quorum account, with two-step sign-in on.</p>
+              <CodeStep
+                onSubmit={accept}
+                onBack={() => {
+                  setCodeNeeded(false);
+                  setError(null);
+                }}
+                busy={submitting}
+                error={error}
+                action="Join workspace"
+              />
+            </>
+          ) : (
+            <>
+              <h2>Create your member account</h2>
+              <form className="form-stack" onSubmit={joinWorkspace}>
+                <label>
+                  Full name
+                  <input value={fullName} onChange={(event) => setFullName(event.target.value)} required />
+                </label>
+                <label>
+                  Email
+                  <input type="email" value={email} onChange={(event) => setEmail(event.target.value)} required />
+                </label>
+                <label>
+                  Phone number
+                  <input value={phoneNumber} onChange={(event) => setPhoneNumber(event.target.value)} />
+                </label>
+                <div className="form-two">
+                  <label>
+                    Password
+                    <input type="password" value={password} onChange={(event) => setPassword(event.target.value)} required />
+                    <small>At least 8 characters. Already have a Quorum account? Enter its current password.</small>
+                  </label>
+                  <label>
+                    Confirm password
+                    <input
+                      type="password"
+                      value={confirmPassword}
+                      onChange={(event) => setConfirmPassword(event.target.value)}
+                      required
+                    />
+                  </label>
+                </div>
+                {error ? <p className="form-error">{error}</p> : null}
+                <button className="btn-primary" type="submit" disabled={submitting || loading || !preview}>
+                  {submitting ? "Joining..." : "Join workspace"}
+                </button>
+              </form>
+            </>
+          )}
         </section>
       </section>
     </main>

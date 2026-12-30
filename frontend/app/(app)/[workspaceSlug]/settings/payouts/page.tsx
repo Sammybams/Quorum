@@ -3,7 +3,9 @@
 import Link from "next/link";
 import { FormEvent, use, useEffect, useState } from "react";
 
+import CodeField from "@/components/code-field";
 import { apiDelete, apiGet, apiPost, apiPut } from "@/lib/api";
+import { useTwoStep } from "@/lib/two-step";
 
 type Workspace = { id: number; name: string; slug: string };
 type Bank = { id: number; name: string };
@@ -38,6 +40,8 @@ export default function PayoutsPage(props: { params: Promise<{ workspaceSlug: st
   const [number, setNumber] = useState("");
   const [holder, setHolder] = useState<string | null>(null); // the name to confirm, once checked
   const [password, setPassword] = useState("");
+  const [code, setCode] = useState("");
+  const { status: twoStep } = useTwoStep();
   const [stopping, setStopping] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -80,6 +84,7 @@ export default function PayoutsPage(props: { params: Promise<{ workspaceSlug: st
     setNumber("");
     setHolder(null);
     setPassword("");
+    setCode("");
   }
 
   function submit(event: FormEvent<HTMLFormElement>) {
@@ -91,7 +96,7 @@ export default function PayoutsPage(props: { params: Promise<{ workspaceSlug: st
         setHolder(result.account_name);
         return;
       }
-      setAccount(await apiPut<PayoutAccount, typeof details & { password: string }>(base, { ...details, password }));
+      setAccount(await apiPut<PayoutAccount, typeof details & { password: string; code?: string }>(base, { ...details, password, code: code || undefined }));
       closeForm();
       setNotice("Saved. Members can now pay dues online.");
     });
@@ -107,6 +112,7 @@ export default function PayoutsPage(props: { params: Promise<{ workspaceSlug: st
   }
 
   const showForm = account?.open && account.can_manage && (editing || !account.ready);
+  const turnOnFirst = twoStep?.available && !twoStep.on;
 
   return (
     <section className="page-stack payouts-page">
@@ -205,6 +211,19 @@ export default function PayoutsPage(props: { params: Promise<{ workspaceSlug: st
                 )
               ) : null}
             </>
+          ) : showForm && turnOnFirst ? (
+            <>
+              <h2>Protect your account first</h2>
+              <p>
+                Whoever can change this bank account controls your association&apos;s money. Turn on two-step sign-in, then come
+                back here.
+              </p>
+              <div className="form-actions">
+                <Link href={`/${workspaceSlug}/settings/two-step`} className="btn-primary">
+                  Turn on two-step sign-in
+                </Link>
+              </div>
+            </>
           ) : showForm ? (
             <>
               <h2>{account.ready ? "Change bank account" : "Add your bank account"}</h2>
@@ -267,6 +286,7 @@ export default function PayoutsPage(props: { params: Promise<{ workspaceSlug: st
                         required
                       />
                     </label>
+                    {twoStep?.on ? <CodeField value={code} onChange={setCode} /> : null}
                   </>
                 ) : null}
                 <div className="form-actions">

@@ -9,6 +9,7 @@ import ThemeToggle from "@/components/theme-toggle";
 import { apiPost } from "@/lib/api";
 import { topicForPath } from "@/lib/help";
 import { clearSession, readSession, saveSession, type QuorumSession, type QuorumWorkspace } from "@/lib/session";
+import { useTwoStep } from "@/lib/two-step";
 
 type NavItem = { label: string; icon: string; href: string };
 
@@ -75,6 +76,8 @@ export default function WorkspaceLayout(
   const mainRef = useRef<HTMLElement | null>(null);
   const workspaceMenuRef = useRef<HTMLDivElement | null>(null);
   const profileMenuRef = useRef<HTMLDivElement | null>(null);
+  const { status: twoStep } = useTwoStep(session !== null);
+  const twoStepHref = `${base}/settings/two-step`;
   const workspaceName = session?.workspace_name || params.workspaceSlug;
   const pageGuide = topicForPath(pathname.slice(base.length + 1));
   const workspaceLabel = workspaceName.split("-").join(" ");
@@ -375,6 +378,12 @@ export default function WorkspaceLayout(
                     </span>
                     Profile
                   </Link>
+                  <Link href={twoStepHref} prefetch>
+                    <span className="material-symbols-outlined" aria-hidden="true">
+                      verified_user
+                    </span>
+                    Two-step sign-in
+                  </Link>
                   <Link href={`${base}/settings/workspace`} prefetch>
                     <span className="material-symbols-outlined" aria-hidden="true">
                       settings
@@ -413,7 +422,15 @@ export default function WorkspaceLayout(
           </div>
         </header>
 
-        <main className="workspace-canvas" ref={mainRef} tabIndex={-1}>{children}</main>
+        <main className="workspace-canvas" ref={mainRef} tabIndex={-1}>
+          {twoStep?.required && !twoStep.on && pathname !== twoStepHref && pathname !== `${base}/settings/payouts` ? (
+            <p className="status-note is-warning two-step-banner">
+              Your account can change where your association&apos;s money goes, so it needs extra protection.{" "}
+              <Link href={twoStepHref}>Turn on two-step sign-in</Link>
+            </p>
+          ) : null}
+          {children}
+        </main>
       </div>
     </div>
   );

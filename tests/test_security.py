@@ -20,7 +20,7 @@ from app.rbac import OWNER_PERMISSIONS
 from app.routers import integrations as integration_routes
 from app.security import create_access_token, create_signed_token
 from app.services import google
-from tests.helpers import pw
+from tests.helpers import Phone, pw
 
 P = "/api/v1"
 
@@ -479,6 +479,7 @@ def test_password_guessing_is_stopped_without_locking_the_owner_out(client, acme
 
 def test_password_checks_inside_the_app_are_limited(client, acme):
     wid, headers = acme
+    headers = Phone(client, headers, pw("acme")).headers
     url = f"{P}/workspaces/{wid}/transfer-ownership"
     codes = [client.post(url, headers=headers, json={"target_member_id": 1, "password": pw(f"g{i}")}).status_code for i in range(12)]
     assert codes[0] == 401 and codes[-1] == 429

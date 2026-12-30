@@ -2,16 +2,16 @@ import re
 import time
 from datetime import datetime
 
-from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi import APIRouter, Depends, Header, HTTPException, Request
 
 from ..rate_limit import enforce, limit_password_tries
 from ..jobs import run_in_background
 from ..email import EmailResult, email_configured, send_password_reset_email, send_verification_email
-from .. import models, schemas
+from .. import models, schemas, two_step
 from ..database import MongoStore, get_db
 from ..demo_seed import ensure_demo_workspace
 from ..membership import sync_workspace_members_from_legacy
-from ..rbac import ensure_default_roles, get_current_user, hydrate_user
+from ..rbac import DEMO_MESSAGE, ensure_default_roles, get_current_user, hydrate_user
 from ..utils.urls import validate_public_slug
 from ..security import (
     create_access_token,
@@ -234,7 +234,7 @@ def register(request: Request, payload: schemas.AuthRegisterRequest, db: MongoSt
     return _auth_response(db, workspace, membership)
 
 
-@router.post("/login", response_model=schemas.AuthLoginResponse)
+@router.post("/login", response_model=schemas.AuthLoginResponse | schemas.CodeNeeded)
 def login(request: Request, payload: schemas.AuthLoginRequest, db: MongoStore = Depends(get_db)):
     # Per network (campuses share NAT, so keep this generous) and per account.
     enforce(request, "login-ip", limit=60, window=900)
@@ -259,6 +259,9 @@ def login(request: Request, payload: schemas.AuthLoginRequest, db: MongoStore = 
         )
     if not verify_password(password, user.password_hash):
         raise HTTPException(status_code=401, detail="Invalid login details")
+    # The page sends the password again with the code, so there's no half-signed-in state to steal.
+    if two_step.needs_code(request, db, user, payload.code):
+        return schemas.CodeNeeded()
 
     all_memberships = _load_memberships(db, user.id)
     if not all_memberships:
@@ -420,6 +423,82 @@ def reset_password(request: Request, payload: schemas.ResetPasswordRequest, db: 
     db.update_many("password_reset_tokens", {"user_id": user.id, "used_at": None}, {"used_at": datetime.utcnow()})
     db.update_many("auth_sessions", {"user_id": user.id, "revoked_at": None}, {"revoked_at": datetime.utcnow()})
     return schemas.AuthStatusResponse(message="Password updated successfully.")
+
+
+# --- Two-step sign-in ---
+
+
+def _confirm_password(request: Request, db: MongoStore, user: models.User, password: str) -> None:
+    if two_step.is_demo_user(db, user.id):
+        raise HTTPException(status_code=403, detail=DEMO_MESSAGE)
+    enforce(request, "confirm-password", limit=10, window=3600, key=str(user.id))
+    if not verify_password(password, user.get("password_hash")):
+        raise HTTPException(status_code=403, detail="That password isn't right.")
+
+
+@router.get("/two-step", response_model=schemas.TwoStepStatus)
+def two_step_status(user: models.User = Depends(get_current_user), db: MongoStore = Depends(get_db)):
+    record = two_step.find(db, user.id)
+    demo = two_step.is_demo_user(db, user.id)
+    return schemas.TwoStepStatus(
+        on=record is not None,
+        required=not demo and two_step.is_required(db, user.id),
+        available=not demo,
+        recovery_codes_left=len(record.recovery_hashes) if record else 0,
+    )
+
+
+@router.post("/two-step/setup", response_model=schemas.TwoStepSetup)
+def set_up_two_step(
+    request: Request, payload: schemas.PasswordConfirm, user: models.User = Depends(get_current_user), db: MongoStore = Depends(get_db)
+):
+    """Start turning it on. Nothing changes until a code from the app comes back."""
+    _confirm_password(request, db, user, payload.password)
+    if two_step.find(db, user.id):
+        raise HTTPException(status_code=409, detail="Two-step sign-in is already on.")
+    secret = two_step.begin(db, user)
+    return schemas.TwoStepSetup(secret=secret, app_link=two_step.app_link(secret, user.email))
+
+
+@router.post("/two-step/turn-on", response_model=schemas.TwoStepOn)
+def turn_on_two_step(
+    request: Request,
+    payload: schemas.TwoStepTurnOn,
+    authorization: str = Header(),
+    user: models.User = Depends(get_current_user),
+    db: MongoStore = Depends(get_db),
+):
+    if two_step.is_demo_user(db, user.id):
+        raise HTTPException(status_code=403, detail=DEMO_MESSAGE)
+    codes = two_step.turn_on(request, db, user, payload.code)
+    # Someone who already got in with a stolen password shouldn't stay in.
+    db.update_one("users", {"id": user.id}, {"signed_out_at": int(time.time())})
+    db.update_many("auth_sessions", {"user_id": user.id, "revoked_at": None}, {"revoked_at": datetime.utcnow()})
+    current = decode_signed_token(authorization.split(" ", 1)[1], expected_type="access") or {}
+    access_token, refresh_token = _issue_session_tokens(
+        db, user.id, current.get("workspace_id"), current.get("member_id"), current.get("role")
+    )
+    return schemas.TwoStepOn(recovery_codes=codes, access_token=access_token, refresh_token=refresh_token)
+
+
+@router.post("/two-step/recovery-codes", response_model=schemas.RecoveryCodes)
+def new_recovery_codes(
+    request: Request, payload: schemas.PasswordAndCode, user: models.User = Depends(get_current_user), db: MongoStore = Depends(get_db)
+):
+    _confirm_password(request, db, user, payload.password)
+    two_step.check_code(request, db, user, payload.code)
+    return schemas.RecoveryCodes(recovery_codes=two_step.replace_recovery_codes(db, user))
+
+
+@router.post("/two-step/turn-off", response_model=schemas.AuthStatusResponse)
+def turn_off_two_step(
+    request: Request, payload: schemas.PasswordAndCode, user: models.User = Depends(get_current_user), db: MongoStore = Depends(get_db)
+):
+    """A recovery code works here too, so a lost phone can be replaced."""
+    _confirm_password(request, db, user, payload.password)
+    two_step.check_code(request, db, user, payload.code, allow_recovery=True)
+    two_step.turn_off(db, user)
+    return schemas.AuthStatusResponse(message="Two-step sign-in is off.")
 
 
 @router.post("/resend-verification", response_model=schemas.AuthStatusResponse)

@@ -3,7 +3,7 @@ from datetime import datetime, timedelta
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 
-from .. import schemas
+from .. import schemas, two_step
 from ..database import DESC, MongoStore, get_db
 from ..dues_standing import STARTED, CurrentStanding
 from ..membership import sync_workspace_members_from_legacy
@@ -276,6 +276,7 @@ def transfer_ownership(
     workspace = db.find_by_id("workspaces", workspace_id)
     if not workspace:
         raise HTTPException(status_code=404, detail="Workspace not found")
+    two_step.require_set_up(db, membership.user_id)
     enforce(request, "confirm-password", limit=10, window=3600, key=str(membership.user_id))
     acting_user = db.find_by_id("users", membership.user_id)
     if not acting_user or not verify_password(payload.password, acting_user.get("password_hash")):
@@ -289,6 +290,7 @@ def transfer_ownership(
     fallback_role = db.find_one("roles", {"workspace_id": workspace_id, "id": payload.fallback_role_id}) if payload.fallback_role_id else db.find_one("roles", {"workspace_id": workspace_id, "key": "core_member"})
     if not owner_role or not fallback_role:
         raise HTTPException(status_code=404, detail="Required roles not found")
+    two_step.confirm(request, db, acting_user, payload.code)
 
     current_owner_membership = db.find_one("workspace_members", {"workspace_id": workspace_id, "user_id": acting_user.id})
     if current_owner_membership:

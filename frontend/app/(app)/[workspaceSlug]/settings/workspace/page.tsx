@@ -4,8 +4,10 @@ import Link from "next/link";
 import { useAppHost } from "@/lib/use-app-host";
 import { FormEvent, useEffect, useState, use } from "react";
 
+import CodeField from "@/components/code-field";
 import { apiGet, apiPatch, apiPost } from "@/lib/api";
 import type { Page } from "@/lib/paging";
+import { useTwoStep } from "@/lib/two-step";
 
 type Workspace = { id: number; name: string; slug: string; description?: string };
 type Member = { id: number; full_name: string; email?: string | null; role: string };
@@ -37,6 +39,10 @@ export default function WorkspaceSettingsPage(props: { params: Promise<{ workspa
   const [targetMemberId, setTargetMemberId] = useState<number | null>(null);
   const [fallbackRoleId, setFallbackRoleId] = useState<number | null>(null);
   const [confirmPassword, setConfirmPassword] = useState("");
+  const [code, setCode] = useState("");
+  const { status: twoStep } = useTwoStep();
+  const turnOnFirst = twoStep?.required && !twoStep.on;
+  const [transferError, setTransferError] = useState<string | null>(null);
   const [transferLoading, setTransferLoading] = useState(false);
   const [transferMessage, setTransferMessage] = useState<string | null>(null);
 
@@ -104,20 +110,22 @@ export default function WorkspaceSettingsPage(props: { params: Promise<{ workspa
     }
     setTransferLoading(true);
     setTransferMessage(null);
-    setError(null);
+    setTransferError(null);
     try {
-      const response = await apiPost<{ message: string }, { target_member_id: number; password: string; fallback_role_id?: number }>(
+      const response = await apiPost<{ message: string }, { target_member_id: number; password: string; code?: string; fallback_role_id?: number }>(
         `/workspaces/${workspace.id}/transfer-ownership`,
         {
           target_member_id: targetMemberId,
           password: confirmPassword,
+          code: code || undefined,
           fallback_role_id: fallbackRoleId || undefined,
         },
       );
       setTransferMessage(response.message);
       setConfirmPassword("");
+      setCode("");
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Unable to transfer ownership.");
+      setTransferError(err instanceof Error ? err.message : "Unable to transfer ownership.");
     } finally {
       setTransferLoading(false);
     }
@@ -217,8 +225,19 @@ export default function WorkspaceSettingsPage(props: { params: Promise<{ workspa
               Confirm your password
               <input type="password" value={confirmPassword} onChange={(event) => setConfirmPassword(event.target.value)} required />
             </label>
+            {twoStep?.on ? <CodeField value={code} onChange={setCode} /> : null}
+            {turnOnFirst ? (
+              <p className="status-note is-warning">
+                Turn on <Link href={`/${params.workspaceSlug}/settings/two-step`}>two-step sign-in</Link> before you hand over.
+              </p>
+            ) : null}
+            {transferError ? (
+              <p className="form-error" role="alert">
+                {transferError}
+              </p>
+            ) : null}
             {transferMessage ? <p className="status-note">{transferMessage}</p> : null}
-            <button type="submit" className="btn-primary" disabled={transferLoading || !workspace}>
+            <button type="submit" className="btn-primary" disabled={transferLoading || !workspace || turnOnFirst}>
               {transferLoading ? "Transferring..." : "Transfer ownership"}
             </button>
           </form>
