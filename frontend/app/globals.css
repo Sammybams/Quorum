@@ -1876,6 +1876,10 @@ select:-webkit-autofill {
   gap: 6px;
 }
 
+.invite-active-links {
+  margin-bottom: 16px;
+}
+
 .pending-invite-row,
 .invite-modal-row {
   align-items: center;

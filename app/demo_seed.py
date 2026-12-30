@@ -91,6 +91,7 @@ def _ensure_membership(
         membership["dues_status"] = dues_status
         membership["is_general_member"] = is_general_member
         membership["status"] = "active"
+        membership["is_demo"] = True  # see DEMO_BLOCKED in rbac.py
         membership["joined_at"] = membership.get("joined_at") or joined_at
         return db.save("workspace_members", membership)
 
@@ -104,6 +105,7 @@ def _ensure_membership(
             "dues_status": dues_status,
             "is_general_member": is_general_member,
             "status": "active",
+            "is_demo": True,
             "joined_at": joined_at,
         },
     )
@@ -732,6 +734,9 @@ def ensure_demo_workspace(db: MongoStore) -> tuple[models.Workspace, models.Work
             else None
         )
         if membership:
+            if not membership.get("is_demo"):  # seeded before this was recorded; cover everyone in there
+                db.update_many("workspace_members", {"workspace_id": existing.id}, {"is_demo": True})
+                membership["is_demo"] = True
             return existing, membership
 
     workspace = _ensure_workspace(db)

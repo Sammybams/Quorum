@@ -1,9 +1,11 @@
-fastapi==0.115.12
+fastapi==0.170.7
+starlette==1.11.2
 uvicorn[standard]==0.34.2
 pymongo==4.20.2
 pydantic==2.11.3
-python-dotenv==1.1.0
-cryptography==46.0.7
+python-dotenv==1.2.5
+cryptography==51.0.1
+anyio==4.17.0
 anthropic==2.16.0
 openai==3.62.2
 sentry-sdk==3.0.2

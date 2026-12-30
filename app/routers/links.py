@@ -1,22 +1,26 @@
 from datetime import datetime, timedelta
-from urllib.parse import urlparse
 
-from fastapi import APIRouter, Depends, HTTPException, Response
+from fastapi import APIRouter, Depends, HTTPException, Request, Response
 
 from .. import schemas
 from ..database import DESC, MongoStore, get_db
 from ..pagination import PageParams, page_params, paged
+from ..rate_limit import enforce
 from ..rbac import require_workspace_permission
 from ..utils.revalidate import revalidate_path
 from ..utils.urls import validate_public_slug
+from ..utils.validate import clean_web_link
 
 router = APIRouter(prefix="/workspaces/{workspace_id}/links", tags=["links"])
 
 def _validate_destination(url: str) -> str:
-    parsed = urlparse(url)
-    if parsed.scheme not in {"http", "https"} or not parsed.netloc:
+    try:
+        cleaned = clean_web_link(url)
+    except ValueError:
+        cleaned = None
+    if not cleaned:
         raise HTTPException(status_code=422, detail="Destination URL must start with http:// or https://")
-    return url
+    return cleaned
 
 
 def _normalize_slug(raw_slug: str) -> str:
@@ -32,11 +36,13 @@ def _link_or_404(db: MongoStore, workspace_id: int, link_id: int):
 
 @router.post("", response_model=schemas.LinkOut)
 def create_link(
+    request: Request,
     workspace_id: int,
     payload: schemas.LinkCreate,
     db: MongoStore = Depends(get_db),
-    _membership=Depends(require_workspace_permission("settings.edit")),
+    membership=Depends(require_workspace_permission("settings.edit")),
 ):
+    enforce(request, "create-link", limit=30, window=3600, key=str(membership.user_id))
     if not db.find_by_id("workspaces", workspace_id):
         raise HTTPException(status_code=404, detail="Workspace not found")
 

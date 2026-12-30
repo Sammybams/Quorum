@@ -107,7 +107,7 @@ export default function InviteAcceptPage(props: { params: Promise<{ token: strin
               <label>
                 Password
                 <input type="password" value={password} onChange={(event) => setPassword(event.target.value)} required />
-                <small>Already have a Quorum account? Enter its current password.</small>
+                <small>At least 8 characters. Already have a Quorum account? Enter its current password.</small>
               </label>
               <label>
                 Confirm password

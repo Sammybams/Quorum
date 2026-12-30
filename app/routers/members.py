@@ -1,25 +1,29 @@
 import csv
 import io
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Response
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
 
 from .. import models, schemas
 from ..database import DESC, MongoStore, get_db
 from ..dues_standing import CurrentStanding
 from ..pagination import PageParams, contains, page_params
 from ..membership import role_key_from_input, sync_workspace_members_from_legacy
-from ..rbac import ensure_default_roles, require_workspace_permission
+from ..rate_limit import enforce
+from ..rbac import ensure_default_roles, require_can_grant, require_workspace_permission
+from ..utils.csv_safe import csv_text
 
 router = APIRouter(prefix="/workspaces/{workspace_id}/members", tags=["members"])
 
 
 @router.post("", response_model=schemas.WorkspaceMemberOut)
 def create_member(
+    request: Request,
     workspace_id: int,
     payload: schemas.MemberCreate,
     db: MongoStore = Depends(get_db),
-    _membership=Depends(require_workspace_permission("members.invite")),
+    membership=Depends(require_workspace_permission("members.invite")),
 ):
+    enforce(request, "add-member", limit=300, window=3600, key=str(membership.user_id))
     workspace = db.find_by_id("workspaces", workspace_id)
     if not workspace:
         raise HTTPException(status_code=404, detail="Workspace not found")
@@ -27,9 +31,12 @@ def create_member(
     roles = ensure_default_roles(db, workspace_id)
     role_key = role_key_from_input(payload.role)
     role = roles.get(role_key) or roles["core_member"]
+    require_can_grant(membership, role)
     email = payload.email.strip().lower()
 
     user = db.find_one("users", {"email": email})
+    if user is not None and user.get("password_hash") and role.key != "core_member":
+        raise HTTPException(status_code=409, detail="This person already has a Quorum account. Send them an invitation for this role instead.")
     if user is None:
         user = db.insert(
             "users",
@@ -131,7 +138,10 @@ def export_members(
     writer = csv.writer(buffer)
     writer.writerow(["Name", "Level", "Role", "Dues", "Email"])
     for member in members_out(db, memberships):
-        writer.writerow([member.full_name, member.level or "", member.role, DUES_LABELS.get(member.dues_status, member.dues_status), member.email])
+        writer.writerow([
+            csv_text(value)
+            for value in (member.full_name, member.level, member.role, DUES_LABELS.get(member.dues_status, member.dues_status), member.email)
+        ])
     return Response(
         content=buffer.getvalue(),
         media_type="text/csv",
@@ -145,24 +155,30 @@ def transfer_role(
     member_id: int,
     payload: schemas.TransferRoleRequest,
     db: MongoStore = Depends(get_db),
-    _membership=Depends(require_workspace_permission("roles.manage")),
+    membership=Depends(require_workspace_permission("roles.manage")),
 ):
     outgoing = db.find_one("workspace_members", {"id": member_id, "workspace_id": workspace_id})
     target = db.find_one("workspace_members", {"id": payload.target_member_id, "workspace_id": workspace_id})
     role = db.find_one("roles", {"id": payload.role_id, "workspace_id": workspace_id})
     if not outgoing or not target or not role:
         raise HTTPException(status_code=404, detail="Role transfer target not found")
+    fallback = db.find_one("roles", {"id": payload.outgoing_member_role_id, "workspace_id": workspace_id}) if payload.outgoing_member_role_id else None
+    held = db.find_by_ids("roles", (outgoing.role_id, target.role_id))
+    require_can_grant(membership, role, fallback, *held.values())
+    owner_role = db.find_one("roles", {"workspace_id": workspace_id, "key": "owner"})
+    after = {target.id: role.id, **({outgoing.id: fallback.id} if fallback else {})}
+    owners = {m.id for m in db.find_many("workspace_members", {"workspace_id": workspace_id, "role_id": owner_role.id, "status": "active"})} if owner_role else set()
+    if owners and not {m for m in owners | set(after) if after.get(m, owner_role.id) == owner_role.id}:
+        raise HTTPException(status_code=409, detail="A workspace needs at least one owner. Transfer ownership first.")
 
     target["role_id"] = role.id
     target["is_general_member"] = role.key == "core_member"
     db.save("workspace_members", target)
 
-    if payload.outgoing_member_role_id:
-        fallback = db.find_one("roles", {"id": payload.outgoing_member_role_id, "workspace_id": workspace_id})
-        if fallback:
-            outgoing["role_id"] = fallback.id
-            outgoing["is_general_member"] = fallback.key == "core_member"
-            db.save("workspace_members", outgoing)
+    if fallback:
+        outgoing["role_id"] = fallback.id
+        outgoing["is_general_member"] = fallback.key == "core_member"
+        db.save("workspace_members", outgoing)
 
     for task in db.find_many("tasks", {"workspace_id": workspace_id, "assigned_to_member_id": outgoing.id}):
         task["assigned_to_member_id"] = target.id

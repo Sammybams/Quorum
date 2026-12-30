@@ -2,13 +2,13 @@ import hashlib
 import hmac
 import json
 import os
-from datetime import datetime
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Request
 
 from ..database import MongoStore, get_db
 from ..dues_standing import settle_dues_payment
 from ..payments import paid_in_full
+from .campaigns import confirm_once
 
 router = APIRouter(prefix="/webhooks", tags=["webhooks"])
 
@@ -50,13 +50,8 @@ async def paystack_webhook(
     if not paid_in_full(data, contribution.amount):
         return {"status": "amount_mismatch", "contribution_id": contribution.id}
 
-    if contribution.status != "confirmed":
-        contribution["status"] = "confirmed"
-        contribution["method"] = "paystack"
-        contribution["confirmed_at"] = datetime.utcnow()
-        db.save("contributions", contribution)
-        db.increment("campaigns", {"id": contribution.campaign_id}, "raised_amount", contribution.amount)
-        if contribution.get("stream_id"):
-            db.increment("funding_streams", {"id": contribution.stream_id}, "raised_amount", contribution.amount)
+    # Paystack repeats notices, sometimes at the same moment; only the first one counts.
+    if confirm_once(db, contribution, method="paystack") and contribution.get("stream_id"):
+        db.increment("funding_streams", {"id": contribution.stream_id}, "raised_amount", contribution.amount)
 
     return {"status": "processed", "contribution_id": contribution.id}

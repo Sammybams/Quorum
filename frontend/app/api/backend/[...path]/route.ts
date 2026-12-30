@@ -48,7 +48,11 @@ async function handle(request: NextRequest, { params }: { params: Promise<{ path
     return NextResponse.json({ detail: "Cross-site request blocked." }, { status: 403 });
   }
 
-  const path = (await params).path.map(encodeURIComponent).join("/");
+  const segments = (await params).path;
+  if (segments.some((segment) => segment === "." || segment === "..")) {
+    return NextResponse.json({ detail: "Not found" }, { status: 404 });
+  }
+  const path = segments.map(encodeURIComponent).join("/");
   const isRefresh = path === "auth/refresh-token";
   const isLogout = path === "auth/logout";
   const secure = request.nextUrl.protocol === "https:";

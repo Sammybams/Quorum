@@ -7,7 +7,8 @@ from ..database import DESC, MongoStore, get_db
 from ..pagination import PageParams, page_params, paged
 from ..dues_standing import PAID, PENDING, UNPAID, CurrentStanding
 from ..rbac import require_workspace_permission
-from ..email import send_announcement_email
+from ..email import email_configured, send_announcement_email
+from ..rate_limit import RateLimited, hit
 
 router = APIRouter(prefix="/workspaces/{workspace_id}/announcements", tags=["announcements"])
 
@@ -53,6 +54,19 @@ def _normalize_channels(channels: list[str]) -> list[str]:
         if value not in normalized:
             normalized.append(value)
     return normalized or ["in_app"]
+
+
+def _check_can_email(db: MongoStore, workspace_id: int, user_id: int, channels: list[str]) -> None:
+    """Emails go out in Quorum's name, so only people with a proven email can send them, and not without end."""
+    if "email" not in channels or not email_configured():
+        return
+    sender = db.find_by_id("users", user_id)
+    if not sender or not sender.get("email_verified"):
+        raise HTTPException(status_code=403, detail="Verify your email before sending announcements by email. Check your inbox for the link.")
+    try:
+        hit("announcement-email", str(workspace_id), 20, 86_400)
+    except RateLimited as exc:
+        raise HTTPException(status_code=429, detail="That's a lot of emails for one day. Post this in the app only, or try again tomorrow.") from exc
 
 
 def _eligible_members(db: MongoStore, workspace_id: int, announcement) -> list:
@@ -142,9 +156,10 @@ def create_announcement(
     workspace_id: int,
     payload: schemas.AnnouncementCreate,
     db: MongoStore = Depends(get_db),
-    _membership=Depends(require_workspace_permission("announcements.publish")),
+    membership=Depends(require_workspace_permission("announcements.publish")),
 ):
     workspace = _workspace_or_404(db, workspace_id)
+    _check_can_email(db, workspace_id, membership.user_id, _normalize_channels(payload.channels))
     status = _validate_status(payload.status)
     now = datetime.utcnow()
     audience = _validate_audience(payload.audience)
@@ -195,7 +210,7 @@ def update_announcement(
     announcement_id: int,
     payload: schemas.AnnouncementUpdate,
     db: MongoStore = Depends(get_db),
-    _membership=Depends(require_workspace_permission("announcements.publish")),
+    membership=Depends(require_workspace_permission("announcements.publish")),
 ):
     workspace = _workspace_or_404(db, workspace_id)
     announcement = _announcement_or_404(db, workspace_id, announcement_id)
@@ -215,7 +230,10 @@ def update_announcement(
     if "audience" in values and values["audience"] is not None:
         announcement["audience"] = _validate_audience(values["audience"])
     if "channels" in values and values["channels"] is not None:
-        announcement["channels"] = _normalize_channels(values["channels"])
+        channels = _normalize_channels(values["channels"])
+        if "email" not in (announcement.get("channels") or []):
+            _check_can_email(db, workspace_id, membership.user_id, channels)
+        announcement["channels"] = channels
     if "target_role_ids" in values and values["target_role_ids"] is not None:
         announcement["target_role_ids"] = values["target_role_ids"]
     if "target_levels" in values and values["target_levels"] is not None:

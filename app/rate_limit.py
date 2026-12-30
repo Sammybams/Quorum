@@ -89,6 +89,20 @@ def enforce(request: Request, scope: str, *, limit: int, window: int, key: str |
         ) from exc
 
 
+def limit_password_tries(request: Request, email: str) -> None:
+    """One shared count for every page where a signed-out person can type an account's password.
+
+    Tight per account and network, so a stranger guessing can't lock the real person out; looser across
+    all networks, to stop many computers guessing the same account.
+    """
+    key = f"{email}|{client_ip(request)}"
+    message = "Too many sign-in attempts for this account. Wait 15 minutes or reset your password."
+    enforce(request, "login-email-ip", limit=8, window=900, key=key, message=message)
+    enforce(request, "login-email-ip-day", limit=40, window=86_400, key=key,
+            message="Too many sign-in attempts for this account today. Try again tomorrow or reset your password.")
+    enforce(request, "login-email", limit=50, window=900, key=email, message=message)
+
+
 def wait_text(seconds: int) -> str:
     if seconds < 90:
         return "a minute"
@@ -112,5 +126,5 @@ def _sweep(now: float) -> None:
         return
     _last_sweep = now
     for bucket_key, (start, _count) in list(_buckets.items()):
-        if now - start > 86_400:
+        if now - start >= 86_400:
             del _buckets[bucket_key]

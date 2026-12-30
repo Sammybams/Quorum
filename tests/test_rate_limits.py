@@ -25,7 +25,9 @@ def test_rate_limits(client, monkeypatch):
     codes = [c.post(P+"/auth/login", json={"email":"owner@x.com","password":pw("wrong-guess")}, headers=ip("1.1.1.1")).status_code for _ in range(9)]
     check("8 wrong passwords allowed, 9th blocked", codes[:8] == [401]*8 and codes[8] == 429, codes)
     r = c.post(P+"/auth/login", json={"email":"owner@x.com","password":pw("owner")}, headers=ip("2.2.2.2"))
-    check("account lock applies from another IP too", r.status_code == 429 and "Retry-After" in r.headers and "15 minutes" in r.json()["detail"], r.text)
+    check("the real owner elsewhere isn't locked out by a stranger's guesses", r.status_code == 200, r.text)
+    r = c.post(P+"/auth/login", json={"email":"owner@x.com","password":pw("owner")}, headers=ip("1.1.1.1"))
+    check("lock message", r.status_code == 429 and "Retry-After" in r.headers and "15 minutes" in r.json()["detail"], r.text)
     r = c.post(P+"/auth/login", json={"email":"other@x.com","password":pw("bad")}, headers=ip("1.1.1.1"))
     check("other account from same IP unaffected", r.status_code == 401, r.text)
 

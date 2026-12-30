@@ -29,6 +29,8 @@ def sync_workspace_members_from_legacy(db: MongoStore, workspace: models.Workspa
         user = users_by_email.get(email)
         if user is not None and user.id in member_user_ids:
             continue
+        if user is not None and user.get("password_hash") and not user.get("email_verified"):
+            continue  # anyone can sign up with someone else's email; wait until they prove it's theirs
         if user is None:
             user = db.insert(
                 "users",

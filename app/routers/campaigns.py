@@ -4,6 +4,7 @@ from fastapi import APIRouter, Depends, HTTPException
 
 from .. import models, schemas
 from ..database import DESC, MongoStore, get_db
+from ..payments import refuse_online_reference
 from ..pagination import DEFAULT_LIMIT, PageParams, page_params, paged
 from ..rbac import require_workspace_permission
 from ..utils.urls import normalize_slug
@@ -59,6 +60,20 @@ def _stream_out(db: MongoStore, stream: models.FundingStream) -> schemas.Funding
         raised_amount=_confirmed_total(db, {"stream_id": stream.id}),
         created_at=stream.created_at,
     )
+
+
+def confirm_once(db: MongoStore, contribution: models.Contribution, **values) -> bool:
+    """Confirm a contribution and add it to the total. False if it was already confirmed.
+
+    One database step decides, so two notices arriving together can't both add the money.
+    """
+    changed = db.collection("contributions").update_one(
+        {"id": contribution.id, "status": {"$ne": "confirmed"}},
+        {"$set": {"status": "confirmed", "confirmed_at": datetime.utcnow(), **values}},
+    ).modified_count
+    if changed:
+        db.increment("campaigns", {"id": contribution.campaign_id}, "raised_amount", contribution.amount)
+    return bool(changed)
 
 
 def _campaign_detail(db: MongoStore, campaign: models.Campaign) -> schemas.CampaignDetailOut:
@@ -172,6 +187,7 @@ def create_manual_contribution(
 ):
     campaign = _campaign_or_404(db, workspace_id, campaign_id)
     _validate_stream(db, workspace_id, campaign_id, payload.stream_id)
+    refuse_online_reference(payload.gateway_ref)
     if payload.gateway_ref and db.find_one("contributions", {"gateway_ref": payload.gateway_ref}):
         raise HTTPException(status_code=409, detail="Contribution reference already exists")
 
@@ -205,14 +221,9 @@ def confirm_contribution(
     db: MongoStore = Depends(get_db),
     membership=Depends(require_workspace_permission("campaigns.confirm_contribution")),
 ):
-    campaign = _campaign_or_404(db, workspace_id, campaign_id)
+    _campaign_or_404(db, workspace_id, campaign_id)
     contribution = db.find_one("contributions", {"id": contribution_id, "workspace_id": workspace_id, "campaign_id": campaign_id})
     if not contribution:
         raise HTTPException(status_code=404, detail="Contribution not found")
-    if contribution.status != "confirmed":
-        contribution["status"] = "confirmed"
-        contribution["confirmed_by_user_id"] = membership.user_id
-        contribution["confirmed_at"] = datetime.utcnow()
-        db.save("contributions", contribution)
-        db.increment("campaigns", {"id": campaign.id}, "raised_amount", contribution.amount)
-    return _contribution_out(db, contribution)
+    confirm_once(db, contribution, confirmed_by_user_id=membership.user_id)
+    return _contribution_out(db, db.find_by_id("contributions", contribution.id))
