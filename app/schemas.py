@@ -770,7 +770,7 @@ class InvitationOut(BaseModel):
     email: str
     role_id: int
     role_name: str
-    token: str
+    token: str | None = None  # left out when the role can do more than the person asking
     status: str
     email_delivery_status: str | None = None
     email_delivery_provider: str | None = None
@@ -789,7 +789,7 @@ class InviteLinkOut(BaseModel):
     workspace_id: int
     role_id: int
     role_name: str
-    token: str
+    token: str | None = None  # left out when the role can do more than the person asking
     is_active: bool
     expires_at: datetime | None = None
     created_at: datetime

@@ -132,6 +132,73 @@ def test_an_invite_cannot_take_over_a_stronger_account(client, acme):
     assert r.status_code == 409 and store.find_one("users", {"email": "vp@x.com"}).get("password_hash") is None
 
 
+def invites_for(client, wid, owner, key):
+    """An invitation to a new email and a join link, both for this role, made by the owner."""
+    url, role_id = f"{P}/workspaces/{wid}", role_of("acme", key).id
+    invitation = client.post(f"{url}/invitations", headers=owner, json={"email": f"{key}@new.com", "role_id": role_id})
+    link = client.post(f"{url}/invite-links", headers=owner, json={"role_id": role_id})
+    assert (invitation.status_code, link.status_code) == (201, 201)
+    return invitation.json(), link.json()
+
+
+def seen_by(client, wid, headers, invitation, link):
+    """The same invitation and link, from every address that shows them."""
+    url = f"{P}/workspaces/{wid}"
+    listed = client.get(f"{url}/invitations", headers=headers).json()["items"]
+    pending = client.get(f"{url}/invitations?status=pending", headers=headers).json()["items"]
+    links = client.get(f"{url}/invite-links", headers=headers).json()
+    return [*(row for row in listed + pending if row["id"] == invitation["id"]),
+            client.get(f"{url}/invitations/{invitation['id']}", headers=headers).json(),
+            *(row for row in links if row["id"] == link["id"])]
+
+
+def test_a_secretary_cannot_read_the_way_in_to_a_stronger_role(client, acme):
+    """Whoever holds the token can accept it with another account, so an owner's token would make them an owner."""
+    wid, owner = acme
+    secretary, _ = join(client, "acme", "sec@x.com", role_of("acme", "secretary").id)
+    invitation, link = invites_for(client, wid, owner, "owner")
+    rows = seen_by(client, wid, secretary, invitation, link)
+    assert [(row["token"], row["role_name"]) for row in rows] == [(None, "Super Admin")] * 4
+    assert rows[0]["email"] == "owner@new.com"  # still shown, so they can see who is invited
+    for path in ("invitations", f"invitations/{invitation['id']}", "invite-links"):
+        body = client.get(f"{P}/workspaces/{wid}/{path}", headers=secretary).text
+        assert invitation["token"] not in body and link["token"] not in body
+    # The owner still sees both, and the person invited can still use theirs.
+    assert [row["token"] for row in seen_by(client, wid, owner, invitation, link)] == [invitation["token"]] * 3 + [link["token"]]
+    r = client.post(f"{P}/invites/{invitation['token']}/accept", json={"full_name": "New Owner", "password": pw("new")})
+    assert r.status_code == 200 and r.json()["role_key"] == "owner"
+
+
+@pytest.mark.parametrize("key", ["secretary", "core_member"])
+def test_a_secretary_can_still_share_invites_for_roles_they_may_give(client, acme, key):
+    wid, owner = acme
+    secretary, _ = join(client, "acme", "sec@x.com", role_of("acme", "secretary").id)
+    invitation, link = invites_for(client, wid, owner, key)
+    assert [row["token"] for row in seen_by(client, wid, secretary, invitation, link)] == [invitation["token"]] * 3 + [link["token"]]
+
+
+def test_a_token_is_hidden_once_its_role_becomes_stronger(client, acme):
+    wid, owner = acme
+    secretary, _ = join(client, "acme", "sec@x.com", role_of("acme", "secretary").id)
+    helper = client.post(f"{P}/workspaces/{wid}/roles", headers=owner, json={"name": "Helper", "permissions": ["members.view"]}).json()
+    invitation, link = invites_for(client, wid, owner, helper["key"])
+    assert all(row["token"] for row in seen_by(client, wid, secretary, invitation, link))
+    r = client.patch(f"{P}/workspaces/{wid}/roles/{helper['id']}", headers=owner, json={"permissions": ["members.view", "dues.manage"]})
+    assert r.status_code == 200
+    assert [row["token"] for row in seen_by(client, wid, secretary, invitation, link)] == [None] * 4
+
+
+def test_turning_off_a_stronger_link_does_not_reveal_it(client, acme):
+    """A secretary may stop a leaked owner link: that only takes access away. The reply must not hand over the token."""
+    wid, owner = acme
+    secretary, _ = join(client, "acme", "sec@x.com", role_of("acme", "secretary").id)
+    _, link = invites_for(client, wid, owner, "owner")
+    r = client.delete(f"{P}/workspaces/{wid}/invite-links/{link['id']}", headers=secretary)
+    assert r.status_code == 200 and r.json()["is_active"] is False
+    assert r.json()["token"] is None and link["token"] not in r.text
+    assert client.get(f"{P}/join/{link['token']}").status_code == 404
+
+
 def test_tokens_cannot_be_forged_or_reused_after_a_password_reset(client, acme):
     wid, headers = acme
     good = headers["Authorization"].split()[1]

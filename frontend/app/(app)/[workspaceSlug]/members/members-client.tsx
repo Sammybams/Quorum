@@ -30,7 +30,8 @@ type Invitation = {
   id: number;
   email: string;
   role_name: string;
-  token: string;
+  // Missing when the role can do more than the person signed in, so there is no link to copy.
+  token?: string | null;
   status: string;
   email_delivery_status?: string | null;
   email_delivery_provider?: string | null;
@@ -41,7 +42,7 @@ type Invitation = {
 const DUES_LABEL: Record<string, string> = { paid: "Paid", pending: "Pending", unpaid: "Not paid", none: "No dues yet" };
 const DUES_PILL: Record<string, string> = { paid: "ok", pending: "pending" };
 
-type InviteLink = { id: number; token: string; role_name: string; is_active: boolean; expires_at?: string | null };
+type InviteLink = { id: number; token?: string | null; role_name: string; is_active: boolean; expires_at?: string | null };
 
 export default function MembersClient({
   workspace,
@@ -153,7 +154,7 @@ export default function MembersClient({
     [inviteLinks],
   );
   const inviteUrl = useMemo(() => {
-    const token = activeLinks[0]?.token;
+    const token = activeLinks.find((link) => link.token)?.token;
     if (!token) {
       return null;
     }
@@ -323,16 +324,18 @@ export default function MembersClient({
                 <div>
                   <strong>{invitation.email}</strong>
                   <span>
-                    {invitation.role_name} · {deliveryLabel(invitation.email_delivery_status, invitation.email_delivery_provider, invitation.email_delivery_sender)}
+                    {invitation.role_name} · {deliveryLabel(invitation)}
                     {invitation.expires_at ? ` · expires ${new Date(invitation.expires_at).toLocaleDateString()}` : ""}
                   </span>
                 </div>
                 <span className={`status-pill ${DELIVERY_PILL[invitation.email_delivery_status || ""] || "pending"}`}>
                   {invitation.status}
                 </span>
-                <button type="button" className="btn-secondary" onClick={() => copyDirectInvite(invitation)}>
-                  {copiedInviteId === invitation.id ? "Copied" : "Copy invite link"}
-                </button>
+                {invitation.token ? (
+                  <button type="button" className="btn-secondary" onClick={() => copyDirectInvite(invitation)}>
+                    {copiedInviteId === invitation.id ? "Copied" : "Copy invite link"}
+                  </button>
+                ) : null}
               </div>
             ))}
             {pendingInvitations.length < pendingTotal ? (
@@ -487,14 +490,16 @@ export default function MembersClient({
             </div>
 
             <div className="invite-link-box">
-              <span>{inviteUrl || "No bulk invite link yet. Generate one to copy a /join link."}</span>
+              <span>{inviteUrl || "No link for you to copy yet. Generate one to share."}</span>
               <div className="invite-link-actions">
                 <button type="button" className="btn-secondary" onClick={createInviteLink} disabled={loading || !roleId}>
                   {inviteUrl ? "New link" : "Generate link"}
                 </button>
-                <button type="button" className="btn-secondary" onClick={copyInviteLink} disabled={!inviteUrl}>
-                  {copied ? "Copied" : "Copy link"}
-                </button>
+                {inviteUrl ? (
+                  <button type="button" className="btn-secondary" onClick={copyInviteLink}>
+                    {copied ? "Copied" : "Copy link"}
+                  </button>
+                ) : null}
               </div>
             </div>
 
@@ -566,11 +571,13 @@ export default function MembersClient({
                     <div className="invite-modal-row" key={invitation.id}>
                       <div>
                         <span>{invitation.email}</span>
-                        <strong>{invitation.role_name} · {deliveryLabel(invitation.email_delivery_status, invitation.email_delivery_provider, invitation.email_delivery_sender)}</strong>
+                        <strong>{invitation.role_name} · {deliveryLabel(invitation)}</strong>
                       </div>
-                      <button type="button" className="btn-secondary" onClick={() => copyDirectInvite(invitation)}>
-                        {copiedInviteId === invitation.id ? "Copied" : "Copy link"}
-                      </button>
+                      {invitation.token ? (
+                        <button type="button" className="btn-secondary" onClick={() => copyDirectInvite(invitation)}>
+                          {copiedInviteId === invitation.id ? "Copied" : "Copy link"}
+                        </button>
+                      ) : null}
                     </div>
                   ))}
                 </div>
@@ -595,7 +602,9 @@ export default function MembersClient({
 const DELIVERY_PILL: Record<string, string> = { sent: "ok", failed: "danger", not_configured: "danger" };
 
 /** How the invitation email went, in plain words. Gmail is named because the admin connects it themselves. */
-function deliveryLabel(status?: string | null, provider?: string | null, sender?: string | null) {
+function deliveryLabel(invitation: Invitation) {
+  const { email_delivery_status: status, email_delivery_provider: provider, email_delivery_sender: sender } = invitation;
+  const copyInstead = invitation.token ? " · copy the link instead" : "";
   if (status === "sent") {
     if (provider === "google") {
       return sender ? `sent from Gmail (${sender})` : "sent from Gmail";
@@ -606,10 +615,10 @@ function deliveryLabel(status?: string | null, provider?: string | null, sender?
     return "sending email…";
   }
   if (status === "failed") {
-    return "email didn't send · copy the link instead";
+    return `email didn't send${copyInstead}`;
   }
   if (status === "not_configured") {
-    return "email isn't set up · copy the link instead";
+    return `email isn't set up${copyInstead}`;
   }
   return "email pending";
 }

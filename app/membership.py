@@ -97,7 +97,7 @@ def withdraw_invitations(
     invitations = db.update_many(
         "invitations", {"workspace_id": workspace_id, "status": "pending", "$or": whose}, {"status": "cancelled"}
     )
-    # Anyone who can invite can see every join link, so there's no telling which ones they kept.
+    # Anyone who can invite can copy join links, so there's no telling which ones they kept.
     links = db.update_many("invite_links", {"workspace_id": workspace_id, "is_active": True}, {"is_active": False}) if could_invite else 0
     return invitations, links
 
