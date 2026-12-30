@@ -1,7 +1,7 @@
 "use client";
 
-import { FormEvent, ReactNode, useState } from "react";
-import { useEffect } from "react";
+import Link from "next/link";
+import { FormEvent, ReactNode, useEffect, useState } from "react";
 
 import { apiGet, apiPatch, apiPost } from "@/lib/api";
 
@@ -64,6 +64,7 @@ export default function AnnouncementsClient({
   initialAnnouncements,
   initialTotal,
   initialArchivedCount,
+  emails,
   pager,
 }: {
   workspace: Workspace;
@@ -71,6 +72,8 @@ export default function AnnouncementsClient({
   initialAnnouncements: Announcement[];
   initialTotal: number;
   initialArchivedCount: number;
+  /** The Gmail this person's emails come from, "quorum" for Quorum's own address, or "off". */
+  emails: string | null;
   pager?: ReactNode;
 }) {
   const [announcements, setAnnouncements] = useState(initialAnnouncements);
@@ -378,6 +381,17 @@ export default function AnnouncementsClient({
                 Email
               </label>
             </div>
+            {channels.includes("email") && emails ? (
+              <p className="muted-copy">
+                {emails === "off" ? (
+                  <>
+                    Nobody will be emailed until you <Link href={`/${workspace.slug}/settings/my-google`}>connect your Google account</Link>.
+                  </>
+                ) : (
+                  `Emails go out from ${emails === "quorum" ? "Quorum" : emails}.`
+                )}
+              </p>
+            ) : null}
             <label className="checkbox-row">
               <input
                 type="checkbox"

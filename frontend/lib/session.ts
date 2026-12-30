@@ -22,6 +22,11 @@ export type QuorumWorkspace = {
   permissions: string[];
 };
 
+/** Whether the signed-in person's role lets them do this in a workspace. The server always checks again. */
+export function can(session: QuorumSession | null, workspaceSlug: string, permission: string) {
+  return Boolean(session?.workspaces?.find((item) => item.workspace_slug === workspaceSlug)?.permissions?.includes(permission));
+}
+
 const SESSION_KEY = "quorum_session";
 const LAST_WORKSPACE_KEY = "quorum_last_workspace";
 // Cookie set (httpOnly) by /api/backend when the user signs in; server components read it.

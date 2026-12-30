@@ -41,7 +41,7 @@ const GOOGLE_CAPABILITIES = [
   { icon: "calendar_month", text: "Schedule meetings on Google Calendar and invite members" },
   { icon: "videocam", text: "Create a Google Meet link for every meeting" },
   { icon: "description", text: "Pull Meet transcripts in after the call" },
-  { icon: "mail", text: "Send member invitations from your Gmail" },
+  { icon: "mail", text: "Email people from this Gmail when whoever is acting hasn't connected their own" },
 ];
 
 const FIREFLIES_CAPABILITIES = [
@@ -252,7 +252,7 @@ function IntegrationsPageContent({ params }: { params: { workspaceSlug: string }
             <span className="material-symbols-outlined" aria-hidden="true">
               info
             </span>
-            Reconnect once to allow calendar scheduling and Gmail invitations. Your existing data stays as it is.
+            Reconnect once to allow calendar scheduling and sending email. Your existing data stays as it is.
           </p>
         ) : null}
 

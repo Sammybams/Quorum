@@ -5,10 +5,11 @@ import { usePathname, useRouter } from "next/navigation";
 import type { ReactNode } from "react";
 import { useEffect, useRef, useState, use } from "react";
 
+import NewsBell from "@/components/news-bell";
 import ThemeToggle from "@/components/theme-toggle";
 import { apiPost } from "@/lib/api";
 import { topicForPath } from "@/lib/help";
-import { clearSession, readSession, saveSession, type QuorumSession, type QuorumWorkspace } from "@/lib/session";
+import { can, clearSession, readSession, saveSession, type QuorumSession, type QuorumWorkspace } from "@/lib/session";
 import { useTwoStep } from "@/lib/two-step";
 
 type NavItem = { label: string; icon: string; href: string };
@@ -50,6 +51,9 @@ const navSections: { title?: string; items: NavItem[] }[] = [
     ],
   },
 ];
+
+// Doing any of these sends messages to people, so they can come from your own Google account.
+const SENDS_THINGS = ["meetings.manage", "tasks.assign", "announcements.publish", "members.invite"];
 
 export default function WorkspaceLayout(
   props: {
@@ -342,11 +346,7 @@ export default function WorkspaceLayout(
           </div>
           <div className="topbar-actions">
             <ThemeToggle compact />
-            <button type="button" className="icon-button" aria-label="Notifications">
-              <span className="material-symbols-outlined" aria-hidden="true">
-                notifications
-              </span>
-            </button>
+            {session ? <NewsBell workspaceSlug={params.workspaceSlug} /> : null}
             <Link href={`${base}/events/new`} className="btn-secondary" prefetch>
               <span className="material-symbols-outlined" aria-hidden="true">
                 add
@@ -384,6 +384,14 @@ export default function WorkspaceLayout(
                     </span>
                     Two-step sign-in
                   </Link>
+                  {SENDS_THINGS.some((permission) => can(session, params.workspaceSlug, permission)) ? (
+                    <Link href={`${base}/settings/my-google`} prefetch>
+                      <span className="material-symbols-outlined" aria-hidden="true">
+                        outgoing_mail
+                      </span>
+                      Your Google account
+                    </Link>
+                  ) : null}
                   <Link href={`${base}/settings/workspace`} prefetch>
                     <span className="material-symbols-outlined" aria-hidden="true">
                       settings
