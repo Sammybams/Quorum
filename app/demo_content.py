@@ -34,7 +34,7 @@ EVENTS = {
         "Music, food and a proper introduction to the council for everyone in 100 Level.", 200, 22, 46),
     "efc-engineering-week-town-hall": ("Engineering Week Town Hall", "town_hall", -4, "16:00", "ETF Lecture Theatre",
         "Leadership briefing for Engineering Week with open questions from class reps.", 250, 7, 20),
-    "efc-open-help-desk": ("Engineering Week Open Help Desk", "general", 0, "18:00", "Faculty Foyer",
+    "efc-open-help-desk": ("Engineering Week Open Help Desk", "general", 0, "", "Faculty Foyer",  # no time: on all day
         "Drop in to register, pick up your tag, or ask anything about the week. No appointment needed.", 120, 14, 6),
     "efc-treasury-welfare-review": ("Treasury and Welfare Review", "review", 5, "18:00", "Council Chamber",
         "Mid-session review of dues, welfare disbursements, and sponsor commitments.", 80, 5, 9),

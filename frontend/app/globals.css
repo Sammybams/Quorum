@@ -7265,6 +7265,8 @@ select:-webkit-autofill {
 }
 
 .post-actions {
+  align-items: center;
+  align-self: start;
   display: flex;
   gap: 2px;
 }
