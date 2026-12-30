@@ -66,6 +66,11 @@ export default function WorkspaceLayout(
   const [session, setSession] = useState<QuorumSession | null>(null);
   const [workspaceOpen, setWorkspaceOpen] = useState(false);
   const [profileOpen, setProfileOpen] = useState(false);
+  // Only matters on phones, where the navigation is tucked behind the Menu button.
+  const [menuOpen, setMenuOpen] = useState(false);
+  const sideNavRef = useRef<HTMLElement | null>(null);
+  const menuButtonRef = useRef<HTMLButtonElement | null>(null);
+  const mainRef = useRef<HTMLElement | null>(null);
   const workspaceMenuRef = useRef<HTMLDivElement | null>(null);
   const profileMenuRef = useRef<HTMLDivElement | null>(null);
   const workspaceName = session?.workspace_name || params.workspaceSlug;
@@ -104,6 +109,26 @@ export default function WorkspaceLayout(
   }, [router, base]);
 
   useEffect(() => {
+    setMenuOpen(false);
+  }, [pathname]);
+
+  useEffect(() => {
+    if (!menuOpen) {
+      return;
+    }
+
+    function onKeyDown(event: KeyboardEvent) {
+      if (event.key === "Escape") {
+        setMenuOpen(false);
+        menuButtonRef.current?.focus();
+      }
+    }
+
+    document.addEventListener("keydown", onKeyDown);
+    return () => document.removeEventListener("keydown", onKeyDown);
+  }, [menuOpen]);
+
+  useEffect(() => {
     function onPointerDown(event: PointerEvent) {
       const target = event.target as Node;
       if (workspaceMenuRef.current && !workspaceMenuRef.current.contains(target)) {
@@ -111,6 +136,9 @@ export default function WorkspaceLayout(
       }
       if (profileMenuRef.current && !profileMenuRef.current.contains(target)) {
         setProfileOpen(false);
+      }
+      if (sideNavRef.current && !sideNavRef.current.contains(target)) {
+        setMenuOpen(false);
       }
     }
 
@@ -129,6 +157,15 @@ export default function WorkspaceLayout(
       document.removeEventListener("keydown", onKeyDown);
     };
   }, []);
+
+  // The chosen link disappears with the menu, so move focus on to the page itself.
+  function closeMenuAfterChoice() {
+    if (!menuOpen) {
+      return;
+    }
+    setMenuOpen(false);
+    mainRef.current?.focus({ preventScroll: true });
+  }
 
   async function signOut() {
     try {
@@ -170,8 +207,17 @@ export default function WorkspaceLayout(
 
   return (
     <div className="app-shell">
-      <aside className="side-nav">
-        <Link href={`${base}/dashboard`} className="brand-block" prefetch>
+      <aside
+        className={`side-nav ${menuOpen ? "menu-open" : ""}`}
+        ref={sideNavRef}
+        onBlur={(event) => {
+          // Tabbing past the last item closes the menu so it never covers the focused control.
+          if (event.relatedTarget && !event.currentTarget.contains(event.relatedTarget)) {
+            setMenuOpen(false);
+          }
+        }}
+      >
+        <Link href={`${base}/dashboard`} className="brand-block" prefetch onClick={closeMenuAfterChoice}>
           <img className="brand-logo-img" src="/brand/quorum-icon-circle.svg" alt="" />
           <span className="brand-copy">
             <strong>Quorum</strong>
@@ -179,50 +225,67 @@ export default function WorkspaceLayout(
           </span>
         </Link>
 
-        <nav className="nav-list" aria-label="Workspace">
-          {navSections.map((section) => (
-            <div key={section.title || "home"} className="nav-section" role="group" aria-label={section.title}>
-              {section.title ? <p className="nav-section-label">{section.title}</p> : null}
-              {section.items.map((item) => {
-                const href = `${base}/${item.href}`;
-                // "Settings" covers every settings page except Integrations, which has its own entry.
-                const isActive =
-                  item.href === "settings/roles"
-                    ? pathname.startsWith(`${base}/settings/`) && !pathname.startsWith(`${base}/settings/integrations`)
-                    : pathname === href || pathname.startsWith(`${href}/`);
+        <button
+          type="button"
+          className="menu-button"
+          ref={menuButtonRef}
+          aria-expanded={menuOpen}
+          aria-controls="workspace-navigation"
+          onClick={() => setMenuOpen((value) => !value)}
+        >
+          <span className="material-symbols-outlined" aria-hidden="true">
+            {menuOpen ? "close" : "menu"}
+          </span>
+          Menu
+        </button>
 
-                return (
-                  <Link
-                    key={item.href}
-                    className={`nav-item ${isActive ? "active" : ""}`}
-                    href={href}
-                    prefetch
-                    aria-current={isActive ? "page" : undefined}
-                  >
-                    <span className="material-symbols-outlined" aria-hidden="true">
-                      {item.icon}
-                    </span>
-                    <span>{item.label}</span>
-                  </Link>
-                );
-              })}
-            </div>
-          ))}
-        </nav>
+        <div className="side-nav-panel" id="workspace-navigation">
+          <nav className="nav-list" aria-label="Workspace">
+            {navSections.map((section) => (
+              <div key={section.title || "home"} className="nav-section" role="group" aria-label={section.title}>
+                {section.title ? <p className="nav-section-label">{section.title}</p> : null}
+                {section.items.map((item) => {
+                  const href = `${base}/${item.href}`;
+                  // "Settings" covers every settings page except Integrations, which has its own entry.
+                  const isActive =
+                    item.href === "settings/roles"
+                      ? pathname.startsWith(`${base}/settings/`) && !pathname.startsWith(`${base}/settings/integrations`)
+                      : pathname === href || pathname.startsWith(`${href}/`);
 
-        <div className="side-nav-actions">
-          <Link href={`${base}/campaigns`} className="side-action primary" prefetch>
-            <span className="material-symbols-outlined" aria-hidden="true">
-              add
-            </span>
-            <span>New Campaign</span>
-          </Link>
-          <button type="button" className="side-action" onClick={signOut}>
-            <span className="material-symbols-outlined" aria-hidden="true">
-              logout
-            </span>
-            <span>Sign out</span>
-          </button>
+                  return (
+                    <Link
+                      key={item.href}
+                      className={`nav-item ${isActive ? "active" : ""}`}
+                      href={href}
+                      prefetch
+                      onClick={closeMenuAfterChoice}
+                      aria-current={isActive ? "page" : undefined}
+                    >
+                      <span className="material-symbols-outlined" aria-hidden="true">
+                        {item.icon}
+                      </span>
+                      <span>{item.label}</span>
+                    </Link>
+                  );
+                })}
+              </div>
+            ))}
+          </nav>
+
+          <div className="side-nav-actions">
+            <Link href={`${base}/campaigns`} className="side-action primary" prefetch onClick={closeMenuAfterChoice}>
+              <span className="material-symbols-outlined" aria-hidden="true">
+                add
+              </span>
+              <span>New Campaign</span>
+            </Link>
+            <button type="button" className="side-action" onClick={signOut}>
+              <span className="material-symbols-outlined" aria-hidden="true">
+                logout
+              </span>
+              <span>Sign out</span>
+            </button>
+          </div>
         </div>
       </aside>
 
@@ -333,7 +396,7 @@ export default function WorkspaceLayout(
           </div>
         </header>
 
-        <main className="workspace-canvas">{children}</main>
+        <main className="workspace-canvas" ref={mainRef} tabIndex={-1}>{children}</main>
       </div>
     </div>
   );
