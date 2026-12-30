@@ -12,7 +12,7 @@ import { LEDGER_PAGE_SIZE, type DuesCycle, type DuesPayment, type DuesSummary, t
 
 type Workspace = { id: number; slug: string; name: string };
 type MemberStatus = "paid" | "pending" | "unpaid";
-type RosterEntry = { member_id: number; full_name: string; email?: string | null; status: MemberStatus; pending_payment_id?: number | null };
+type RosterEntry = { member_id: number; full_name: string; email?: string | null; status: MemberStatus; pending_payment_id?: number | null; is_former?: boolean };
 type RosterPage = Page<RosterEntry> & { counts: Record<"all" | MemberStatus, number> };
 type CheckoutResponse = {
   payment: DuesPayment;
@@ -393,7 +393,7 @@ export default function DuesClient({
                   <div className="dues-roster-row">
                     <span className="dues-member">
                       <strong>{member.full_name}</strong>
-                      {member.email ? <small>{member.email}</small> : null}
+                      {member.is_former ? <small>No longer a member</small> : member.email ? <small>{member.email}</small> : null}
                     </span>
                     <span className={`status-pill ${status === "paid" ? "ok" : status === "pending" ? "pending" : ""}`}>{STATUS_LABEL[status]}</span>
                     <span className="dues-roster-action">

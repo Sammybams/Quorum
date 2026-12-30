@@ -181,9 +181,12 @@ def active_membership(db: MongoStore, user: models.User, workspace_id: int) -> m
     return membership
 
 
-def require_member_id(db: MongoStore, workspace_id: int, member_id: int | None) -> None:
-    """Refuse ids from other workspaces, which would otherwise reveal those members' names."""
-    if member_id is not None and not db.find_one("workspace_members", {"workspace_id": workspace_id, "id": member_id}):
+def require_member_id(db: MongoStore, workspace_id: int, member_id: int | None, *, current: int | None = None) -> None:
+    """Refuse ids from other workspaces, which would otherwise reveal those members' names, and people who
+    were removed (unless the work was already theirs: `current`)."""
+    if member_id is None or member_id == current:
+        return
+    if not db.find_one("workspace_members", {"workspace_id": workspace_id, "id": member_id, "status": "active"}):
         raise HTTPException(status_code=404, detail="Member not found")
 
 

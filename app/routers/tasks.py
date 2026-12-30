@@ -99,7 +99,7 @@ def update_task(
     task = db.find_one("tasks", {"id": task_id, "workspace_id": workspace_id})
     if not task:
         raise HTTPException(status_code=404, detail="Task not found")
-    require_member_id(db, workspace_id, payload.assigned_to_member_id)
+    require_member_id(db, workspace_id, payload.assigned_to_member_id, current=task.get("assigned_to_member_id"))
     task.update(payload.model_dump(exclude_unset=True))
     task = db.save("tasks", task)
     return _task_out(db, task)

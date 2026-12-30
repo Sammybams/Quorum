@@ -84,7 +84,7 @@ export const HELP_TOPICS: HelpTopic[] = [
     title: "Members and invitations",
     group: "People",
     icon: "group",
-    summary: "Invite people, share a join link, find members and export the list.",
+    summary: "Invite people, change someone's role, remove past officers and export the list.",
     page: { path: "members", label: "Open Members" },
     tasks: [
       {
@@ -129,6 +129,28 @@ export const HELP_TOPICS: HelpTopic[] = [
           alt: "The member registry",
           points: ["Invite people", "Download the list", "Search by name or email"],
         },
+      },
+      {
+        id: "change-role",
+        title: "Change someone's role",
+        keywords: "promote demote make secretary officer admin",
+        needs: "members.edit",
+        steps: [
+          "Open [Members](members) and click **Change role** next to the person.",
+          "Choose the new role, then click **Save role**. It applies straight away.",
+        ],
+        note: "You can only give roles that can do no more than yours. If the new role can't invite people, invitations they sent and all your join links stop working, so make a new link if you still need one.",
+      },
+      {
+        id: "remove-member",
+        title: "Remove a member or past officer",
+        keywords: "delete kick leave graduate former officer revoke access",
+        needs: "members.remove",
+        steps: [
+          "Open [Members](members) and find the person.",
+          "Click **Remove**, then **Remove member** to confirm.",
+        ],
+        note: "They lose access straight away, even where they're already signed in. Their dues, payments and attendance stay in your records. To bring them back, [invite them again](help/members#invite) by email. A join link won't work for them.",
       },
       {
         id: "export",
@@ -645,6 +667,7 @@ export const HELP_TOPICS: HelpTopic[] = [
           "[Invite the new owner](help/members#invite) and make sure they've joined.",
           "Open [Workspace settings](settings/workspace) and find **Transfer workspace ownership**.",
           "Choose the new owner and the role you'll have afterwards, confirm your password, then click **Transfer ownership**.",
+          "[Remove past officers](help/members#remove-member), or change their role, so nobody keeps access they no longer need.",
           "Ask the new owner to check the [bank account](settings/payouts) and [Google connection](settings/integrations).",
         ],
         note: "Only the new owner can give ownership back, so check the name before you confirm.",
@@ -764,9 +787,13 @@ export const HELP_TOPICS: HelpTopic[] = [
         steps: ["Quorum can take up to a minute to wake up when nobody has used it for a while. Wait, then refresh once."],
       },
       {
-        id: "remove-member",
-        title: "I need to remove a member or change their role",
-        steps: ["You can't do this in the app yet. To limit what a whole role can do, [change the role](help/roles#edit-role)."],
+        id: "cannot-remove-member",
+        title: "I can't remove someone or change their role",
+        steps: [
+          "The buttons only show if your role allows it, and only for people whose role can do no more than yours. Check [what each role can do](help/roles#who-can).",
+          "You can't remove yourself or change your own role. Ask another officer.",
+          "A workspace always needs an owner. To replace the only one, [transfer ownership](help/workspace#handover) first.",
+        ],
       },
     ],
   },
@@ -776,6 +803,8 @@ export const HELP_TOPICS: HelpTopic[] = [
 export const PERMISSION_LABELS: Array<[string, string]> = [
   ["members.view", "See members"],
   ["members.invite", "Invite members"],
+  ["members.edit", "Change members' roles"],
+  ["members.remove", "Remove members"],
   ["dues.view", "See dues"],
   ["dues.manage", "Set up dues"],
   ["dues.confirm_payment", "Record and confirm dues payments"],
