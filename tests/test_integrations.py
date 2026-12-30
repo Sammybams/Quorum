@@ -9,6 +9,7 @@ from tests.helpers import pw
 
 def test_integrations(client, monkeypatch):
     import os, sys
+    from app import meeting_invites as invites
     from app.database import store
     from app.routers import integrations as integ, meetings as meet
     from app.services import fireflies as ff, google as g
@@ -30,9 +31,9 @@ def test_integrations(client, monkeypatch):
     cal = {}
     def fake_event(**kw):
         cal.update(kw); return g.GoogleCalendarEvent(event_id="ev1", html_link="https://calendar.google.com/ev1", meet_link="https://meet.google.com/abc-defg-hij", meeting_code="abc-defg-hij")
-    monkeypatch.setattr(meet, "create_calendar_event", fake_event)
-    monkeypatch.setattr(meet, "meet_space_name_for_code", lambda **kw: "spaces/xyz")
-    monkeypatch.setattr(meet, "access_token_for_integration", lambda integration: ("tok", None))
+    monkeypatch.setattr(invites, "create_calendar_event", fake_event)
+    monkeypatch.setattr(invites, "meet_space_name_for_code", lambda **kw: "spaces/xyz")
+    monkeypatch.setattr(invites, "access_token_for_integration", lambda integration: ("tok", None))
 
     c = client; P = "/api/v1"; results = []
     def check(name, cond, detail=""):
@@ -53,7 +54,7 @@ def test_integrations(client, monkeypatch):
     r = c.get(P+f"/workspaces/{wid}/integrations/fireflies/transcripts", headers=H)
     check("lists transcripts with workspace key", r.status_code == 200 and r.json()[0]["id"] == "t1" and ff_calls["list_key"] == "good-fireflies-key", r.text)
     st = c.get(P+f"/workspaces/{wid}/integrations/status", headers=H).json()
-    check("status endpoint", st == {"google_connected": False, "google_calendar": False, "google_email": None, "fireflies_connected": True}, st)
+    check("status endpoint", {k: st[k] for k in ("google_connected", "google_calendar", "google_email", "fireflies_connected", "my_google_calendar")} == {"google_connected": False, "google_calendar": False, "google_email": None, "fireflies_connected": True, "my_google_calendar": False}, st)
 
     # meeting without google -> warning, still created
     r = c.post(P+f"/workspaces/{wid}/meetings", json={"title":"Exco","scheduled_for":"2026-12-10 14:00","schedule_on_google":True}, headers=H)

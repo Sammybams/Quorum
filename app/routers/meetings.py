@@ -1,10 +1,15 @@
-from datetime import datetime
+from datetime import datetime, timedelta
+from typing import Literal
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Query
+from pymongo.errors import DuplicateKeyError
 
 from .. import schemas
-from ..database import DESC, MongoStore, get_db, store
+from ..database import ASC, DESC, MongoStore, get_db, store
 from ..jobs import INTERRUPTED_MESSAGE, is_stale, new_job_id, run_in_background
+from ..meeting_invites import (
+    SHOWN_TO_GUESTS, account_for, add_to_google, cancel_on_google, invited_users, is_over, tell_by_email, token_for, update_on_google,
+)
 from ..pagination import PageParams, page_params
 from ..rbac import require_member_id, require_workspace_permission
 from ..services.ai import MAX_TRANSCRIPT_CHARS, AIError, ai_block_message, ai_configured, generate_meeting_minutes, usage_logger
@@ -12,10 +17,6 @@ from ..services.fireflies import FirefliesError, fetch_fireflies_transcript
 from .integrations import fireflies_api_key
 from ..services.google import (
     GoogleIntegrationError,
-    access_token_for_integration,
-    calendar_available,
-    create_calendar_event,
-    meet_space_name_for_code,
     create_google_meet_space,
     google_doc_text,
     latest_conference_record_for_space,
@@ -23,9 +24,11 @@ from ..services.google import (
 )
 
 router = APIRouter(prefix="/workspaces/{workspace_id}/meetings", tags=["meetings"])
+# What to do with a save, rather than something to keep on the meeting.
+SAVE_OPTIONS = {"schedule_on_google", "google_account", "create_meet_link", "add_fireflies_notetaker"}
 
 
-def _meeting_out(db: MongoStore, meeting) -> schemas.MeetingOut:
+def _meeting_out(db: MongoStore, meeting, minutes=None) -> schemas.MeetingOut:
     return schemas.MeetingOut(
         id=meeting.id,
         workspace_id=meeting.workspace_id,
@@ -44,64 +47,77 @@ def _meeting_out(db: MongoStore, meeting) -> schemas.MeetingOut:
         created_at=meeting.created_at,
         virtual_link_provider=meeting.get("virtual_link_provider"),
         calendar_event_link=meeting.get("google_event_link"),
-        scheduling_warning=meeting.get("scheduling_warning"),
+        duration_minutes=meeting.get("duration_minutes") or 60,
+        minutes_state=_minutes_state(minutes),
     )
 
 
-FIREFLIES_NOTETAKER_EMAIL = "fred@fireflies.ai"
-
-
-def _schedule_on_google(db: MongoStore, meeting, payload: schemas.MeetingCreate) -> None:
-    """Create the Google Calendar event (with Meet link) for a new meeting. Never raises: on failure
-    the meeting still exists and carries a scheduling_warning the UI can show."""
-    integration = db.find_one("integrations", {"workspace_id": meeting.workspace_id, "provider": "google_workspace"})
-    if not calendar_available(integration):
-        meeting["scheduling_warning"] = "Connect (or reconnect) Google in Integrations to add meetings to Google Calendar."
-        return
+def _minutes_record(db: MongoStore, meeting_id: int):
+    """This meeting's minutes, started now if it has none yet."""
+    found = db.find_one("meeting_minutes", {"meeting_id": meeting_id})
+    if found:
+        return found
     try:
-        start = datetime.fromisoformat(payload.scheduled_for.replace(" ", "T"))
-    except ValueError:
-        meeting["scheduling_warning"] = "Could not read the meeting time, so it was not added to Google Calendar."
-        return
+        return db.insert("meeting_minutes", {"meeting_id": meeting_id, "ai_status": "pending", "decisions": []})
+    except DuplicateKeyError:  # someone else started them a moment ago
+        return db.find_one("meeting_minutes", {"meeting_id": meeting_id})
 
-    attendees: list[str] = []
-    if payload.invite_members:
-        memberships = db.find_many("workspace_members", {"workspace_id": meeting.workspace_id, "status": "active"})
-        users = db.find_by_ids("users", (m.user_id for m in memberships))
-        organizer = (integration.get("connected_email") or "").lower()
-        attendees = sorted({u.email for u in users.values() if u.get("email") and u.email.lower() != organizer})
-    if payload.add_fireflies_notetaker:
-        attendees.append(FIREFLIES_NOTETAKER_EMAIL)
 
-    agenda = "\n".join(f"- {item}" for item in payload.agenda)
-    description = f"Scheduled from Quorum.\n\nAgenda:\n{agenda}" if agenda else "Scheduled from Quorum."
-    try:
-        access_token, expires_at = access_token_for_integration(integration)
-        integration["expires_at"] = expires_at
-        db.save("integrations", integration)
-        event = create_calendar_event(
-            access_token=access_token,
-            title=payload.title,
-            description=description,
-            start=start,
-            duration_minutes=payload.duration_minutes,
-            time_zone=payload.time_zone,
-            attendee_emails=attendees,
-        )
-    except GoogleIntegrationError as exc:
-        meeting["scheduling_warning"] = f"Meeting saved, but it wasn't added to Google Calendar. {exc}"
-        return
+def _minutes_state(minutes) -> str:
+    if not minutes:
+        return "none"
+    if minutes.get("ai_status") in {"generating", "published"}:
+        return {"generating": "drafting", "published": "published"}[minutes.ai_status]
+    return "draft" if minutes.get("summary") or minutes.get("content") else "none"
 
-    meeting["google_event_id"] = event.event_id
-    meeting["google_event_link"] = event.html_link
-    meeting["calendar_invites_sent"] = len(attendees)
-    if event.meet_link:
-        meeting["virtual_link"] = event.meet_link
-        meeting["virtual_link_provider"] = "google_meet"
-    if event.meeting_code:
-        space_name = meet_space_name_for_code(access_token=access_token, meeting_code=event.meeting_code)
-        if space_name:
-            meeting["google_space_name"] = space_name
+
+def _detail_out(db: MongoStore, meeting, membership, minutes=None) -> schemas.MeetingDetailOut:
+    """The whole meeting, for this person: drafts and transcripts are for the people who write or publish minutes."""
+    minutes = minutes or db.find_one("meeting_minutes", {"meeting_id": meeting.id})
+    minutes = _expire_stale_minutes(db, minutes)
+    can_manage = "meetings.manage" in membership.role.permissions
+    can_publish = "meetings.publish_minutes" in membership.role.permissions
+    state = _minutes_state(minutes)
+    may_read = can_manage or can_publish or state == "published"
+    base = _meeting_out(db, meeting, minutes).model_dump()
+    if not may_read:
+        base.update(transcript=None, transcript_source=None)
+    action_items = db.find_many("action_items", {"meeting_id": meeting.id}, sort=[("created_at", DESC)]) if may_read else []
+    guests = meeting.get("guest_emails") or []
+    return schemas.MeetingDetailOut(
+        **base,
+        minutes=_minutes_out(minutes) if minutes and may_read else None,
+        action_items=[_action_item_out(db, item) for item in action_items],
+        invite_members=bool(meeting.get("invite_members")),
+        invitees=_invitees(db, meeting),
+        guest_emails=guests if can_manage else [],
+        guest_count=len(guests),
+        on_google=bool(meeting.get("google_event_id")),
+        can_manage=can_manage,
+        can_publish=can_publish,
+    )
+
+
+def _invitees(db: MongoStore, meeting) -> list[schemas.InviteeOut]:
+    """The people picked by name. When every member is invited, saying so is enough."""
+    if meeting.get("invite_members") or not meeting.get("invitee_member_ids"):
+        return []
+    query = {"workspace_id": meeting.workspace_id, "id": {"$in": meeting.invitee_member_ids}, "status": "active"}
+    memberships = db.find_many("workspace_members", query)
+    users = db.find_by_ids("users", (member.user_id for member in memberships))
+    people = [schemas.InviteeOut(member_id=m.id, name=users[m.user_id].full_name) for m in memberships if m.user_id in users]
+    return sorted(people, key=lambda person: person.name.lower())
+
+
+def _clean_people(db: MongoStore, workspace_id: int, values: dict) -> None:
+    """Keep only current members of this workspace, and each guest once."""
+    if values.get("invite_members"):
+        values["invitee_member_ids"] = []
+    if values.get("invitee_member_ids"):
+        query = {"workspace_id": workspace_id, "id": {"$in": values["invitee_member_ids"]}, "status": "active"}
+        values["invitee_member_ids"] = sorted(member.id for member in db.find_many("workspace_members", query))
+    if values.get("guest_emails"):
+        values["guest_emails"] = sorted({address.lower() for address in values["guest_emails"]})
 
 
 def _minutes_out(minutes) -> schemas.MeetingMinutesOut:
@@ -225,7 +241,7 @@ def _fallback_minutes(minutes, transcript: str, error_message: str | None = None
     summary = transcript.strip().split(".")[0][:240]
     minutes["summary"] = summary
     minutes["content"] = transcript.strip()
-    minutes["attendance_summary"] = "Attendance details were not extracted automatically."
+    minutes["attendance_summary"] = None
     minutes["decisions"] = []
     minutes["ai_status"] = "manual_draft" if not error_message else "generation_failed"
     minutes["generated_by_model"] = None
@@ -347,15 +363,24 @@ def _expire_stale_minutes(db: MongoStore, minutes):
 @router.get("", response_model=schemas.Page[schemas.MeetingOut])
 def list_meetings(
     workspace_id: int,
+    when: Literal["upcoming", "past"] | None = Query(None, description="From today on, soonest first; or before today, latest first."),
     page: PageParams = Depends(page_params),
     db: MongoStore = Depends(get_db),
     _membership=Depends(require_workspace_permission("meetings.view")),
 ):
-    query = {"workspace_id": workspace_id}
-    meetings = db.find_many("meetings", query, sort=[("created_at", DESC), ("id", DESC)], limit=page.limit, skip=page.offset)
-    return schemas.Page(
-        items=[_meeting_out(db, meeting) for meeting in meetings], total=db.count("meetings", query), limit=page.limit, offset=page.offset
-    )
+    query: dict = {"workspace_id": workspace_id}
+    sort = [("created_at", DESC), ("id", DESC)]
+    if when:
+        today = (datetime.utcnow() + timedelta(hours=1)).strftime("%Y-%m-%d")  # Lagos, like the times people type
+        query["scheduled_for"] = {"$gte": today} if when == "upcoming" else {"$lt": today}
+        order = ASC if when == "upcoming" else DESC
+        sort = [("scheduled_for", order), ("id", order)]
+    meetings = db.find_many("meetings", query, sort=sort, limit=page.limit, skip=page.offset)
+    minutes = {item.meeting_id: item for item in db.find_many("meeting_minutes", {"meeting_id": {"$in": [m.id for m in meetings]}})}
+    items = [_meeting_out(db, meeting, minutes.get(meeting.id)) for meeting in meetings]
+    for item in items:
+        item.transcript = None  # long, and only the meeting's own page shows it
+    return schemas.Page(items=items, total=db.count("meetings", query), limit=page.limit, offset=page.offset)
 
 
 @router.post("", response_model=schemas.MeetingOut, status_code=201)
@@ -365,19 +390,15 @@ def create_meeting(
     db: MongoStore = Depends(get_db),
     membership=Depends(require_workspace_permission("meetings.manage")),
 ):
+    values = payload.model_dump(exclude=SAVE_OPTIONS)
+    _clean_people(db, workspace_id, values)
     meeting = db.insert(
         "meetings",
         {
+            **values,
             "workspace_id": workspace_id,
-            "meeting_type": payload.meeting_type,
-            "scheduled_for": payload.scheduled_for,
-            "venue": payload.venue,
-            "virtual_link": payload.virtual_link,
-            "agenda": payload.agenda,
-            "quorum_threshold": payload.quorum_threshold,
             "status": "scheduled",
             "created_by_user_id": membership.user_id,
-            "title": payload.title,
             "transcript": None,
             "transcript_source": None,
         },
@@ -396,9 +417,12 @@ def create_meeting(
     )
     meeting["minutes_id"] = minutes.id
     if payload.schedule_on_google:
-        _schedule_on_google(db, meeting, payload)
-    # The warning is for this response only; don't keep it on the stored meeting.
-    warning = meeting.pop("scheduling_warning", None)
+        warning = add_to_google(
+            db, meeting, membership.user_id,
+            choice=payload.google_account, with_meet=payload.create_meet_link, notetaker=payload.add_fireflies_notetaker,
+        )
+    else:
+        warning = tell_by_email(db, meeting, membership.user_id, "invite")
     db.save("meetings", meeting)
     out = _meeting_out(db, meeting)
     out.scheduling_warning = warning
@@ -410,16 +434,9 @@ def get_meeting(
     workspace_id: int,
     meeting_id: int,
     db: MongoStore = Depends(get_db),
-    _membership=Depends(require_workspace_permission("meetings.view")),
+    membership=Depends(require_workspace_permission("meetings.view")),
 ):
-    meeting = _meeting_or_404(db, workspace_id, meeting_id)
-    minutes = _expire_stale_minutes(db, db.find_one("meeting_minutes", {"meeting_id": meeting.id}))
-    action_items = db.find_many("action_items", {"meeting_id": meeting.id}, sort=[("created_at", DESC)])
-    return schemas.MeetingDetailOut(
-        **_meeting_out(db, meeting).model_dump(),
-        minutes=_minutes_out(minutes) if minutes else None,
-        action_items=[_action_item_out(db, item) for item in action_items],
-    )
+    return _detail_out(db, _meeting_or_404(db, workspace_id, meeting_id), membership)
 
 
 @router.patch("/{meeting_id}", response_model=schemas.MeetingOut)
@@ -428,12 +445,66 @@ def update_meeting(
     meeting_id: int,
     payload: schemas.MeetingUpdate,
     db: MongoStore = Depends(get_db),
-    _membership=Depends(require_workspace_permission("meetings.manage")),
+    membership=Depends(require_workspace_permission("meetings.manage")),
 ):
     meeting = _meeting_or_404(db, workspace_id, meeting_id)
-    meeting.update(payload.model_dump(exclude_unset=True))
+    if meeting.get("status") == "cancelled":
+        raise HTTPException(status_code=409, detail="This meeting was cancelled, so it can't be changed. Schedule a new one.")
+    values = payload.model_dump(exclude_unset=True, exclude=SAVE_OPTIONS)
+    _clean_people(db, workspace_id, values)
+    has_meet = meeting.get("virtual_link_provider") == "google_meet"
+    if payload.create_meet_link:
+        values["virtual_link"] = meeting.get("virtual_link") if has_meet else None
+    elif "virtual_link" in values and values["virtual_link"] != meeting.get("virtual_link"):
+        values["virtual_link_provider"] = values["google_space_name"] = None
+        has_meet = False
+    before = {key: meeting.get(key) for key in SHOWN_TO_GUESTS}
+    invited_before = {user.id for user in invited_users(db, meeting)}
+    meeting.update(values)
+    warning = None
+    changed = any(meeting.get(key) != before[key] for key in SHOWN_TO_GUESTS)
+    if meeting.get("google_event_id"):
+        if changed or (payload.create_meet_link and not has_meet):
+            warning = update_on_google(db, meeting, membership.user_id, with_meet=has_meet or payload.create_meet_link)
+    elif payload.schedule_on_google:
+        warning = add_to_google(
+            db, meeting, membership.user_id,
+            choice=payload.google_account, with_meet=payload.create_meet_link, notetaker=payload.add_fireflies_notetaker,
+        )
+    elif changed and not is_over(meeting):
+        meeting["invite_version"] = (meeting.get("invite_version") or 0) + 1
+        db.save("meetings", meeting)  # the emails read it back
+        invited = {user.id for user in invited_users(db, meeting)}
+        warning = tell_by_email(db, meeting, membership.user_id, "invite", only=invited - invited_before)
+        if invited & invited_before and any(meeting.get(key) != before[key] for key in SHOWN_TO_GUESTS[:7]):
+            warning = tell_by_email(db, meeting, membership.user_id, "update", only=invited & invited_before) or warning
     meeting = db.save("meetings", meeting)
-    return _meeting_out(db, meeting)
+    out = _meeting_out(db, meeting)
+    out.scheduling_warning = warning
+    return out
+
+
+@router.post("/{meeting_id}/cancel", response_model=schemas.MeetingDetailOut)
+def cancel_meeting(
+    workspace_id: int,
+    meeting_id: int,
+    db: MongoStore = Depends(get_db),
+    membership=Depends(require_workspace_permission("meetings.manage")),
+):
+    """Call the meeting off and tell the people invited. It stays in the list, marked as cancelled."""
+    meeting = _meeting_or_404(db, workspace_id, meeting_id)
+    if meeting.get("status") == "cancelled":
+        return _detail_out(db, meeting, membership)
+    on_google = bool(meeting.get("google_event_id"))
+    warning = cancel_on_google(db, meeting, membership.user_id) if on_google else None
+    meeting["status"] = "cancelled"
+    meeting["invite_version"] = (meeting.get("invite_version") or 0) + 1
+    meeting = db.save("meetings", meeting)
+    if not on_google and not is_over(meeting):
+        warning = tell_by_email(db, meeting, membership.user_id, "cancel")
+    out = _detail_out(db, meeting, membership)
+    out.scheduling_warning = warning
+    return out
 
 
 @router.post("/{meeting_id}/transcript", response_model=schemas.MeetingDetailOut)
@@ -456,18 +527,8 @@ def upload_transcript(
     meeting["status"] = "completed"
     db.save("meetings", meeting)
 
-    minutes = db.find_one("meeting_minutes", {"meeting_id": meeting.id})
-    if minutes:
-        minutes = _generate_minutes_for_meeting(db, meeting, minutes, membership.user_id)
-    else:
-        minutes = None
-
-    action_items = db.find_many("action_items", {"meeting_id": meeting.id}, sort=[("created_at", DESC)])
-    return schemas.MeetingDetailOut(
-        **_meeting_out(db, meeting).model_dump(),
-        minutes=_minutes_out(minutes) if minutes else None,
-        action_items=[_action_item_out(db, item) for item in action_items],
-    )
+    minutes = _generate_minutes_for_meeting(db, meeting, _minutes_record(db, meeting.id), membership.user_id)
+    return _detail_out(db, meeting, membership, minutes)
 
 
 @router.post("/{meeting_id}/generate-minutes", response_model=schemas.MeetingDetailOut)
@@ -478,16 +539,9 @@ def generate_minutes(
     membership=Depends(require_workspace_permission("meetings.manage")),
 ):
     meeting = _meeting_or_404(db, workspace_id, meeting_id)
-    minutes = db.find_one("meeting_minutes", {"meeting_id": meeting.id})
-    if not minutes:
-        raise HTTPException(status_code=404, detail="Meeting minutes not found")
+    minutes = _minutes_record(db, meeting.id)
     minutes = _generate_minutes_for_meeting(db, meeting, minutes, membership.user_id, restart=False)
-    action_items = db.find_many("action_items", {"meeting_id": meeting.id}, sort=[("created_at", DESC)])
-    return schemas.MeetingDetailOut(
-        **_meeting_out(db, meeting).model_dump(),
-        minutes=_minutes_out(minutes),
-        action_items=[_action_item_out(db, item) for item in action_items],
-    )
+    return _detail_out(db, meeting, membership, minutes)
 
 
 @router.patch("/{meeting_id}/minutes", response_model=schemas.MeetingMinutesOut)
@@ -499,10 +553,9 @@ def update_minutes(
     _membership=Depends(require_workspace_permission("meetings.manage")),
 ):
     _meeting_or_404(db, workspace_id, meeting_id)
-    minutes = db.find_one("meeting_minutes", {"meeting_id": meeting_id})
-    if not minutes:
-        raise HTTPException(status_code=404, detail="Meeting minutes not found")
+    minutes = _minutes_record(db, meeting_id)
     minutes.update(payload.model_dump(exclude_unset=True))
+    minutes["generation_error"] = None  # a person has taken over from the failed draft
     minutes["updated_at"] = datetime.utcnow()
     minutes = db.save("meeting_minutes", minutes)
     return _minutes_out(minutes)
@@ -517,8 +570,10 @@ def publish_minutes(
 ):
     _meeting_or_404(db, workspace_id, meeting_id)
     minutes = db.find_one("meeting_minutes", {"meeting_id": meeting_id})
-    if not minutes:
-        raise HTTPException(status_code=404, detail="Meeting minutes not found")
+    if _minutes_state(minutes) == "none":
+        raise HTTPException(status_code=400, detail="Write the minutes before publishing them.")
+    if _minutes_state(minutes) == "drafting":
+        raise HTTPException(status_code=409, detail="The draft is still being written. Try again in a minute.")
     minutes["published_at"] = datetime.utcnow()
     minutes["published_by_user_id"] = membership.user_id
     minutes["ai_status"] = "published"
@@ -555,16 +610,14 @@ def attach_google_meet_link(
     workspace_id: int,
     meeting_id: int,
     db: MongoStore = Depends(get_db),
-    _membership=Depends(require_workspace_permission("meetings.manage")),
+    membership=Depends(require_workspace_permission("meetings.manage")),
 ):
     meeting = _meeting_or_404(db, workspace_id, meeting_id)
-    integration = db.find_one("integrations", {"workspace_id": workspace_id, "provider": "google_workspace"})
-    if not integration or integration.get("status") != "connected":
-        raise HTTPException(status_code=400, detail="Connect Google Workspace before creating a Meet link.")
+    integration = account_for(db, meeting, membership.user_id)
+    if not integration:
+        raise HTTPException(status_code=400, detail="Connect Google before creating a Meet link.")
     try:
-        access_token, expires_at = access_token_for_integration(integration)
-        integration["expires_at"] = expires_at
-        db.save("integrations", integration)
+        access_token = token_for(db, integration)
         meet_space = create_google_meet_space(access_token=access_token)
     except GoogleIntegrationError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
@@ -585,25 +638,23 @@ def sync_google_transcript(
 ):
     meeting = _meeting_or_404(db, workspace_id, meeting_id)
     if not meeting.get("google_space_name"):
-        raise HTTPException(status_code=400, detail="This meeting does not have a linked Google Meet space.")
-    integration = db.find_one("integrations", {"workspace_id": workspace_id, "provider": "google_workspace"})
-    if not integration or integration.get("status") != "connected":
-        raise HTTPException(status_code=400, detail="Connect Google Workspace before syncing transcripts.")
+        raise HTTPException(status_code=400, detail="This meeting wasn't held on a Google Meet link made by Quorum.")
+    integration = account_for(db, meeting, membership.user_id)
+    if not integration:
+        raise HTTPException(status_code=400, detail="The Google account this meeting was set up with is no longer connected.")
     try:
-        access_token, expires_at = access_token_for_integration(integration)
-        integration["expires_at"] = expires_at
-        db.save("integrations", integration)
+        access_token = token_for(db, integration)
         record = latest_conference_record_for_space(access_token=access_token, space_name=meeting.get("google_space_name"))
         if not record:
-            raise HTTPException(status_code=404, detail="No Google Meet conference record found yet for this meeting.")
+            raise HTTPException(status_code=404, detail="Google has no record of this meeting taking place yet. Try again after it ends.")
         transcript = latest_transcript_for_conference(access_token=access_token, conference_record_name=record["name"])
         if not transcript:
-            raise HTTPException(status_code=404, detail="No Google Meet transcript is available yet.")
+            raise HTTPException(status_code=404, detail="Google hasn't finished the transcript yet, or it wasn't turned on during the call.")
         docs_destination = transcript.get("docsDestination") or {}
         document_ref = docs_destination.get("document") or ""
         document_id = document_ref.split("/")[-1] if document_ref else ""
         if not document_id:
-            raise HTTPException(status_code=400, detail="Google transcript document reference was not available.")
+            raise HTTPException(status_code=400, detail="Google's transcript for this meeting couldn't be opened.")
         transcript_text = google_doc_text(access_token=access_token, document_id=document_id)
     except GoogleIntegrationError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
@@ -613,15 +664,8 @@ def sync_google_transcript(
     meeting["status"] = "completed"
     meeting["google_conference_record"] = record["name"]
     db.save("meetings", meeting)
-    minutes = db.find_one("meeting_minutes", {"meeting_id": meeting.id})
-    if minutes:
-        minutes = _generate_minutes_for_meeting(db, meeting, minutes, membership.user_id)
-    action_items = db.find_many("action_items", {"meeting_id": meeting.id}, sort=[("created_at", DESC)])
-    return schemas.MeetingDetailOut(
-        **_meeting_out(db, meeting).model_dump(),
-        minutes=_minutes_out(minutes) if minutes else None,
-        action_items=[_action_item_out(db, item) for item in action_items],
-    )
+    minutes = _generate_minutes_for_meeting(db, meeting, _minutes_record(db, meeting.id), membership.user_id)
+    return _detail_out(db, meeting, membership, minutes)
 
 
 @router.post("/{meeting_id}/sync-transcript/fireflies", response_model=schemas.MeetingDetailOut)
@@ -648,12 +692,5 @@ def import_fireflies_transcript(
     if transcript.title and not meeting.get("title"):
         meeting["title"] = transcript.title
     db.save("meetings", meeting)
-    minutes = db.find_one("meeting_minutes", {"meeting_id": meeting.id})
-    if minutes:
-        minutes = _generate_minutes_for_meeting(db, meeting, minutes, membership.user_id)
-    action_items = db.find_many("action_items", {"meeting_id": meeting.id}, sort=[("created_at", DESC)])
-    return schemas.MeetingDetailOut(
-        **_meeting_out(db, meeting).model_dump(),
-        minutes=_minutes_out(minutes) if minutes else None,
-        action_items=[_action_item_out(db, item) for item in action_items],
-    )
+    minutes = _generate_minutes_for_meeting(db, meeting, _minutes_record(db, meeting.id), membership.user_id)
+    return _detail_out(db, meeting, membership, minutes)

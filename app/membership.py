@@ -68,6 +68,7 @@ def sync_workspace_members_from_legacy(db: MongoStore, workspace: models.Workspa
 def end_membership_access(db: MongoStore, membership: models.WorkspaceMember, user: models.User) -> None:
     """Close the ways back in for someone just removed: old member records and open sign-ins."""
     mark_old_records(db, membership.workspace_id, user, datetime.utcnow())
+    db.delete_one("integrations", {"workspace_id": membership.workspace_id, "provider": f"google_user:{user.id}"})  # their own Google account
     db.update_many("auth_sessions", {"member_id": membership.id, "revoked_at": None}, {"revoked_at": datetime.utcnow()})
 
 
@@ -117,6 +118,8 @@ def withdraw_after_role_change(
 
     Returns how many invitations and links were stopped.
     """
+    if "meetings.manage" not in role.permissions:  # they can't schedule meetings now, so forget the Google account they used for it
+        db.delete_one("integrations", {"workspace_id": workspace_id, "provider": f"google_user:{user.id}"})
     if held is None or "members.invite" not in held.permissions:
         return 0, 0  # they couldn't see any
     if "members.invite" not in role.permissions:

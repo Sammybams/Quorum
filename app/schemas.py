@@ -4,7 +4,9 @@ from typing import Annotated, ClassVar, Generic, Literal, TypeVar
 
 from pydantic import AfterValidator, BaseModel, ConfigDict, Field, StringConstraints, computed_field, field_validator, model_validator
 
-from .utils.validate import check_new_password, clean_email, clean_image_link, clean_optional_email, clean_web_link
+from .utils.validate import (
+    check_new_password, clean_email, clean_image_link, clean_meeting_time, clean_optional_email, clean_time_zone, clean_web_link,
+)
 
 T = TypeVar("T")
 
@@ -42,6 +44,11 @@ OptionalEmail = Annotated[str | None, AfterValidator(clean_optional_email)]
 NewPassword = Annotated[str, Field(max_length=256), AfterValidator(check_new_password)]
 WebLink = Annotated[str | None, Field(max_length=2000), AfterValidator(clean_web_link)]
 Short = Annotated[str, Field(max_length=200)]
+MeetingTime = Annotated[str, Field(max_length=40), AfterValidator(clean_meeting_time)]
+TimeZone = Annotated[str, Field(max_length=64), AfterValidator(clean_time_zone)]
+MemberIds = Annotated[list[int], Field(max_length=1000)]
+GuestEmails = Annotated[list[Email], Field(max_length=30)]
+Agenda = Annotated[list[Annotated[str, Field(max_length=500)]], Field(max_length=100)]
 SignInCode = Annotated[str, Field(max_length=40)]  # from an authenticator app, or a recovery code
 
 
@@ -837,6 +844,10 @@ class TransferRoleRequest(Input):
     code: SignInCode | None = None
 
 
+class OwnGoogleStart(Input):
+    meeting_id: int | None = None  # come back to editing this meeting, instead of a new one
+
+
 class GoogleOAuthComplete(Input):
     code: str = Field(min_length=1, max_length=2000)
     state: str = Field(min_length=1, max_length=4000)
@@ -1042,30 +1053,48 @@ class TaskOut(BaseModel):
 class MeetingCreate(Input):
     title: str = Field(min_length=2, max_length=180)
     meeting_type: str = "general"
-    scheduled_for: str
-    venue: str | None = None
+    scheduled_for: MeetingTime
+    venue: Short | None = None
     virtual_link: WebLink = None
-    agenda: list[str] = Field(default_factory=list)
+    agenda: Agenda = Field(default_factory=list)
     quorum_threshold: int | None = None
-    # Scheduling through the workspace's connected Google account
-    schedule_on_google: bool = False
-    invite_members: bool = False
-    add_fireflies_notetaker: bool = False
     duration_minutes: int = Field(default=60, ge=15, le=600)
-    time_zone: str = Field(default="Africa/Lagos", max_length=64)
+    time_zone: TimeZone = "Africa/Lagos"
+    # Who to invite: every member, or the ones chosen. Guests are people outside the workspace (Google only).
+    invite_members: bool = False
+    invitee_member_ids: MemberIds = Field(default_factory=list)
+    guest_emails: GuestEmails = Field(default_factory=list)
+    # Google: the person's own account ("mine") or the shared one ("workspace")
+    schedule_on_google: bool = False
+    google_account: Literal["mine", "workspace"] | None = None
+    create_meet_link: bool = True
+    add_fireflies_notetaker: bool = False
 
 
 class MeetingUpdate(Changes):
-    keep = frozenset({"title", "meeting_type", "scheduled_for", "agenda", "status"})
+    keep = frozenset({
+        "title", "meeting_type", "scheduled_for", "agenda", "status", "duration_minutes", "time_zone",
+        "invite_members", "invitee_member_ids", "guest_emails",
+    })
 
     title: str | None = Field(default=None, min_length=2, max_length=180)
     meeting_type: str | None = None
-    scheduled_for: str | None = None
-    venue: str | None = None
+    scheduled_for: MeetingTime | None = None
+    venue: Short | None = None
     virtual_link: WebLink = None
-    agenda: list[str] | None = None
+    agenda: Agenda | None = None
     quorum_threshold: int | None = None
-    status: str | None = None
+    status: Short | None = None
+    duration_minutes: int | None = Field(default=None, ge=15, le=600)
+    time_zone: TimeZone | None = None
+    invite_members: bool | None = None
+    invitee_member_ids: MemberIds | None = None
+    guest_emails: GuestEmails | None = None
+    # Only instructions for this save; not kept on the meeting.
+    schedule_on_google: bool = False
+    google_account: Literal["mine", "workspace"] | None = None
+    create_meet_link: bool = False
+    add_fireflies_notetaker: bool = False
 
 
 class MeetingMinutesUpdate(Changes):
@@ -1100,6 +1129,8 @@ class MeetingOut(BaseModel):
     virtual_link_provider: str | None = None
     calendar_event_link: str | None = None
     scheduling_warning: str | None = None
+    duration_minutes: int = 60
+    minutes_state: Literal["none", "drafting", "draft", "published"] = "none"
 
 
 class IntegrationStatusOut(BaseModel):
@@ -1109,6 +1140,12 @@ class IntegrationStatusOut(BaseModel):
     google_calendar: bool
     google_email: str | None = None
     fireflies_connected: bool
+    # The asking person's own Google account, and whether they could connect one
+    my_google_calendar: bool = False
+    my_google_email: str | None = None
+    can_connect_google: bool = False
+    is_demo: bool = False
+    email_invites: bool = False  # Quorum can email members itself
 
 
 class MeetingMinutesOut(BaseModel):
@@ -1146,7 +1183,19 @@ class ActionItemOut(BaseModel):
     created_at: datetime
 
 
+class InviteeOut(BaseModel):
+    member_id: int
+    name: str
+
+
 class MeetingDetailOut(MeetingOut):
+    invite_members: bool = False
+    invitees: list[InviteeOut] = Field(default_factory=list)
+    guest_emails: list[str] = Field(default_factory=list)  # only for people who can manage meetings
+    guest_count: int = 0
+    on_google: bool = False
+    can_manage: bool = False
+    can_publish: bool = False
     minutes: MeetingMinutesOut | None = None
     action_items: list[ActionItemOut] = Field(default_factory=list)
 
