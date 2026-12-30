@@ -8,6 +8,7 @@ export type PublicDues = {
   amount: number;
   deadline: string | null;
   online_payments: boolean;
+  paid_to: string | null;
 };
 
 export type DuesReceiptData = {
@@ -24,7 +25,8 @@ export type DuesReceiptData = {
 export async function getPublicDues(workspaceSlug: string, cycleId: string): Promise<{ dues?: PublicDues; missing?: boolean }> {
   if (!/^\d{1,15}$/.test(cycleId)) return { missing: true };
   try {
-    const res = await fetch(`${API_URL}/public/w/${encodeURIComponent(workspaceSlug)}/dues/${cycleId}`, { next: { revalidate: 30 } });
+    // Never cached: the page names the bank account being paid, so it must not show an old one.
+    const res = await fetch(`${API_URL}/public/w/${encodeURIComponent(workspaceSlug)}/dues/${cycleId}`, { cache: "no-store" });
     if (res.status === 404) return { missing: true };
     if (!res.ok) return {};
     return { dues: await res.json() };

@@ -132,6 +132,9 @@ export default function WorkspaceSettingsPage(props: { params: Promise<{ workspa
           <p>Manage the public identity and URL for this student body.</p>
         </div>
         <div className="page-actions">
+          <Link href={`/${params.workspaceSlug}/settings/payouts`} className="btn-secondary">
+            Online payments
+          </Link>
           <Link href={`/${params.workspaceSlug}/settings/integrations`} className="btn-secondary">
             Integrations
           </Link>

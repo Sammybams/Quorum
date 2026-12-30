@@ -6525,3 +6525,59 @@ select:-webkit-autofill {
     display: none;
   }
 }
+
+/* ---------- Online payments settings ---------- */
+.payouts-page .panel-card {
+  max-width: 640px;
+}
+
+.payouts-page .form-stack,
+.payouts-page .form-actions {
+  margin-top: 18px;
+}
+
+.payout-details {
+  display: grid;
+  gap: 12px;
+  margin: 16px 0 0;
+}
+
+.payout-details > div {
+  display: flex;
+  gap: 16px;
+  justify-content: space-between;
+}
+
+.payout-details dt {
+  color: var(--text-muted);
+}
+
+.payout-details dd {
+  font-weight: 600;
+  margin: 0;
+  overflow-wrap: anywhere;
+  text-align: right;
+}
+
+.payout-holder,
+.payout-stop {
+  background: var(--surface-low);
+  border-radius: 14px;
+  padding: 14px 16px;
+}
+
+.payout-stop {
+  margin-top: 18px;
+}
+
+.payout-holder strong {
+  display: block;
+  font-size: 1.1rem;
+  overflow-wrap: anywhere;
+}
+
+.payout-holder small,
+.payout-holder p {
+  color: var(--text-muted);
+  margin: 4px 0 0;
+}
