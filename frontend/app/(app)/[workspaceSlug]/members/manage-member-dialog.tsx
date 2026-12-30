@@ -52,6 +52,12 @@ export default function ManageMemberDialog({
   const chosen = roles?.find((role) => role.id === roleId);
   const canInvite = (role?: Role) => Boolean(role?.permissions.includes("members.invite"));
   const stopsInvites = canInvite(current) && (removing || (chosen !== undefined && !canInvite(chosen)));
+  // A weaker role that can still invite: only invitations and links for roles it couldn't give stop.
+  const covers = (role: Role, other: Role) => other.permissions.every((permission) => role.permissions.includes(permission));
+  const stoppedRoles =
+    current && chosen && canInvite(current) && canInvite(chosen) && !covers(chosen, current)
+      ? (roles ?? []).filter((role) => !covers(chosen, role)).map((role) => role.name)
+      : [];
 
   async function onSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -90,7 +96,7 @@ export default function ManageMemberDialog({
               <li>They lose access to {workspace.name} straight away, even where they&apos;re already signed in.</li>
               <li>Their dues, payments and attendance stay in your records.</li>
               <li>You can invite them again later.</li>
-              {stopsInvites ? <li>Invitations they sent and all your join links will stop working. You can make a new link.</li> : null}
+              {stopsInvites ? <li>All join links, and pending invitations they sent or could have copied, will stop working. You can make new ones.</li> : null}
             </ul>
           ) : (
             <>
@@ -113,9 +119,16 @@ export default function ManageMemberDialog({
                 </span>
               </label>
               {chosen?.description ? <p className="muted-copy">{chosen.description}</p> : null}
+              {stoppedRoles.length > 0 ? (
+                <p className="muted-copy">
+                  Join links and pending invitations for these roles will stop working, whoever sent them: {stoppedRoles.join(", ")}. Anyone
+                  still waiting will need a new one.
+                </p>
+              ) : null}
               {stopsInvites ? (
                 <p className="muted-copy">
-                  This role can&apos;t invite people, so invitations they sent and all your join links will stop working. You can make a new link.
+                  This role can&apos;t invite people, so all join links, and pending invitations they sent or could have copied, will stop working. You
+                  can make new ones.
                 </p>
               ) : null}
               {roleId !== member.role_id && controlsMoney(chosen?.permissions) ? (

@@ -4,6 +4,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request
 
 from .. import models, schemas, two_step
 from ..database import ASC, MongoStore, get_db
+from ..membership import withdraw_after_role_change
 from ..rbac import OWNER_PERMISSIONS, ensure_default_roles, require_can_grant, require_workspace_permission
 
 router = APIRouter(prefix="/workspaces/{workspace_id}/roles", tags=["roles"])
@@ -69,6 +70,7 @@ def update_role(
     if payload.permissions is not None:
         _check_permissions(membership, payload.permissions)
 
+    before = models.Role(id=role.id, permissions=list(role.permissions))
     if payload.name is not None:
         role["name"] = payload.name.strip()
         if not role.get("is_system_role") and role.key != "core_member":
@@ -83,7 +85,13 @@ def update_role(
         two_step.confirm_grant(request, db, membership.user_id, payload.code, added)  # people may already have this role
         role["permissions"] = sorted(set(payload.permissions))
 
-    return _role_out(db.save("roles", role))
+    db.save("roles", role)
+    if not set(before.permissions) <= set(role.permissions):
+        # Everyone with this role just got a weaker one, so treat it like changing each person's role.
+        holders = db.find_many("workspace_members", {"workspace_id": workspace_id, "role_id": role.id, "status": "active"})
+        for user in db.find_by_ids("users", (holder.user_id for holder in holders)).values():
+            withdraw_after_role_change(db, workspace_id, user, before, role)
+    return _role_out(role)
 
 
 def _check_permissions(membership: models.WorkspaceMember, permissions: list[str]) -> None:
