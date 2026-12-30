@@ -1,6 +1,6 @@
 "use client";
 
-import { FormEvent, useCallback, useEffect, useState } from "react";
+import { FormEvent, useCallback, useEffect, useState, use } from "react";
 
 import { apiDelete, apiDownload, apiGet, apiPatch, apiPost } from "@/lib/api";
 import type { Page } from "@/lib/paging";
@@ -39,7 +39,8 @@ function ProgressBar({ actual, planned }: { actual: number; planned: number }) {
   );
 }
 
-export default function BudgetsPage({ params }: { params: { workspaceSlug: string } }) {
+export default function BudgetsPage(props: { params: Promise<{ workspaceSlug: string }> }) {
+  const params = use(props.params);
   const [workspace, setWorkspace] = useState<Workspace | null>(null);
   const [budgets, setBudgets] = useState<Budget[]>([]);
   const [budgetTotal, setBudgetTotal] = useState(0);

@@ -1,6 +1,6 @@
 "use client";
 
-import { FormEvent, useEffect, useState } from "react";
+import { FormEvent, useEffect, useState, use } from "react";
 
 import BackLink from "@/components/back-link";
 import { aiErrorText, minutesStatusLabel } from "@/lib/ai-error";
@@ -95,7 +95,8 @@ type MeetingDetail = {
   action_items: Array<{ id: number; description: string; assigned_to_name?: string | null; due_date?: string | null; status: string; generated_by?: string | null }>;
 };
 
-export default function MeetingDetailPage({ params }: { params: { workspaceSlug: string; meetingId: string } }) {
+export default function MeetingDetailPage(props: { params: Promise<{ workspaceSlug: string; meetingId: string }> }) {
+  const params = use(props.params);
   const [workspace, setWorkspace] = useState<Workspace | null>(null);
   const [meeting, setMeeting] = useState<MeetingDetail | null>(null);
   const [transcript, setTranscript] = useState("");

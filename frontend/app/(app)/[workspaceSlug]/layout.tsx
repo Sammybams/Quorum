@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import type { ReactNode } from "react";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, use } from "react";
 
 import ThemeToggle from "@/components/theme-toggle";
 import { apiPost } from "@/lib/api";
@@ -48,13 +48,18 @@ const navSections: { title?: string; items: NavItem[] }[] = [
   },
 ];
 
-export default function WorkspaceLayout({
-  children,
-  params,
-}: {
-  children: ReactNode;
-  params: { workspaceSlug: string };
-}) {
+export default function WorkspaceLayout(
+  props: {
+    children: ReactNode;
+    params: Promise<{ workspaceSlug: string }>;
+  }
+) {
+  const params = use(props.params);
+
+  const {
+    children
+  } = props;
+
   const base = `/${params.workspaceSlug}`;
   const router = useRouter();
   const pathname = usePathname();

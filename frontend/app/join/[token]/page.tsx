@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { FormEvent, useEffect, useState } from "react";
+import { FormEvent, useEffect, useState, use } from "react";
 
 import BrandWordmark from "@/components/brand-wordmark";
 import { apiGet, apiPost } from "@/lib/api";
@@ -15,7 +15,8 @@ type InvitePreview = {
   expires_at?: string;
 };
 
-export default function JoinLinkPage({ params }: { params: { token: string } }) {
+export default function JoinLinkPage(props: { params: Promise<{ token: string }> }) {
+  const params = use(props.params);
   const router = useRouter();
   const [preview, setPreview] = useState<InvitePreview | null>(null);
   const [fullName, setFullName] = useState("");

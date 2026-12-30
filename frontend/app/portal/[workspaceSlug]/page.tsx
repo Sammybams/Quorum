@@ -4,7 +4,8 @@ import { getPortalData, buildShortUrl } from "@/lib/api/links";
 
 const APP_URL = process.env.NEXT_PUBLIC_APP_URL || "http://localhost:3000";
 
-export async function generateMetadata({ params }: { params: { workspaceSlug: string } }): Promise<Metadata> {
+export async function generateMetadata(props: { params: Promise<{ workspaceSlug: string }> }): Promise<Metadata> {
+  const params = await props.params;
   const data = await getPortalData(params.workspaceSlug);
   if (!data) return {};
 
@@ -31,7 +32,8 @@ export async function generateMetadata({ params }: { params: { workspaceSlug: st
   };
 }
 
-export default async function PortalPage({ params }: { params: { workspaceSlug: string } }) {
+export default async function PortalPage(props: { params: Promise<{ workspaceSlug: string }> }) {
+  const params = await props.params;
   const data = await getPortalData(params.workspaceSlug);
   if (!data) notFound();
   const featuredAnnouncement = data.announcements.find((announcement) => announcement.is_pinned) || data.announcements[0];

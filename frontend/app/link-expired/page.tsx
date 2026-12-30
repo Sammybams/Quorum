@@ -3,9 +3,10 @@ import { headers } from "next/headers";
 
 const APP_URL = process.env.NEXT_PUBLIC_APP_URL || "http://localhost:3000";
 
-export default function LinkExpiredPage({ searchParams }: { searchParams: { slug?: string } }) {
+export default async function LinkExpiredPage(props: { searchParams: Promise<{ slug?: string }> }) {
+  const searchParams = await props.searchParams;
   const slug = searchParams.slug;
-  const host = headers().get("host") || APP_URL.replace(/^https?:\/\//, "");
+  const host = (await headers()).get("host") || APP_URL.replace(/^https?:\/\//, "");
 
   return (
     <main className="public-page expired-page">

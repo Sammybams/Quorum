@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { FormEvent, useEffect, useMemo, useState } from "react";
+import { FormEvent, useEffect, useMemo, useState, use } from "react";
 
 import { aiErrorText } from "@/lib/ai-error";
 import { apiGet, apiPost } from "@/lib/api";
@@ -98,7 +98,8 @@ function semesterPreset() {
   };
 }
 
-export default function ReportsPage({ params }: { params: { workspaceSlug: string } }) {
+export default function ReportsPage(props: { params: Promise<{ workspaceSlug: string }> }) {
+  const params = use(props.params);
   const preset = useMemo(() => semesterPreset(), []);
   const [workspace, setWorkspace] = useState<Workspace | null>(null);
   const [reports, setReports] = useState<ReportSummary[]>([]);

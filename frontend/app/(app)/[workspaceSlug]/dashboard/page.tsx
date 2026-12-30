@@ -73,7 +73,8 @@ type Overview = {
   } | null;
 };
 
-export default async function DashboardPage({ params }: { params: { workspaceSlug: string } }) {
+export default async function DashboardPage(props: { params: Promise<{ workspaceSlug: string }> }) {
+  const params = await props.params;
   // 401 -> session refresh redirect, 404 -> not-found page (handled inside serverApiGet).
   const overview = await serverApiGet<Overview>(`/workspaces/slug/${params.workspaceSlug}/overview`);
 

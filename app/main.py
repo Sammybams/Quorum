@@ -1,3 +1,4 @@
+import logging
 import os
 
 from .observability import RequestLogMiddleware, setup as setup_observability
@@ -9,6 +10,7 @@ from contextlib import asynccontextmanager  # noqa: E402
 from fastapi import FastAPI  # noqa: E402
 from fastapi.middleware.cors import CORSMiddleware  # noqa: E402
 
+from .database import store  # noqa: E402
 from .jobs import drain as drain_jobs  # noqa: E402
 from .routers import (  # noqa: E402
     announcements,
@@ -30,9 +32,17 @@ from .routers import (  # noqa: E402
     webhooks,
     workspaces,
 )
+from .services.google import encrypt_stored_google_tokens  # noqa: E402
+
+logger = logging.getLogger(__name__)
+
 
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
+    try:
+        encrypt_stored_google_tokens(store)
+    except Exception:
+        logger.exception("Could not encrypt stored Google tokens; will try again on the next start")
     yield
     # Give in-flight AI drafts a chance to land before a deploy replaces this process.
     drain_jobs(timeout=float(os.getenv("AI_JOB_SHUTDOWN_WAIT_SECONDS", "25")))

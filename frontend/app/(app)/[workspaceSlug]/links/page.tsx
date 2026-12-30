@@ -7,13 +7,14 @@ import LinksClient from "./LinksClient";
 type Workspace = { id: number; slug: string; name: string };
 type LinkSummary = { total: number; active: number; clicks: number };
 
-export default async function LinksPage({
-  params,
-  searchParams,
-}: {
-  params: { workspaceSlug: string };
-  searchParams?: Record<string, string | string[] | undefined>;
-}) {
+export default async function LinksPage(
+  props: {
+    params: Promise<{ workspaceSlug: string }>;
+    searchParams?: Promise<Record<string, string | string[] | undefined>>;
+  }
+) {
+  const searchParams = await props.searchParams;
+  const params = await props.params;
   const workspace = await serverApiGet<Workspace>(`/workspaces/slug/${params.workspaceSlug}`);
   const page = pageNumber(searchParams);
   const [linksPage, summary] = await Promise.all([

@@ -1,6 +1,6 @@
 "use client";
 
-import { FormEvent, useEffect, useState } from "react";
+import { FormEvent, useEffect, useState, use } from "react";
 
 import { apiGet, apiPatch, apiPost } from "@/lib/api";
 
@@ -25,7 +25,8 @@ const permissionGroups: Array<[string, string[]]> = [
   ["Platform", ["dashboard.view", "settings.view", "settings.edit", "roles.manage", "integrations.manage", "billing.manage"]],
 ];
 
-export default function RolesPage({ params }: { params: { workspaceSlug: string } }) {
+export default function RolesPage(props: { params: Promise<{ workspaceSlug: string }> }) {
+  const params = use(props.params);
   const [workspace, setWorkspace] = useState<Workspace | null>(null);
   const [roles, setRoles] = useState<Role[]>([]);
   const [name, setName] = useState("");

@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState, use } from "react";
 
 import BackLink from "@/components/back-link";
 import CoverPicker from "@/components/events/cover-picker";
@@ -59,7 +59,8 @@ function timeOf(value?: string | null) {
     : date.toLocaleString("en-GB", { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" });
 }
 
-export default function EventDetailPage({ params }: { params: { workspaceSlug: string; eventId: string } }) {
+export default function EventDetailPage(props: { params: Promise<{ workspaceSlug: string; eventId: string }> }) {
+  const params = use(props.params);
   const [workspace, setWorkspace] = useState<Workspace | null>(null);
   const [event, setEvent] = useState<EventDetail | null>(null);
   const [workingId, setWorkingId] = useState<number | null>(null);

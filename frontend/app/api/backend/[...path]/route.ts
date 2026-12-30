@@ -22,7 +22,6 @@ export const dynamic = "force-dynamic";
 function clientIp(request: NextRequest): string {
   // On Vercel, x-real-ip / the first x-forwarded-for entry are set by Vercel's edge, not the client.
   return (
-    request.ip ||
     request.headers.get("x-real-ip") ||
     request.headers.get("x-forwarded-for")?.split(",")[0]?.trim() ||
     ""
@@ -42,14 +41,14 @@ function sameOrigin(request: NextRequest): boolean {
   }
 }
 
-async function handle(request: NextRequest, { params }: { params: { path: string[] } }) {
+async function handle(request: NextRequest, { params }: { params: Promise<{ path: string[] }> }) {
   const method = request.method.toUpperCase();
   const isWrite = !["GET", "HEAD", "OPTIONS"].includes(method);
   if (isWrite && !sameOrigin(request)) {
     return NextResponse.json({ detail: "Cross-site request blocked." }, { status: 403 });
   }
 
-  const path = params.path.map(encodeURIComponent).join("/");
+  const path = (await params).path.map(encodeURIComponent).join("/");
   const isRefresh = path === "auth/refresh-token";
   const isLogout = path === "auth/logout";
   const secure = request.nextUrl.protocol === "https:";

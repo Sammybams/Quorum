@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useAppHost } from "@/lib/use-app-host";
-import { FormEvent, useEffect, useState } from "react";
+import { FormEvent, useEffect, useState, use } from "react";
 
 import { apiGet, apiPatch, apiPost } from "@/lib/api";
 import type { Page } from "@/lib/paging";
@@ -21,7 +21,8 @@ function slugify(value: string) {
     .replace(/^-|-$/g, "");
 }
 
-export default function WorkspaceSettingsPage({ params }: { params: { workspaceSlug: string } }) {
+export default function WorkspaceSettingsPage(props: { params: Promise<{ workspaceSlug: string }> }) {
+  const params = use(props.params);
   const appHost = useAppHost();
   const [workspace, setWorkspace] = useState<Workspace | null>(null);
   const [name, setName] = useState("");

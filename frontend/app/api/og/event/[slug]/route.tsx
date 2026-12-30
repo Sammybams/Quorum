@@ -3,7 +3,8 @@ import { getEventBySlug, getWorkspaceEvent, formatEventDateShort } from "@/lib/a
 
 export const runtime = "edge";
 
-export async function GET(request: Request, { params }: { params: { slug: string } }) {
+export async function GET(request: Request, props: { params: Promise<{ slug: string }> }) {
+  const params = await props.params;
   const host = new URL(request.url).host;
   const workspaceSlug = new URL(request.url).searchParams.get("w");
   const event = workspaceSlug ? await getWorkspaceEvent(workspaceSlug, params.slug) : await getEventBySlug(params.slug);

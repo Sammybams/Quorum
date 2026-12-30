@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { FormEvent, Suspense, useEffect, useState } from "react";
+import { FormEvent, Suspense, useEffect, useState, use } from "react";
 import { useSearchParams } from "next/navigation";
 
 import GoogleButton, { GoogleMark } from "@/components/google-button";
@@ -368,7 +368,8 @@ function IntegrationsPageContent({ params }: { params: { workspaceSlug: string }
   );
 }
 
-export default function IntegrationsPage({ params }: { params: { workspaceSlug: string } }) {
+export default function IntegrationsPage(props: { params: Promise<{ workspaceSlug: string }> }) {
+  const params = use(props.params);
   return (
     <Suspense fallback={<section className="page-stack integrations-page" />}>
       <IntegrationsPageContent params={params} />

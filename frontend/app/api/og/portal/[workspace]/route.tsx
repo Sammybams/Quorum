@@ -3,7 +3,8 @@ import { getPortalData } from "@/lib/api/links";
 
 export const runtime = "edge";
 
-export async function GET(request: Request, { params }: { params: { workspace: string } }) {
+export async function GET(request: Request, props: { params: Promise<{ workspace: string }> }) {
+  const params = await props.params;
   const host = new URL(request.url).host;
   const portal = await getPortalData(params.workspace);
   if (!portal) {

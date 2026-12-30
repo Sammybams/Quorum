@@ -20,6 +20,7 @@ from ..services.google import (
     gmail_send_available,
     get_google_profile,
     google_configured,
+    store_google_tokens,
 )
 from ..services.fireflies import FirefliesError, list_fireflies_transcripts, verify_fireflies_key
 from ..utils.secret_box import decrypt_secret, encrypt_secret
@@ -248,18 +249,20 @@ def google_oauth_callback(code: str | None = None, state: str | None = None, err
         "status": "connected",
         "connected_email": profile.email,
         "connected_name": profile.name,
-        "access_token": tokens.access_token,
-        "refresh_token": tokens.refresh_token or (existing.get("refresh_token") if existing else None),
         "expires_at": tokens.expires_at,
         "scope": tokens.scope or " ".join(GOOGLE_SCOPES),
         "metadata": {"meet": "available", "gmail": "available"},
         "connected_at": existing.get("connected_at") if existing else datetime.utcnow(),
         "updated_at": datetime.utcnow(),
     }
+    integration = existing or {}
+    # Older versions stored plain tokens; carry over a refresh token Google didn't send again.
+    previous_refresh = integration.get("refresh_token")
+    integration.update(payload)
+    store_google_tokens(integration, tokens.access_token, tokens.refresh_token or previous_refresh)
     if existing:
-        existing.update(payload)
-        db.save("integrations", existing)
+        db.save("integrations", integration)
     else:
-        db.insert("integrations", payload)
+        db.insert("integrations", integration)
 
     return RedirectResponse(url=f"{redirect_base}?provider=google_workspace&status=connected", status_code=302)
