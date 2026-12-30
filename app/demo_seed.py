@@ -739,7 +739,7 @@ def _seed_reports(db: MongoStore, workspace: models.Workspace, owner_membership:
 
 
 # Bump when the seed data changes so existing demo workspaces get re-seeded once.
-DEMO_SEED_VERSION = 5
+DEMO_SEED_VERSION = 6
 
 
 def ensure_demo_workspace(db: MongoStore) -> tuple[models.Workspace, models.WorkspaceMember]:
