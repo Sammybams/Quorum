@@ -538,7 +538,7 @@ export const HELP_TOPICS: HelpTopic[] = [
         needs: "announcements.publish",
         steps: [
           "Open [Announcements](announcements) and fill in **New announcement**.",
-          "Choose the **Audience**, such as all members, one role or dues defaulters.",
+          "Under **Who should see it**, choose all members, one role, or members who owe dues.",
           "Tick **Email** if it should reach their inbox too.",
           "Click **Publish**.",
         ],
@@ -554,7 +554,7 @@ export const HELP_TOPICS: HelpTopic[] = [
         title: "Schedule one for later",
         needs: "announcements.publish",
         steps: [
-          "Under **Status**, choose **Schedule** and pick the date and time.",
+          "Under **When**, choose **Schedule** and pick the date and time.",
           "Click **Schedule**.",
         ],
         note: "It goes out the first time someone opens Announcements after that time. For something urgent, publish it yourself.",
@@ -563,7 +563,7 @@ export const HELP_TOPICS: HelpTopic[] = [
         id: "pin",
         title: "Pin or remove an announcement",
         needs: "announcements.publish",
-        steps: ["Find it in the **Published feed**.", "Click **Pin** to keep it at the top, or **Archive** to take it down."],
+        steps: ["Find it in the list.", "Click **Pin** to keep it at the top, or **Archive** to take it down."],
       },
     ],
   },

@@ -29,7 +29,7 @@ const SHOTS = [
   { name: "event", path: "events/{event}", mark: ["button|Edit details", "button|Copy link", "input[placeholder='Search name or email']"] },
   { name: "meeting-new", path: "meetings/new", mark: ["main form input", "main form textarea", "button[type=submit]"] },
   { name: "meeting", height: 1100, path: "meetings/{meeting}", mark: ["textarea", "button|generate minutes", "button|ublish minutes"] },
-  { name: "announcements", path: "announcements", mark: ["main form input", "main form label|Audience", "main form button[type=submit]"] },
+  { name: "announcements", path: "announcements", mark: ["main form input", "main form label|Who should see it", "main form button[type=submit]"] },
   { name: "links", path: "links", mark: ["button|New Link", "main table button"] },
   { name: "reports", height: 1000, path: "reports", mark: ["button|Semester", "button|Generate audit report", "h2|eports"] },
   { name: "workspace", path: "settings/workspace", mark: ["main form input", "button|Save settings", "h2|Transfer"] },

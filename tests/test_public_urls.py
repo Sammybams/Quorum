@@ -98,3 +98,35 @@ def test_portal_lists_only_upcoming_events_soonest_first(client):
         assert client.post(f"/api/v1/workspaces/{workspace_id}/events", json=event, headers=headers).status_code == 200
     portal = client.get("/api/v1/public/portal/dates-sa").json()
     assert [item["slug"] for item in portal["events"]] == ["sooner", "later"]
+
+
+def test_the_demo_stays_current_without_duplicating_or_removing_anything(client):
+    headers = {"Authorization": "Bearer " + client.post("/api/v1/auth/demo-login").json()["access_token"]}
+    workspace = store.find_one("workspaces", {"slug": "engineering-faculty-council-demo"})
+    names = ("users", "workspace_members", "members", "dues_cycles", "dues_payments", "events", "event_attendees", "announcements", "meetings",
+             "tasks", "campaigns", "contributions", "short_links")
+    before = {name: store.count(name) for name in names}
+    today = (datetime.utcnow() + timedelta(hours=1)).strftime("%Y-%m-%d")
+
+    overview = client.get(f"/api/v1/workspaces/slug/{workspace.slug}/overview", headers=headers).json()
+    assert overview["upcoming_events"][0]["starts_at"].startswith(today), "something is always on today"
+    assert overview["counts"]["members"] == 24 and overview["counts"]["paid_members"] == 17
+
+    # A visitor adds something, then weeks go by.
+    client.post(f"/api/v1/workspaces/{workspace.id}/announcements", json={"title": "Left by a visitor", "body": "Hello"}, headers=headers)
+    store.update_many("events", {"workspace_id": workspace.id}, {"starts_at": "2026-01-01 10:00"})
+    store.update_one("workspaces", {"id": workspace.id}, {"demo_current_on": "2026-01-01 v1"})
+    client.post("/api/v1/auth/demo-login")
+
+    after = {name: store.count(name) for name in names}
+    assert after == {**before, "announcements": before["announcements"] + 1}
+    assert store.count("events", {"workspace_id": workspace.id, "starts_at": {"$gte": today}}) == 5
+    assert store.find_one("announcements", {"title": "Left by a visitor"}).status == "published"
+
+
+def test_a_demo_that_cannot_be_refreshed_still_opens(client, monkeypatch):
+    from app import demo_content
+
+    monkeypatch.setattr(demo_content, "_move_dates", lambda *args: 1 / 0)
+    assert client.post("/api/v1/auth/demo-login").status_code == 200
+    assert "demo_current_on" not in store.find_one("workspaces", {"slug": "engineering-faculty-council-demo"})

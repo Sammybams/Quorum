@@ -1,6 +1,7 @@
 from datetime import datetime, timedelta
 
 from . import models
+from .demo_content import keep_current
 from .database import MongoStore
 from .rbac import ensure_default_roles
 from .utils.urls import app_base_url, campaign_path, dues_pay_path
@@ -10,6 +11,7 @@ from .services.reports import compile_report_snapshot, fallback_report_narrative
 DEMO_WORKSPACE_SLUG = "engineering-faculty-council-demo"
 DEMO_WORKSPACE_NAME = "Engineering Faculty Council"
 DEMO_OWNER_EMAIL = "demo-chair@quorum.local"
+DEMO_DESCRIPTION = "The student council for the Faculty of Engineering: events, welfare, dues and Engineering Week."
 LEVY_NAME = "2026 Leadership Levy"
 
 
@@ -44,7 +46,7 @@ def _ensure_workspace(db: MongoStore) -> models.Workspace:
         {
             "name": DEMO_WORKSPACE_NAME,
             "slug": DEMO_WORKSPACE_SLUG,
-            "description": "Faculty body demo workspace with seven executive members, live finance records, and active operations.",
+            "description": DEMO_DESCRIPTION,
         },
     )
 
@@ -727,12 +729,21 @@ DEMO_SEED_VERSION = 5
 
 
 def ensure_demo_workspace(db: MongoStore) -> tuple[models.Workspace, models.WorkspaceMember]:
+    workspace, membership = _seeded_demo(db)
+    core_role = db.find_one("roles", {"workspace_id": workspace.id, "key": "core_member"})
+    if core_role:
+        keep_current(db, workspace, core_role.id)
+    return workspace, membership
+
+
+def _seeded_demo(db: MongoStore) -> tuple[models.Workspace, models.WorkspaceMember]:
     # Fast path: the demo is already seeded, so skip the ~170 seeding queries on every click.
     existing = db.find_one("workspaces", {"slug": DEMO_WORKSPACE_SLUG})
     if existing and existing.get("demo_seed_version") == 4:  # only the levy link changed; don't redo everything
         _seed_links(db, existing)
-        db.update_one("workspaces", {"id": existing.id}, {"demo_seed_version": DEMO_SEED_VERSION})
-        existing["demo_seed_version"] = DEMO_SEED_VERSION
+        changes = {"demo_seed_version": DEMO_SEED_VERSION, "description": DEMO_DESCRIPTION}
+        db.update_one("workspaces", {"id": existing.id}, changes)
+        existing.update(changes)
     if existing and existing.get("demo_seed_version") == DEMO_SEED_VERSION:
         owner = db.find_one("users", {"email": DEMO_OWNER_EMAIL})
         membership = (
