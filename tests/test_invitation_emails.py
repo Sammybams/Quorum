@@ -14,7 +14,7 @@ P = "/api/v1"
 
 
 @pytest.fixture
-def ws(client):
+def ws(client, payments_closed):
     r = client.post(P + "/auth/register", json={"organization_name": "Acme Union", "workspace_slug": "acme",
                     "admin_name": "Owner One", "admin_email": "owner@x.com", "password": pw("owner")})
     h = {"Authorization": "Bearer " + r.json()["access_token"]}

@@ -301,8 +301,8 @@ There is no requirement for an explicit workspace field during normal login.
 ### Two-step sign-in
 
 Anyone can add a code from an authenticator app to their sign-in (`app/two_step.py`). Once `PAYSTACK_SECRET_KEY` is
-set, people whose role has `billing.manage` or `ownership.transfer` can't change the bank account or transfer
-ownership without it. The shared secret is encrypted with a key made from `APP_SECRET`: if that changes, codes stop
+set, people whose role has `billing.manage` or `ownership.transfer` can't change the bank account, transfer
+ownership, or give anyone a role with either permission without it. The shared secret is encrypted with a key made from `APP_SECRET`: if that changes, codes stop
 working and people need a recovery code to get in.
 
 If someone loses both their phone and their recovery codes, first confirm who they are in person or by a call, then

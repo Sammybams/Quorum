@@ -92,10 +92,12 @@ class MemberCreate(MemberBase, Input):
     email: Email
     role: Short = "member"
     level: Short | None = None
+    code: SignInCode | None = None
 
 
 class MemberRoleUpdate(Input):
     role_id: int
+    code: SignInCode | None = None
 
 
 class MemberOut(MemberBase):
@@ -133,6 +135,7 @@ class RoleUpdate(Changes):
     name: str | None = Field(default=None, min_length=2, max_length=120)
     description: str | None = None
     permissions: list[str] | None = None
+    code: SignInCode | None = None
 
 
 class UserOut(BaseModel):
@@ -762,6 +765,7 @@ class InvitationCreate(Input):
     email: Email
     role_id: int
     note: str | None = Field(default=None, max_length=1000)
+    code: SignInCode | None = None
 
 
 class InvitationOut(BaseModel):
@@ -770,7 +774,7 @@ class InvitationOut(BaseModel):
     email: str
     role_id: int
     role_name: str
-    token: str | None = None  # left out when the role can do more than the person asking
+    token: str | None = None  # left out when the role can do more than the person asking, or controls money
     status: str
     email_delivery_status: str | None = None
     email_delivery_provider: str | None = None
@@ -782,6 +786,7 @@ class InvitationOut(BaseModel):
 class InviteLinkCreate(Input):
     role_id: int
     expires_at: datetime | None = None
+    code: SignInCode | None = None
 
 
 class InviteLinkOut(BaseModel):
@@ -789,7 +794,7 @@ class InviteLinkOut(BaseModel):
     workspace_id: int
     role_id: int
     role_name: str
-    token: str | None = None  # left out when the role can do more than the person asking
+    token: str | None = None  # left out when the role can do more than the person asking, or controls money
     is_active: bool
     expires_at: datetime | None = None
     created_at: datetime
@@ -829,6 +834,7 @@ class TransferRoleRequest(Input):
     target_member_id: int
     role_id: int
     outgoing_member_role_id: int | None = None
+    code: SignInCode | None = None
 
 
 class GoogleOAuthComplete(Input):
