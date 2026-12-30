@@ -2,7 +2,9 @@
 
 import { FormEvent, useCallback, useEffect, useRef, useState } from "react";
 
+import QRCodeDownload from "@/components/QRCodeDownload";
 import { apiGet, apiPost } from "@/lib/api";
+import { appOrigin, duesPayPath } from "@/lib/app-url";
 import { PAGE_SIZE, pageQuery, type Page } from "@/lib/paging";
 
 import { LEDGER_PAGE_SIZE, type DuesCycle, type DuesPayment, type DuesSummary } from "./dues-shared";
@@ -185,6 +187,18 @@ export default function DuesClient({
     });
   }
 
+  function copyPayLink(cycle: DuesCycle) {
+    run(async () => {
+      const url = `${appOrigin()}${duesPayPath(workspace.slug, cycle.id)}`;
+      try {
+        await navigator.clipboard.writeText(url);
+        setNotice("Payment page link copied. Share it in your group chat so members can pay.");
+      } catch {
+        setNotice(`Copy this link and share it: ${url}`);
+      }
+    });
+  }
+
   function confirmPayment(paymentId: number) {
     run(async () => {
       await apiPost<DuesPayment, Record<string, never>>(`/workspaces/${workspace.id}/dues-payments/${paymentId}/confirm`, {});
@@ -312,6 +326,19 @@ export default function DuesClient({
               <h2>{selectedCycle.name}</h2>
             </div>
             <input type="search" className="dues-search" placeholder="Search name or email" value={search} onChange={(event) => setSearch(event.target.value)} aria-label="Search members" />
+          </div>
+
+          <div className="dues-share">
+            <div>
+              <strong>Let members pay online</strong>
+              <p>Share one link with everyone. Each member enters their email, pays, and is marked as paid here.</p>
+            </div>
+            <div className="dues-share-actions">
+              <button type="button" className="btn-secondary" onClick={() => copyPayLink(selectedCycle)} disabled={loading}>
+                Copy link
+              </button>
+              <SharePayPage path={duesPayPath(workspace.slug, selectedCycle.id)} filename={`${workspace.slug}-dues`} />
+            </div>
           </div>
 
           <div className="dues-filters" role="tablist" aria-label="Filter members">
@@ -552,5 +579,19 @@ export default function DuesClient({
         </div>
       ) : null}
     </section>
+  );
+}
+
+/** Preview and QR code. The address comes from the browser, so it is filled in after the page loads. */
+function SharePayPage({ path, filename }: { path: string; filename: string }) {
+  const [origin, setOrigin] = useState("");
+  useEffect(() => setOrigin(appOrigin()), []);
+  return (
+    <>
+      <a className="btn-ghost" href={path} target="_blank" rel="noreferrer">
+        Open page
+      </a>
+      {origin ? <QRCodeDownload url={`${origin}${path}`} filename={filename} label="QR code" /> : null}
+    </>
   );
 }
