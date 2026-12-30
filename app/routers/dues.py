@@ -6,7 +6,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 from .. import models, schemas
 from ..database import DESC, MongoStore, get_db
 from ..pagination import PageParams, page_params
-from ..payments import PaymentInitializationError, initialize_paystack_transaction
+from ..payouts import CheckoutFailed, open_checkout
 from ..dues_standing import OPEN_STATUSES, STARTED, cycle_standing
 from ..rbac import require_workspace_permission
 from ..utils.urls import app_base_url, dues_pay_path
@@ -221,15 +221,17 @@ def initialize_dues_checkout(
     checkout = None
     if email:
         try:
-            checkout = initialize_paystack_transaction(
+            checkout = open_checkout(
+                db,
+                workspace_id,
                 email=email,
                 amount=amount,
                 reference=reference,
                 callback_url=app_base_url() + dues_pay_path(workspace.slug, cycle_id),
                 metadata={"type": "dues_payment", "workspace_id": workspace_id, "cycle_id": cycle_id, "member_id": payload.member_id},
             )
-        except PaymentInitializationError as exc:
-            raise HTTPException(status_code=502, detail=f"Unable to initialize payment: {exc}") from exc
+        except CheckoutFailed as exc:
+            raise HTTPException(status_code=502, detail="We couldn't create a payment link right now. Try again in a few minutes.") from exc
 
     payment = db.insert(
         "dues_payments",

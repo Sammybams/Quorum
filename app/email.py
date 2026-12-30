@@ -249,6 +249,20 @@ def send_announcement_email(
     )
 
 
+def send_payout_change_email(*, to_email: str, workspace_name: str, workspace_slug: str, what: str) -> EmailResult:
+    if not email_configured():
+        return EmailResult(status="not_configured")
+
+    return _send_simple_email(
+        to_email=to_email,
+        subject=f"{workspace_name}: online payments changed",
+        intro=what,
+        action_label="Check the bank account",
+        action_url=f"{_frontend_url()}/{workspace_slug}/settings/payouts",
+        footer="If you didn't expect this, turn off online payments on that page and speak to your officers.",
+    )
+
+
 def _deliver(message: EmailMessage) -> None:
     host = os.getenv("SMTP_HOST", "")
     port = int(os.getenv("SMTP_PORT", "587"))

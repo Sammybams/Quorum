@@ -61,6 +61,7 @@ export default async function PayDuesPage(props: Props) {
         <h1>{dues.cycle_name}</h1>
         <p className="pay-amount">{formatNaira(dues.amount)}</p>
         {dues.deadline ? <p>Due {formatDeadline(dues.deadline)}</p> : null}
+        {dues.paid_to ? <p>Paid to {dues.paid_to}</p> : null}
         {dues.online_payments ? (
           <DuesPayForm workspaceSlug={dues.workspace_slug} cycleId={dues.cycle_id} amount={dues.amount} />
         ) : (

@@ -22,3 +22,6 @@ export type DuesSummary = {
   cycles: CycleSummary[];
 };
 export type CycleSummary = { cycle_id: number; paid_members: number; pending_members: number; collected: number; expected: number };
+
+/** Whether online payments can reach this association's bank account. */
+export type PayoutStatus = { open: boolean; ready: boolean; can_manage: boolean };

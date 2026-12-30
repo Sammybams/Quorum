@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { FormEvent, useCallback, useEffect, useRef, useState } from "react";
 
 import QRCodeDownload from "@/components/QRCodeDownload";
@@ -7,7 +8,7 @@ import { apiGet, apiPost } from "@/lib/api";
 import { appOrigin, duesPayPath } from "@/lib/app-url";
 import { PAGE_SIZE, pageQuery, type Page } from "@/lib/paging";
 
-import { LEDGER_PAGE_SIZE, type DuesCycle, type DuesPayment, type DuesSummary } from "./dues-shared";
+import { LEDGER_PAGE_SIZE, type DuesCycle, type DuesPayment, type DuesSummary, type PayoutStatus } from "./dues-shared";
 
 type Workspace = { id: number; slug: string; name: string };
 type MemberStatus = "paid" | "pending" | "unpaid";
@@ -42,11 +43,13 @@ export default function DuesClient({
   initialCycles,
   initialSummary,
   initialPayments,
+  payouts,
 }: {
   workspace: Workspace;
   initialCycles: DuesCycle[];
   initialSummary: DuesSummary;
   initialPayments: Page<DuesPayment>;
+  payouts: PayoutStatus;
 }) {
   const [cycles, setCycles] = useState(initialCycles);
   const [summary, setSummary] = useState(initialSummary);
@@ -328,18 +331,36 @@ export default function DuesClient({
             <input type="search" className="dues-search" placeholder="Search name or email" value={search} onChange={(event) => setSearch(event.target.value)} aria-label="Search members" />
           </div>
 
-          <div className="dues-share">
-            <div>
-              <strong>Let members pay online</strong>
-              <p>Share one link with everyone. Each member enters their email, pays, and is marked as paid here.</p>
+          {payouts.ready ? (
+            <div className="dues-share">
+              <div>
+                <strong>Let members pay online</strong>
+                <p>Share one link with everyone. Each member enters their email, pays, and is marked as paid here.</p>
+              </div>
+              <div className="dues-share-actions">
+                <button type="button" className="btn-secondary" onClick={() => copyPayLink(selectedCycle)} disabled={loading}>
+                  Copy link
+                </button>
+                <SharePayPage path={duesPayPath(workspace.slug, selectedCycle.id)} filename={`${workspace.slug}-dues`} />
+              </div>
             </div>
-            <div className="dues-share-actions">
-              <button type="button" className="btn-secondary" onClick={() => copyPayLink(selectedCycle)} disabled={loading}>
-                Copy link
-              </button>
-              <SharePayPage path={duesPayPath(workspace.slug, selectedCycle.id)} filename={`${workspace.slug}-dues`} />
+          ) : payouts.open ? (
+            <div className="dues-share">
+              <div>
+                <strong>Let members pay online</strong>
+                <p>
+                  {payouts.can_manage
+                    ? "Add your association's bank account first. Dues paid online go straight to it."
+                    : "Ask your workspace owner to add your association's bank account."}
+                </p>
+              </div>
+              {payouts.can_manage ? (
+                <Link className="btn-secondary" href={`/${workspace.slug}/settings/payouts`}>
+                  Add bank account
+                </Link>
+              ) : null}
             </div>
-          </div>
+          ) : null}
 
           <div className="dues-filters" role="tablist" aria-label="Filter members">
             {(["all", "unpaid", "pending", "paid"] as Filter[]).map((key) => (
@@ -389,9 +410,11 @@ export default function DuesClient({
                           >
                             Mark paid
                           </button>
-                          <button type="button" className="btn-ghost" onClick={() => createPaymentLink(member)} disabled={loading}>
-                            Payment link
-                          </button>
+                          {payouts.ready ? (
+                            <button type="button" className="btn-ghost" onClick={() => createPaymentLink(member)} disabled={loading}>
+                              Payment link
+                            </button>
+                          ) : null}
                         </>
                       ) : status === "pending" && member.pending_payment_id ? (
                         <button type="button" className="btn-secondary" onClick={() => confirmPayment(member.pending_payment_id!)} disabled={loading}>

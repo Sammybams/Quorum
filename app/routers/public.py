@@ -7,7 +7,8 @@ from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from ..rate_limit import RateLimited, client_ip, enforce, hit
 from .. import schemas
 from ..database import DESC, MongoStore, get_db
-from ..payments import PaymentInitializationError, initialize_paystack_transaction, payment_callback_url
+from ..payments import payment_callback_url
+from ..payouts import CheckoutFailed, open_checkout
 from ..utils.urls import campaign_path, event_path
 from .campaigns import _contribution_out, _stream_out
 
@@ -215,7 +216,9 @@ def _submit_contribution(db: MongoStore, workspace, campaign, payload: schemas.P
     checkout = None
     if payload.contributor_email:
         try:
-            checkout = initialize_paystack_transaction(
+            checkout = open_checkout(
+                db,
+                campaign.workspace_id,
                 email=payload.contributor_email,
                 amount=payload.amount,
                 reference=reference,
@@ -228,8 +231,8 @@ def _submit_contribution(db: MongoStore, workspace, campaign, payload: schemas.P
                     "stream_id": payload.stream_id,
                 },
             )
-        except PaymentInitializationError as exc:
-            raise HTTPException(status_code=502, detail=f"Unable to initialize payment: {exc}") from exc
+        except CheckoutFailed as exc:
+            raise HTTPException(status_code=502, detail="Online payment isn't available right now. Try again in a few minutes.") from exc
 
     contribution = db.insert(
         "contributions",

@@ -35,6 +35,7 @@ const termsSections = [
     title: "Payments and dues",
     body: [
       "Dues and contributions are owed to the student body that collects them, not to Quorum. Online payments are handled by a third-party payment provider, whose own terms also apply.",
+      "Money paid online is sent to the bank account the student body has given us. The payment provider's charge, and any Quorum fee shown on the online payments page, are taken from each payment first. Officers must only add an account the student body is allowed to use.",
       "Questions about an amount, a refund, or a payment record should go to the student body first.",
     ],
   },

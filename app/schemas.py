@@ -206,6 +206,38 @@ class DuesPaymentCheckoutResponse(BaseModel):
     provider: str = "paystack"
 
 
+class BankOut(BaseModel):
+    id: int
+    name: str
+
+
+class BankAccountIn(BaseModel):
+    bank_id: int
+    account_number: str = Field(max_length=30)
+
+
+class BankAccountCheckOut(BaseModel):
+    bank_name: str
+    account_name: str
+
+
+class PayoutAccountUpdate(BankAccountIn):
+    password: str = Field(max_length=200)
+
+
+class PayoutAccountOut(BaseModel):
+    # `open`: online payments are switched on for Quorum. `ready`: this association can be paid now.
+    open: bool
+    ready: bool
+    bank_name: str | None = None
+    account_name: str | None = None
+    account_last4: str | None = None
+    updated_by: str | None = None
+    updated_at: datetime | None = None
+    platform_fee_percent: float = 0
+    can_manage: bool = False
+
+
 class PublicDuesOut(BaseModel):
     workspace_name: str
     workspace_slug: str
@@ -214,6 +246,8 @@ class PublicDuesOut(BaseModel):
     amount: float
     deadline: str | None = None
     online_payments: bool
+    # Whose bank account the money goes to, so students can tell it is really their association.
+    paid_to: str | None = None
 
 
 class PublicDuesCheckoutCreate(BaseModel):
