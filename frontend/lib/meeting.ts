@@ -17,6 +17,7 @@ export type Meeting = {
 export type ActionItem = {
   id: number;
   description: string;
+  assigned_to_member_id?: number | null;
   assigned_to_name?: string | null;
   due_date?: string | null;
   status: string;
@@ -44,6 +45,11 @@ export type MeetingDetail = Meeting & {
   invitees: { member_id: number; name: string }[];
   guest_emails: string[];
   guest_count: number;
+  /** Who was there. Null until a call, a transcript or a person says. */
+  present?: { member_id: number; name: string }[] | null;
+  present_others: string[];
+  attendance_source?: "manual" | "google_meet" | "fireflies" | "transcript" | null;
+  attendance_line?: string | null;
   on_google: boolean;
   can_manage: boolean;
   can_publish: boolean;
@@ -58,7 +64,11 @@ export type MeetingTools = {
   can_connect_google: boolean;
   is_demo: boolean;
   fireflies_connected: boolean;
+  my_google_gmail: boolean;
+  /** This person's messages can be emailed, and the Gmail they go out from (null means Quorum's own address). */
   email_invites: boolean;
+  email_from?: string | null;
+  ai_ready: boolean;
 };
 
 export const MEETING_TYPES: Record<string, string> = {
@@ -124,6 +134,29 @@ export function linkName(url: string) {
   if (host.endsWith("zoom.us")) return "Zoom";
   if (host.endsWith("teams.microsoft.com") || host.endsWith("teams.live.com")) return "Microsoft Teams";
   return host.replace(/^www\./, "") || "Meeting link";
+}
+
+/** The headings every set of minutes follows, whether AI or a person writes them. */
+export function minutesOutline(meeting: MeetingDetail) {
+  const names = [...(meeting.present || []).map((person) => person.name), ...meeting.present_others];
+  const points = (items: string[]) => (items.length ? items : [""]).map((item) => `- ${item}`).join("\n");
+  const attendance = meeting.attendance_line ? [meeting.attendance_line, ...(names.length ? [`Present: ${names.join(", ")}.`] : [])] : [];
+  return [
+    `## Attendance\n${points(attendance)}`,
+    `## Agenda\n${points(meeting.agenda)}`,
+    `## Discussion\n${points(meeting.agenda.map((item) => `${item}: `))}`,
+    "## Decisions\n- ",
+    "## Next steps\n- ",
+  ].join("\n\n");
+}
+
+/** Take out headings nobody filled in. */
+export function tidyMinutes(text: string) {
+  return text
+    .split(/(?=^## )/m)
+    .map((part) => part.split("\n").filter((line) => !/^\s*[-*•]\s*$/.test(line)).join("\n").trim())
+    .filter((part) => part && !/^## [^\n]*$/.test(part))
+    .join("\n\n");
 }
 
 /** A message for the page we're about to open. */

@@ -26,3 +26,9 @@ export function shortDay(value: string | null | undefined) {
   if (Number.isNaN(date.getTime())) return value;
   return date.toLocaleDateString("en-GB", { timeZone: "UTC", weekday: "short", day: "numeric", month: "short" });
 }
+
+/** "Ada Chioma Obi" → "AO" */
+export function initials(name: string) {
+  const parts = name.trim().split(/\s+/);
+  return ((parts[0]?.[0] || "") + (parts.length > 1 ? parts[parts.length - 1][0] : "")).toUpperCase();
+}

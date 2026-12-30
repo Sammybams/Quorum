@@ -25,6 +25,19 @@ export async function apiPost<TResponse, TPayload>(path: string, payload: TPaylo
   return res.json() as Promise<TResponse>;
 }
 
+/** Send a file as it is. */
+export async function apiUpload<TResponse>(path: string, file: File): Promise<TResponse> {
+  const res = await fetchWithRefresh(`${API_BASE_URL}${path}`, {
+    method: "POST",
+    headers: { "Content-Type": "application/octet-stream", ...authHeaders() },
+    body: file,
+  });
+  if (!res.ok) {
+    throw new Error(await readError(res));
+  }
+  return res.json() as Promise<TResponse>;
+}
+
 export async function apiPatch<TResponse, TPayload>(path: string, payload: TPayload): Promise<TResponse> {
   const res = await fetchWithRefresh(`${API_BASE_URL}${path}`, {
     method: "PATCH",
