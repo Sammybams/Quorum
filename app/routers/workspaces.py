@@ -5,7 +5,7 @@ from fastapi import APIRouter, Depends, HTTPException
 
 from .. import schemas
 from ..database import DESC, MongoStore, get_db
-from ..dues_standing import CurrentStanding
+from ..dues_standing import STARTED, CurrentStanding
 from ..membership import sync_workspace_members_from_legacy
 from ..rbac import ensure_default_roles, get_current_user, hydrate_user, require_workspace_permission, require_workspace_permission_by_slug
 from ..security import verify_password
@@ -91,7 +91,9 @@ def get_workspace_overview(
         "upcoming_events": lambda: db.find_many(
             "events", {"workspace_id": wid, "starts_at": {"$gte": today}}, sort=[("starts_at", 1)], limit=4
         ),
-        "payments": lambda: db.find_many("dues_payments", {"workspace_id": wid}, sort=newest, limit=5),
+        "payments": lambda: db.find_many(
+            "dues_payments", {"workspace_id": wid, "status": {"$ne": STARTED}}, sort=newest, limit=5
+        ),
         "meetings": lambda: db.find_many("meetings", {"workspace_id": wid}, sort=newest, limit=3),
         "announcements_recent": lambda: db.find_many("announcements", {"workspace_id": wid}, sort=newest, limit=3),
         "announcements_published": lambda: db.find_many(

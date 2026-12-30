@@ -6,9 +6,10 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 from .. import models, schemas
 from ..database import DESC, MongoStore, get_db
 from ..pagination import PageParams, page_params
-from ..payments import PaymentInitializationError, initialize_paystack_transaction, payment_callback_url
-from ..dues_standing import OPEN_STATUSES, cycle_standing
+from ..payments import PaymentInitializationError, initialize_paystack_transaction
+from ..dues_standing import OPEN_STATUSES, STARTED, cycle_standing
 from ..rbac import require_workspace_permission
+from ..utils.urls import app_base_url, dues_pay_path
 from .members import MEMBER_SORT, member_filter, members_out
 
 router = APIRouter(prefix="/workspaces/{workspace_id}/dues-cycles", tags=["dues"])
@@ -142,7 +143,7 @@ def list_dues_payments(
     db: MongoStore = Depends(get_db),
     _membership=Depends(require_workspace_permission("dues.view")),
 ):
-    query: dict = {"workspace_id": workspace_id}
+    query: dict = {"workspace_id": workspace_id, "status": {"$ne": STARTED}}
     if cycle_id is not None:
         query["cycle_id"] = cycle_id
     if status == "paid":
@@ -203,6 +204,7 @@ def initialize_dues_checkout(
     cycle = db.find_one("dues_cycles", {"workspace_id": workspace_id, "id": cycle_id})
     if not cycle:
         raise HTTPException(status_code=404, detail="Dues cycle not found")
+    workspace = db.find_by_id("workspaces", workspace_id)
 
     if not payload.member_id and not (payload.email or "").strip():
         raise HTTPException(status_code=422, detail="Choose a member (or enter a payer email) to create a payment link.")
@@ -223,7 +225,7 @@ def initialize_dues_checkout(
                 email=email,
                 amount=amount,
                 reference=reference,
-                callback_url=payment_callback_url(f"/workspaces/{workspace_id}/dues"),
+                callback_url=app_base_url() + dues_pay_path(workspace.slug, cycle_id),
                 metadata={"type": "dues_payment", "workspace_id": workspace_id, "cycle_id": cycle_id, "member_id": payload.member_id},
             )
         except PaymentInitializationError as exc:

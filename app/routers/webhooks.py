@@ -7,7 +7,8 @@ from datetime import datetime
 from fastapi import APIRouter, Depends, Header, HTTPException, Request
 
 from ..database import MongoStore, get_db
-from ..payments import amount_to_subunit
+from ..dues_standing import settle_dues_payment
+from ..payments import paid_in_full
 
 router = APIRouter(prefix="/webhooks", tags=["webhooks"])
 
@@ -35,31 +36,18 @@ async def paystack_webhook(
     if event != "charge.success" or not reference:
         return {"status": "ignored"}
 
-    paid_subunits = data.get("amount")
-    currency = (data.get("currency") or "NGN").upper()
-
-    def _amount_matches(expected_amount) -> bool:
-        try:
-            return currency == "NGN" and int(paid_subunits) >= amount_to_subunit(float(expected_amount))
-        except (TypeError, ValueError):
-            return False
-
     payment = db.find_one("dues_payments", {"gateway_ref": reference})
     if payment:
-        if not _amount_matches(payment.amount):
+        if not paid_in_full(data, payment.amount):
             return {"status": "amount_mismatch", "payment_id": payment.id}
-        payment["status"] = "paid"
-        payment["method"] = "paystack"
-        payment["confirmed_at"] = datetime.utcnow()
-        db.save("dues_payments", payment)
-
+        settle_dues_payment(db, payment)
         return {"status": "processed", "payment_id": payment.id}
 
     contribution = db.find_one("contributions", {"gateway_ref": reference})
     if not contribution:
         raise HTTPException(status_code=404, detail="Payment reference not found")
 
-    if not _amount_matches(contribution.amount):
+    if not paid_in_full(data, contribution.amount):
         return {"status": "amount_mismatch", "contribution_id": contribution.id}
 
     if contribution.status != "confirmed":

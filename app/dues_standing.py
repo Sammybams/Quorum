@@ -7,11 +7,15 @@ reset, so everyone who paid last session still read as paid when a new cycle ope
 
 from __future__ import annotations
 
+from datetime import datetime
 from typing import Iterable
 
 from .database import DESC, MongoStore
 
 OPEN_STATUSES = ["pending", "initiated"]  # recorded or started, not yet confirmed
+# A student opened the online checkout but no money has arrived. Many are abandoned, so these stay
+# out of the roster, the ledger and the totals until the payment provider confirms them.
+STARTED = "started"
 
 PAID = "paid"
 PENDING = "pending"
@@ -34,6 +38,14 @@ def cycle_standing(db: MongoStore, workspace_id: int, cycle_id: int) -> tuple[se
         if payment.member_id not in paid:
             pending.setdefault(payment.member_id, payment.id)
     return paid, pending
+
+
+def settle_dues_payment(db: MongoStore, payment) -> None:
+    """Mark a payment as paid online. Safe to repeat: the webhook and the receipt page may both call it."""
+    db.collection("dues_payments").update_one(
+        {"id": payment.id, "status": {"$ne": PAID}},
+        {"$set": {"status": PAID, "method": "paystack", "confirmed_at": datetime.utcnow()}},
+    )
 
 
 class CurrentStanding:
