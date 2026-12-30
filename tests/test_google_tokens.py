@@ -4,8 +4,9 @@ from datetime import datetime, timedelta
 
 from app.database import store
 from app.routers import integrations as routes
-from app.security import create_signed_token
+from app.security import create_access_token, create_signed_token
 from app.services import google
+from tests.helpers import pw
 
 P = "/api/v1"
 
@@ -16,9 +17,16 @@ def _connect(client, monkeypatch, wid, access, refresh):
     )
     monkeypatch.setattr(routes, "exchange_google_code", lambda code: tokens)
     monkeypatch.setattr(routes, "get_google_profile", lambda access_token: google.GoogleUserProfile(email="o@x.com", name="O"))
-    state = create_signed_token(str(wid), 900, {"type": "google_oauth", "workspace_id": wid, "workspace_slug": "acme"})
+    if not store.find_by_id("workspaces", wid):
+        r = client.post(f"{P}/auth/register", json={"organization_name": "Acme", "workspace_slug": "acme", "admin_name": "Owner",
+                                                    "admin_email": "o@x.com", "password": pw("owner")})
+        assert r.status_code == 201, r.text
+    state = create_signed_token(str(wid), 900, {"type": "google_oauth", "workspace_id": wid, "workspace_slug": "acme", "user_id": 1})
     r = client.get(f"{P}/integrations/google/callback?code=c&state={state}", follow_redirects=False)
-    assert r.status_code == 302 and "status=connected" in r.headers["location"], r.text
+    assert r.status_code == 302 and "/acme/settings/integrations?google_code=c" in r.headers["location"], r.text
+    headers = {"Authorization": "Bearer " + create_access_token("1")}
+    r = client.post(f"{P}/workspaces/{wid}/integrations/google/complete", json={"code": "c", "state": state}, headers=headers)
+    assert r.status_code == 200 and r.json()["status"] == "connected", r.text
     return store.find_one("integrations", {"workspace_id": wid, "provider": "google_workspace"})
 
 
