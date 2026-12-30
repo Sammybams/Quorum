@@ -2680,7 +2680,6 @@ select:-webkit-autofill {
 
 .stitch-nav,
 .stitch-hero,
-.stitch-proof,
 .stitch-value-card,
 .stitch-preview-card,
 .stitch-bento article,
@@ -2694,7 +2693,6 @@ select:-webkit-autofill {
 .stitch-links,
 .stitch-actions,
 .stitch-hero-ctas,
-.stitch-proof div,
 .stitch-footer,
 .stitch-footer div {
   align-items: center;
@@ -3341,22 +3339,6 @@ select:-webkit-autofill {
   flex: 1;
 }
 
-.stitch-proof {
-  margin-top: 20px;
-  padding: 24px;
-  text-align: center;
-}
-
-.stitch-proof div {
-  flex-wrap: wrap;
-  justify-content: center;
-}
-
-.stitch-proof span {
-  color: var(--text-muted);
-  font-weight: 900;
-}
-
 .stitch-values {
   display: grid;
   gap: 22px;
@@ -3391,6 +3373,15 @@ select:-webkit-autofill {
   display: grid;
   gap: 18px;
   grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+.stitch-pricing-grid.is-single {
+  grid-template-columns: minmax(0, 560px);
+}
+
+.stitch-pricing-card .stitch-hero-primary {
+  display: inline-flex;
+  margin-top: 22px;
 }
 
 .stitch-showcase-grid {
@@ -3434,16 +3425,8 @@ select:-webkit-autofill {
   top: 0;
 }
 
-.stitch-pricing-card.neutral .stitch-pricing-band {
-  background: #7c7f86;
-}
-
 .stitch-pricing-card.blue .stitch-pricing-band {
   background: var(--primary);
-}
-
-.stitch-pricing-card.violet .stitch-pricing-band {
-  background: #6b21a8;
 }
 
 .stitch-plan-name {
@@ -3457,39 +3440,10 @@ select:-webkit-autofill {
   color: var(--primary);
 }
 
-.stitch-pricing-card.violet .stitch-plan-name {
-  color: #7e22ce;
-}
-
 .stitch-plan-cadence {
   color: var(--text-muted);
   font-size: 0.96rem;
   margin-bottom: 22px;
-}
-
-.stitch-plan-summary {
-  border-top: 1px solid var(--outline);
-  display: grid;
-  gap: 6px;
-  margin-top: 16px;
-  padding-top: 18px;
-}
-
-.stitch-plan-summary strong {
-  font-size: 1rem;
-}
-
-.stitch-plan-summary p {
-  color: var(--text-muted);
-  margin: 0;
-}
-
-.stitch-pricing-note {
-  color: var(--text-muted);
-  font-size: 0.94rem;
-  font-style: italic;
-  font-weight: 600;
-  margin: 0;
 }
 
 .stitch-preview-card {

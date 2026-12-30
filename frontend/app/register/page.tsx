@@ -134,7 +134,7 @@ export default function RegisterPage() {
             </div>
             <p className="eyebrow">Workspace ready</p>
             <h1>Your workspace is ready.</h1>
-            <p>Verify your email when verification is enabled, then start inviting real members.</p>
+            <p>Verify your email, then start inviting your members.</p>
           </aside>
 
           <section className="signup-card success-card">
@@ -349,6 +349,13 @@ export default function RegisterPage() {
             ) : null}
 
             {error ? <p className="form-error">{error}</p> : null}
+
+            {step === 2 ? (
+              <p className="field-hint">
+                By creating a workspace, you agree to the <Link href="/terms">Terms</Link> and{" "}
+                <Link href="/privacy">Privacy Policy</Link>.
+              </p>
+            ) : null}
 
             <div className="form-actions">
               {step === 1 ? (

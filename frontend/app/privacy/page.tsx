@@ -2,6 +2,7 @@ import Link from "next/link";
 
 import BrandWordmark from "@/components/brand-wordmark";
 import ThemeToggle from "@/components/theme-toggle";
+import { SUPPORT_EMAIL } from "@/lib/support";
 
 export const metadata = {
   title: "Privacy Policy | Quorum",
@@ -26,15 +27,16 @@ const policySections = [
   {
     title: "Google user data",
     body: [
-      "If a workspace administrator connects Google Workspace, Quorum only uses the granted Google data and scopes to support the features the administrator has chosen to enable. These features may include sending invitations through Gmail, creating Google Meet links, and reading transcript documents required for meeting minutes workflows.",
+      "If a workspace administrator connects Google Workspace, Quorum only uses the granted Google data and scopes to support the features the administrator has chosen to enable. These features may include sending invitations through Gmail, creating calendar events and Google Meet links, and reading transcript documents required for meeting minutes workflows.",
       "Quorum does not sell Google user data, does not use it for advertising, and does not transfer it to third parties except as necessary to provide the requested product functionality or to comply with the law.",
+      "Quorum's use and transfer of information received from Google APIs adheres to the Google API Services User Data Policy, including the Limited Use requirements.",
       "Google user data is used only for the active workspace connection and can be disconnected by an authorized workspace administrator from the Integrations settings page.",
     ],
   },
   {
     title: "AI-assisted features",
     body: [
-      "Quorum may process meeting transcripts, notes, receipts, and other workspace content through configured AI services to generate summaries, minutes, action items, verification decisions, and analytics. These features are used only to provide workspace functionality requested by the user.",
+      "Quorum may process meeting transcripts, notes, workspace figures, and other workspace content through configured AI services to generate summaries, minutes, action items, and report summaries. These features are used only to provide workspace functionality requested by the user.",
       "Workspace administrators are responsible for deciding what content is uploaded into Quorum and what integrations are enabled for their workspace.",
     ],
   },
@@ -46,10 +48,12 @@ const policySections = [
     ],
   },
   {
-    title: "Security and contact",
+    title: SUPPORT_EMAIL ? "Security and contact" : "Security",
     body: [
       "We use reasonable administrative, technical, and organizational measures to protect data processed through Quorum. No method of transmission or storage is perfectly secure, so we cannot guarantee absolute security.",
-      "For privacy questions, support requests, or data-related concerns, contact support@quorum.ng.",
+      ...(SUPPORT_EMAIL
+        ? [`For privacy questions, support requests, or data-related concerns, contact ${SUPPORT_EMAIL}.`]
+        : []),
     ],
   },
 ];
@@ -82,7 +86,7 @@ export default function PrivacyPage() {
             This page explains how Quorum collects, uses, and protects information across workspace administration,
             member operations, integrations, and AI-assisted workflows.
           </p>
-          <p className="legal-meta">Last updated: April 24, 2026</p>
+          <p className="legal-meta">Last updated: December 30, 2026</p>
         </div>
 
         <div className="legal-section-list">
@@ -100,9 +104,11 @@ export default function PrivacyPage() {
           <Link href="/" className="stitch-hero-secondary">
             Back to home
           </Link>
-          <a href="mailto:support@quorum.ng" className="stitch-hero-primary">
-            Contact support
-          </a>
+          {SUPPORT_EMAIL ? (
+            <a href={`mailto:${SUPPORT_EMAIL}`} className="stitch-hero-primary">
+              Contact support
+            </a>
+          ) : null}
         </div>
       </section>
     </main>
