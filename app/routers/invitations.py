@@ -3,7 +3,7 @@ import secrets
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Query
 
-from ..rate_limit import RateLimited, enforce, hit
+from ..rate_limit import RateLimited, enforce, hit, limit_password_tries
 from .. import models, schemas
 from ..database import MongoStore, get_db, store
 from ..pagination import PageParams, page_params, paged
@@ -214,6 +214,7 @@ def accept_invitation(request: Request, token: str, payload: schemas.InvitationA
     if not workspace or not role:
         raise HTTPException(status_code=404, detail="Invitation not found")
 
+    limit_password_tries(request, invitation.email.strip().lower())
     user = _resolve_accepting_user(db, invitation.email, payload, claim_workspace_id=workspace.id, claim_role=role)
     membership = _ensure_membership(db, workspace, user, role)
     invitation["status"] = "accepted"
@@ -253,6 +254,7 @@ def accept_invite_link(request: Request, token: str, payload: schemas.InviteLink
     if not workspace or not role:
         raise HTTPException(status_code=404, detail="Invite link not found")
 
+    limit_password_tries(request, payload.email.strip().lower())
     user = _resolve_accepting_user(db, payload.email.strip().lower(), payload)
     membership = _ensure_membership(db, workspace, user, role)
     return _auth_response(db, workspace, membership)

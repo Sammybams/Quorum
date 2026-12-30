@@ -4,7 +4,7 @@ from datetime import datetime
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 
-from ..rate_limit import client_ip, enforce
+from ..rate_limit import enforce, limit_password_tries
 from ..jobs import run_in_background
 from ..email import EmailResult, email_configured, send_password_reset_email, send_verification_email
 from .. import models, schemas
@@ -239,11 +239,7 @@ def login(request: Request, payload: schemas.AuthLoginRequest, db: MongoStore = 
     # Per network (campuses share NAT, so keep this generous) and per account.
     enforce(request, "login-ip", limit=60, window=900)
     email = payload.email.strip().lower()
-    slow_down = "Too many sign-in attempts for this account. Wait 15 minutes or reset your password."
-    # Tight per account and network, so a stranger guessing can't lock the real person out; looser
-    # across all networks, to stop many computers guessing the same account.
-    enforce(request, "login-email-ip", limit=8, window=900, key=f"{email}|{client_ip(request)}", message=slow_down)
-    enforce(request, "login-email", limit=50, window=900, key=email, message=slow_down)
+    limit_password_tries(request, email)
     workspace_slug = payload.workspace_slug.strip().lower() if payload.workspace_slug else None
 
     user = db.find_one("users", {"email": email})

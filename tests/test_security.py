@@ -382,6 +382,23 @@ def test_text_in_emails_cannot_add_headers_or_html(monkeypatch):
 # --- Guessing, flooding and spam --------------------------------------------------------------
 
 
+def test_an_invitation_is_not_a_side_door_for_guessing(client, acme):
+    wid, headers = acme
+    role = next(r["id"] for r in client.get(f"{P}/workspaces/{wid}/roles", headers=headers).json() if r["key"] == "core_member")
+    token = client.post(f"{P}/workspaces/{wid}/invite-links", headers=headers, json={"role_id": role}).json()["token"]
+    owner = client.get(f"{P}/workspaces/{wid}/members", headers=headers).json()["items"][0]["email"]
+
+    def join(ip, i):
+        return client.post(f"{P}/join/{token}/accept", headers={"X-Forwarded-For": ip},
+                           json={"full_name": "Guesser", "email": owner, "password": pw(f"guess{i}")}).status_code
+
+    codes = [join("9.9.9.9", i) for i in range(10)]
+    assert codes[:8] == [401] * 8 and codes[8:] == [429] * 2
+    assert client.post(f"{P}/auth/login", headers={"X-Forwarded-For": "9.9.9.9"},
+                       json={"email": owner, "password": pw("guess")}).status_code == 429  # one shared count
+    assert [join(f"8.8.{i}.1", i) for i in range(60)][-1] == 429  # many computers
+
+
 def test_password_guessing_is_stopped_without_locking_the_owner_out(client, acme, monkeypatch):
     def attempt(ip, password):
         return client.post(f"{P}/auth/login", json={"email": "owner@x.com", "password": password}, headers={"cf-connecting-ip": ip}).status_code
