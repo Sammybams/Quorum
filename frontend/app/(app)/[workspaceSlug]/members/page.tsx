@@ -11,6 +11,9 @@ type Member = {
   email?: string;
   role: string;
   dues_status?: string;
+  role_id: number;
+  can_change_role?: boolean;
+  can_remove?: boolean;
 };
 
 export default async function MembersPage(

@@ -18,8 +18,8 @@ def list_roles(
     ensure_default_roles(db, workspace_id)
     roles = db.find_many("roles", {"workspace_id": workspace_id}, sort=[("created_at", ASC)])
     mine = set(membership.role.permissions)
-    can_invite = "members.invite" in mine
-    return [_role_out(role, can_assign=can_invite and set(role.permissions) <= mine) for role in roles]
+    can_give = bool(mine & {"members.invite", "members.edit"})
+    return [_role_out(role, can_assign=can_give and set(role.permissions) <= mine) for role in roles]
 
 
 @router.post("", response_model=schemas.RoleOut)

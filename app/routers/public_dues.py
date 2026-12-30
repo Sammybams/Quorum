@@ -62,7 +62,7 @@ def start_dues_checkout(
         raise HTTPException(status_code=503, detail=UNAVAILABLE)
 
     user = db.find_one("users", {"email": email})
-    member = db.find_one("workspace_members", {"workspace_id": workspace.id, "user_id": user.id}) if user else None
+    member = db.find_one("workspace_members", {"workspace_id": workspace.id, "user_id": user.id, "status": "active"}) if user else None
     if not member:
         raise HTTPException(
             status_code=404,

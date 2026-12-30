@@ -123,10 +123,15 @@ try {
     await until("document.readyState === 'complete'", url);
     await run(HELPERS);
   };
-  const api = (path, body, method = body ? "POST" : "GET") =>
-    run(`(async () => { const response = await fetch("http://localhost:8012/api/v1${path}", { method: "${method}", credentials: "include",
-      headers: { "Content-Type": "application/json", Authorization: "Bearer " + (window.__token || "") }, body: ${body ? JSON.stringify(JSON.stringify(body)) : "undefined"} });
-      if (!response.ok) throw new Error("${path} " + response.status + " " + await response.text()); return response.json(); })()`);
+  let token = "";
+  // Called from here, not from the page: the app's pages may only talk to their own address.
+  const api = async (path, body, method = body ? "POST" : "GET") => {
+    const response = await fetch(`http://localhost:8012/api/v1${path}`, {
+      method, headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` }, body: body && JSON.stringify(body),
+    });
+    if (!response.ok) throw new Error(`${path} ${response.status} ${await response.text()}`);
+    return response.json();
+  };
 
   await send("Page.enable");
   await send("Emulation.setDeviceMetricsOverride", { width: WIDTH, height: HEIGHT, deviceScaleFactor: 1.5, mobile: false });
@@ -135,9 +140,7 @@ try {
   await run(`window.__find("button|Explore demo").click()`);
   await until(`location.pathname.includes("/dashboard")`, "the dashboard");
 
-  const token = (await api("/auth/demo-login", {})).access_token;
-  const authorize = () => run(`window.__token = ${JSON.stringify(token)}`);
-  await authorize();
+  token = (await api("/auth/demo-login", {})).access_token;
   const workspace = (await api(`/workspaces/slug/${SLUG}`)).id;
   const first = async (path) => {
     const list = await api(`/workspaces/${workspace}/${path}`);
@@ -148,7 +151,6 @@ try {
   let online = false;
   for (const shot of SHOTS.filter(({ name }) => !only.length || only.includes(name))) {
     if (shot.online && !online) {
-      await authorize();
       await api(`/workspaces/${workspace}/payout-account`, { bank_id: 1, account_number: "0123456789", password: "any" }, "PUT").catch((error) => problems.push(error.message));
       online = true;
     }
