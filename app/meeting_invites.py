@@ -181,36 +181,40 @@ def cancel_on_google(db: MongoStore, meeting, user_id: int) -> str | None:
     return None
 
 
-# ---- Quorum's own emails, for workspaces without Google ------------------------------------------
+# ---- Emails for meetings that aren't on Google Calendar ------------------------------------------
 
 
 def tell_by_email(db: MongoStore, meeting, user_id: int, kind: str, *, only: set[int] | None = None) -> str | None:
     """Email invited members ("invite", "update" or "cancel"). Returns a sentence to show if it can't."""
+    from .outbox import has_inbox, why_not  # outbox uses the Google accounts above
+
     sender = db.find_by_id("users", user_id)
-    people = [user.id for user in invited_users(db, meeting) if user.id != user_id and not user.email.endswith(".local") and (only is None or user.id in only)]
+    people = [user.id for user in invited_users(db, meeting) if user.id != user_id and has_inbox(user) and (only is None or user.id in only)]
     if not people:
         return None
-    if not mail.email_configured():
-        return "Saved, but nobody was emailed: Quorum's email isn't available right now. Share the details with people yourself."
-    if not sender or not sender.get("email_verified"):
-        return "Saved, but nobody was emailed. Verify your own email first: check your inbox for the link."
+    reason = why_not(db, meeting.workspace_id, sender)
+    if reason:
+        return f"Saved, but nobody was emailed. {reason}"
     try:
         hit("meeting-email", str(meeting.workspace_id), 30, 86_400)
     except RateLimited:
         return "Saved, but nobody was emailed: this workspace has sent a lot of meeting emails today. Try again tomorrow."
-    run_in_background("meeting_emails", _send_emails, meeting.id, people, kind)
+    run_in_background("meeting_emails", _send_emails, meeting.id, people, kind, user_id)
     return None
 
 
-def _send_emails(meeting_id: int, user_ids: list[int], kind: str) -> None:
+def _send_emails(meeting_id: int, user_ids: list[int], kind: str, sender_user_id: int) -> None:
+    from .outbox import senders_for
+
     db = store
     meeting = db.find_by_id("meetings", meeting_id)
     workspace = db.find_by_id("workspaces", meeting.workspace_id)
     calendar = calendar_file(meeting, cancelled=kind == "cancel")
+    senders = senders_for(db, meeting.workspace_id, db.find_by_id("users", sender_user_id))
     for user in db.find_by_ids("users", user_ids).values():
         mail.send_meeting_email(
             to_email=user.email, full_name=user.full_name, workspace_name=workspace.name, workspace_slug=workspace.slug,
-            meeting=meeting, when=when_text(meeting), kind=kind, calendar=calendar,
+            meeting=meeting, when=when_text(meeting), kind=kind, calendar=calendar, senders=senders,
         )
 
 

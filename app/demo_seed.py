@@ -503,9 +503,16 @@ Ayo Owolabi: Excellent. To close: Tomiwa handles sponsor escalation. Amina owns 
 
     minutes_content = """
 ## Attendance
-- 7 of 7 executive members were present and quorum was confirmed at the start of the session.
+- 7 of 7 invited were present. Quorum of 5 was met.
 
-## Discussion Summary
+## Agenda
+- Sponsorship pipeline
+- Volunteer assignments
+- Welfare logistics
+- Facilities approval
+- Publicity cadence
+
+## Discussion
 - The council reviewed sponsor commitments for Engineering Week and agreed that sponsor follow-up is now a time-sensitive revenue task, not a background item.
 - Volunteer sign-ups are healthy at the top of the funnel, but conversion into actual shift ownership is weak, so the team agreed to move immediately to a rota-driven assignment model.
 - Welfare and media spending were reviewed together to prevent budget spillover between refreshments and printing.
@@ -518,7 +525,7 @@ Ayo Owolabi: Excellent. To close: Tomiwa handles sponsor escalation. Amina owns 
 - Secretary will issue the facilities request letter before close of business tomorrow, and Projects Lead will run the Monday inspection with Welfare present.
 - Publicity Director will publish a master Engineering Week timetable on Monday and maintain daily reminder posts throughout the week.
 
-## Next Steps
+## Next steps
 - Sponsor pipeline status should be reviewed again at the readiness meeting next Tuesday.
 - Volunteer conversion and facilities approvals are the two biggest operational watch-outs before launch.
 """.strip()
@@ -531,6 +538,8 @@ Ayo Owolabi: Excellent. To close: Tomiwa handles sponsor escalation. Amina owns 
         ("Publish master timetable and second volunteer call", memberships[6].id, "2026-05-02", "todo", "medium"),
     ]
 
+    council = [membership.id for membership in memberships[:7]]
+    everyone_came = {"invitee_member_ids": council, "present_member_ids": council, "present_others": [], "attendance_source": "manual"}
     meeting = db.find_one("meetings", {"workspace_id": workspace.id, "title": "Engineering Week Planning Council"})
     if meeting is None:
         meeting = db.insert(
@@ -548,6 +557,7 @@ Ayo Owolabi: Excellent. To close: Tomiwa handles sponsor escalation. Amina owns 
                 "transcript": rich_transcript,
                 "transcript_source": "demo_seed",
                 "attendee_count": 7,
+                **everyone_came,
                 "created_by_user_id": memberships[1].user_id,
             },
         )
@@ -564,6 +574,7 @@ Ayo Owolabi: Excellent. To close: Tomiwa handles sponsor escalation. Amina owns 
                 "transcript": rich_transcript,
                 "transcript_source": "demo_seed",
                 "attendee_count": 7,
+                **everyone_came,
                 "created_by_user_id": memberships[1].user_id,
             }
         )
@@ -574,7 +585,7 @@ Ayo Owolabi: Excellent. To close: Tomiwa handles sponsor escalation. Amina owns 
         "meeting_id": meeting.id,
         "summary": "Council converted Engineering Week planning into concrete ownership across sponsorship, volunteer operations, welfare, facilities approval, and publicity.",
         "content": minutes_content,
-        "attendance_summary": "7 of 7 executive members present.",
+        "attendance_summary": "7 of 7 invited were present. Quorum of 5 was met.",
         "decisions": [
             "Tomiwa Adeyemi to send the revised sponsor pack and escalation tracker by Thursday noon.",
             "Amina Bello to publish the volunteer rota draft on Friday and lock assignments after Sunday's briefing.",
@@ -600,9 +611,11 @@ Ayo Owolabi: Excellent. To close: Tomiwa handles sponsor escalation. Amina owns 
     db.delete_many("tasks", {"workspace_id": workspace.id, "linked_module": "meeting", "linked_id": meeting.id})
 
     for description, assigned_to_member_id, due_date, status, priority in action_specs:
-        db.insert(
+        action_item = db.insert(
             "action_items",
             {
+                "workspace_id": workspace.id,
+                "told_member_id": assigned_to_member_id,
                 "meeting_id": meeting.id,
                 "description": description,
                 "assigned_to_member_id": assigned_to_member_id,
@@ -617,13 +630,14 @@ Ayo Owolabi: Excellent. To close: Tomiwa handles sponsor escalation. Amina owns 
             {
                 "workspace_id": workspace.id,
                 "title": description,
-                "description": "Demo follow-up task extracted from the Engineering Week planning transcript.",
+                "description": "From the meeting: Engineering Week Planning Council",
                 "assigned_to_member_id": assigned_to_member_id,
                 "due_date": due_date,
                 "priority": priority,
                 "status": status,
                 "linked_module": "meeting",
                 "linked_id": meeting.id,
+                "action_item_id": action_item.id,
                 "created_by_user_id": assignee.user_id if assignee else memberships[1].user_id,
                 "generated_by": "claude",
             },

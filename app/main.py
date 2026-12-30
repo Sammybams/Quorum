@@ -27,6 +27,7 @@ from .routers import (  # noqa: E402
     invitations,
     links,
     meetings,
+    notifications,
     members,
     payouts,
     public,
@@ -112,6 +113,7 @@ app.include_router(campaigns.router, prefix=api_prefix)
 app.include_router(links.router, prefix=api_prefix)
 app.include_router(announcements.router, prefix=api_prefix)
 app.include_router(tasks.router, prefix=api_prefix)
+app.include_router(notifications.router, prefix=api_prefix)
 app.include_router(meetings.router, prefix=api_prefix)
 app.include_router(budgets.router, prefix=api_prefix)
 app.include_router(reports.router, prefix=api_prefix)

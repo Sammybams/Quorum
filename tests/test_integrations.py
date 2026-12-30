@@ -24,7 +24,7 @@ def test_integrations(client, monkeypatch):
         return [ff.FirefliesTranscriptSummary(id="t1", title="Exco sync", date=None, duration_minutes=42.0)]
     def fake_fetch(*, api_key, transcript_id):
         ff_calls["fetch_key"] = api_key
-        return ff.FirefliesTranscript(transcript_id=transcript_id, title="Exco sync", transcript_text="Ada: We agreed to hold elections. Tunde will book the hall.", participants=[])
+        return ff.FirefliesTranscript(transcript_id=transcript_id, title="Exco sync", transcript_text="Ada: We agreed to hold elections. Tunde will book the hall.", attended=[], emails={})
     monkeypatch.setattr(integ, "verify_fireflies_key", fake_verify)
     monkeypatch.setattr(integ, "list_fireflies_transcripts", fake_list)
     monkeypatch.setattr(meet, "fetch_fireflies_transcript", fake_fetch)

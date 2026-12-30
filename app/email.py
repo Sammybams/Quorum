@@ -6,6 +6,7 @@ import ssl
 from dataclasses import dataclass
 from email.message import EmailMessage
 from email.utils import formataddr
+from typing import Callable, Sequence
 
 logger = logging.getLogger(__name__)
 
@@ -16,6 +17,17 @@ class EmailResult:
     error: str | None = None
     provider: str | None = None
     sender: str | None = None
+
+
+@dataclass
+class Sender:
+    """Someone's connected Gmail (see outbox.py)."""
+
+    address: str
+    name: str
+    send: Callable[[EmailMessage], object]
+    reply_to: str | None = None
+    stopped: bool = False  # refused by Google, so not worth trying for the rest of a batch
 
 
 def email_configured() -> bool:
@@ -56,30 +68,43 @@ def send_invitation_email(
     token: str,
     note: str | None = None,
     reply_to: str | None = None,
+    senders: Sequence[Sender] = (),
 ) -> EmailResult:
+    def build(from_email: str, from_name: str) -> EmailMessage:
+        return build_invitation_email(
+            to_email=to_email, workspace_name=workspace_name, role_name=role_name, token=token, note=note,
+            reply_to=reply_to, from_email=from_email, from_name=from_name,
+        )
+
+    return _send(build, senders)
+
+
+def _send(build: Callable[[str, str], EmailMessage], senders: Sequence[Sender] = ()) -> EmailResult:
+    """Try each Gmail in turn, then Quorum's own address."""
+    refused = None
+    for sender in senders:
+        if sender.stopped:
+            continue
+        message = build(sender.address, sender.name)
+        if sender.reply_to and "Reply-To" not in message:
+            message["Reply-To"] = sender.reply_to
+        try:
+            sender.send(message)
+            return EmailResult(status="sent", provider="google", sender=sender.address)
+        except Exception as exc:
+            logger.warning("Sending email failed (google): %s", exc)
+            refused = str(exc)[:500]
+            sender.stopped = getattr(exc, "status", None) in {401, 403, 429}
+
     if not email_configured():
-        return EmailResult(status="not_configured", provider="smtp")
-
+        return EmailResult(status="failed" if refused else "not_configured", error=refused, provider="google" if refused else "smtp")
     from_email = os.getenv("SMTP_FROM_EMAIL", "")
-    from_name = os.getenv("SMTP_FROM_NAME", "Quorum")
-    message = build_invitation_email(
-        to_email=to_email,
-        workspace_name=workspace_name,
-        role_name=role_name,
-        token=token,
-        note=note,
-        reply_to=reply_to,
-        from_email=from_email,
-        from_name=from_name,
-    )
-
     try:
-        _deliver(message)
+        _deliver(build(from_email, os.getenv("SMTP_FROM_NAME", "Quorum")))
     except Exception as exc:  # SMTP providers raise several different exception types.
         logger.error("Sending email failed (smtp): %s", exc, exc_info=True)
         return EmailResult(status="failed", error=str(exc), provider="smtp", sender=from_email)
-
-    return EmailResult(status="sent", provider="smtp", sender=from_email)
+    return EmailResult(status="sent", error=refused, provider="smtp_fallback" if refused else "smtp", sender=from_email)
 
 
 def build_invitation_email(
@@ -190,11 +215,9 @@ MEETING_EMAILS = {
 
 
 def send_meeting_email(
-    *, to_email: str, full_name: str, workspace_name: str, workspace_slug: str, meeting, when: str, kind: str, calendar: str
+    *, to_email: str, full_name: str, workspace_name: str, workspace_slug: str, meeting, when: str, kind: str, calendar: str,
+    senders: Sequence[Sender] = (),
 ) -> EmailResult:
-    if not email_configured():
-        return EmailResult(status="not_configured")
-
     label, opening = MEETING_EMAILS[kind]
     where = meeting.get("venue") or ("Online" if meeting.get("virtual_link") else "")
     link = f"Join online: {meeting.virtual_link}" if meeting.get("virtual_link") and kind != "cancel" else ""
@@ -206,6 +229,24 @@ def send_meeting_email(
         action_url=f"{_frontend_url()}/{workspace_slug}/meetings/{meeting.id}",
         footer=" ".join(filter(None, [link, f"Sent by {workspace_name} on Quorum."])),
         calendar=calendar,
+        senders=senders,
+    )
+
+
+def send_task_email(
+    *, to_email: str, full_name: str, giver: str, workspace_name: str, workspace_slug: str, tasks: list[str], source: str,
+    senders: Sequence[Sender] = (),
+) -> EmailResult:
+    what = "a task" if len(tasks) == 1 else f"{len(tasks)} tasks"
+    return _send_simple_email(
+        to_email=to_email,
+        subject=f"{giver} gave you {what}{source}",
+        intro=f"Hi {full_name}, {giver} gave you {what}{source}:",
+        points=tasks,
+        action_label="See your tasks",
+        action_url=f"{_frontend_url()}/{workspace_slug}/tasks",
+        footer=f"Sent by {workspace_name} on Quorum.",
+        senders=senders,
     )
 
 
@@ -218,15 +259,25 @@ def _send_simple_email(
     action_url: str,
     footer: str,
     calendar: str | None = None,
+    points: Sequence[str] = (),
+    senders: Sequence[Sender] = (),
 ) -> EmailResult:
-    from_email = os.getenv("SMTP_FROM_EMAIL", "")
-    from_name = os.getenv("SMTP_FROM_NAME", "Quorum")
+    def build(from_email: str, from_name: str) -> EmailMessage:
+        return _simple_message(from_email, from_name, to_email, subject, intro, points, action_label, action_url, footer, calendar)
 
+    return _send(build, senders)
+
+
+def _simple_message(
+    from_email: str, from_name: str, to_email: str, subject: str, intro: str, points: Sequence[str],
+    action_label: str, action_url: str, footer: str, calendar: str | None,
+) -> EmailMessage:
+    list_html = "".join(f"<li>{html.escape(point)}</li>" for point in points)
     message = EmailMessage()
     message["Subject"] = _one_line(subject)
     message["From"] = formataddr((_one_line(from_name), from_email))
     message["To"] = to_email
-    message.set_content("\n".join([intro, "", action_url, "", footer]))
+    message.set_content("\n".join([intro, "", *(f"- {_one_line(point)}" for point in points), *([""] if points else []), action_url, "", footer]))
     message.add_alternative(
         f"""
         <!doctype html>
@@ -239,6 +290,7 @@ def _send_simple_email(
                     <tr>
                       <td>
                         <p style="margin:0 0 18px;font-size:15px;line-height:1.6;color:#475569;">{html.escape(intro)}</p>
+                        {f'<ul style="margin:0 0 18px;padding-left:20px;font-size:15px;line-height:1.6;color:#0f172a;">{list_html}</ul>' if list_html else ""}
                         <a href="{html.escape(action_url)}" style="display:inline-block;background:#1b5ef7;color:#ffffff;text-decoration:none;border-radius:8px;padding:12px 18px;font-weight:600;font-size:14px;">{html.escape(action_label)}</a>
                         <p style="margin:24px 0 0;font-size:12px;line-height:1.5;color:#94a3b8;">{html.escape(footer)}<br>{html.escape(action_url)}</p>
                       </td>
@@ -255,14 +307,7 @@ def _send_simple_email(
 
     if calendar:
         message.add_attachment(calendar, subtype="calendar", filename="meeting.ics")
-
-    try:
-        _deliver(message)
-    except Exception as exc:
-        logger.error("Sending email failed: %s", exc, exc_info=True)
-        return EmailResult(status="failed", error=str(exc))
-
-    return EmailResult(status="sent")
+    return message
 
 
 def send_announcement_email(
@@ -272,10 +317,8 @@ def send_announcement_email(
     workspace_name: str,
     title: str,
     body: str,
+    senders: Sequence[Sender] = (),
 ) -> EmailResult:
-    if not email_configured():
-        return EmailResult(status="not_configured")
-
     return _send_simple_email(
         to_email=to_email,
         subject=f"{workspace_name}: {title}",
@@ -283,6 +326,7 @@ def send_announcement_email(
         action_label="Open Quorum",
         action_url=_frontend_url(),
         footer=body[:400],
+        senders=senders,
     )
 
 

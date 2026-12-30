@@ -14,7 +14,6 @@ from urllib.request import Request, urlopen
 
 from dotenv import load_dotenv
 
-from ..email import EmailResult, build_invitation_email
 from ..utils.secret_box import decrypt_secret, encrypt_secret
 
 logger = logging.getLogger(__name__)
@@ -39,10 +38,6 @@ GOOGLE_SCOPES = [
     GOOGLE_GMAIL_SEND_SCOPE,
     GOOGLE_CALENDAR_EVENTS_SCOPE,
 ]
-
-
-# Someone connecting their own account to schedule meetings isn't asked to let Quorum send email as them.
-OWN_ACCOUNT_SCOPES = [scope for scope in GOOGLE_SCOPES if scope != GOOGLE_GMAIL_SEND_SCOPE]
 
 
 class GoogleIntegrationError(RuntimeError):
@@ -175,6 +170,25 @@ def latest_transcript_for_conference(*, access_token: str, conference_record_nam
     transcripts = data.get("transcripts") or []
     file_ready = [item for item in transcripts if item.get("state") == "FILE_GENERATED"]
     return (file_ready or transcripts or [None])[0]
+
+
+def conference_participants(*, access_token: str, conference_record_name: str) -> list[str]:
+    """The names of everyone who joined the call. Google gives names, not email addresses."""
+    names, page = [], ""
+    for _ in range(10):
+        query = urlencode({"pageSize": 250, **({"pageToken": page} if page else {})})
+        data = _google_request(
+            f"https://meet.googleapis.com/v2/{conference_record_name}/participants?{query}", headers={"Authorization": f"Bearer {access_token}"}
+        )
+        for person in data.get("participants") or []:
+            # People who rang in by phone only show part of a number.
+            who = person.get("signedinUser") or person.get("anonymousUser") or {}
+            if who.get("displayName"):
+                names.append(who["displayName"])
+        page = data.get("nextPageToken") or ""
+        if not page:
+            break
+    return list(dict.fromkeys(names))
 
 
 def google_doc_text(*, access_token: str, document_id: str) -> str:
@@ -378,40 +392,6 @@ def gmail_send_available(integration) -> bool:
     if not integration or integration.get("status") != "connected":
         return False
     return GOOGLE_GMAIL_SEND_SCOPE in google_scope_set(integration.get("scope"))
-
-
-def send_gmail_invitation(
-    *,
-    access_token: str,
-    connected_email: str,
-    sender_name: str,
-    to_email: str,
-    workspace_name: str,
-    role_name: str,
-    token: str,
-    note: str | None = None,
-    reply_to: str | None = None,
-) -> EmailResult:
-    if not connected_email:
-        return EmailResult(status="failed", error="Connected Google account email was not available.", provider="google")
-
-    message = build_invitation_email(
-        to_email=to_email,
-        workspace_name=workspace_name,
-        role_name=role_name,
-        token=token,
-        note=note,
-        reply_to=reply_to,
-        from_email=connected_email,
-        from_name=sender_name,
-    )
-
-    try:
-        send_gmail_message(access_token=access_token, message=message)
-    except GoogleIntegrationError as exc:
-        return EmailResult(status="failed", error=str(exc)[:500], provider="google", sender=connected_email)
-
-    return EmailResult(status="sent", provider="google", sender=connected_email)
 
 
 def send_gmail_message(*, access_token: str, message: EmailMessage) -> dict:

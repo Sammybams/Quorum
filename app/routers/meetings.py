@@ -1,22 +1,27 @@
 from datetime import datetime, timedelta
 from typing import Literal
 
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from pymongo.errors import DuplicateKeyError
+from starlette.concurrency import run_in_threadpool
 
 from .. import schemas
+from ..attendance import attendance_line, fill_in_minutes, match_people, names_present, section_in, set_present, speakers_in
 from ..database import ASC, DESC, MongoStore, get_db, store
 from ..jobs import INTERRUPTED_MESSAGE, is_stale, new_job_id, run_in_background
 from ..meeting_invites import (
-    SHOWN_TO_GUESTS, account_for, add_to_google, cancel_on_google, invited_users, is_over, tell_by_email, token_for, update_on_google,
+    SHOWN_TO_GUESTS, account_for, add_to_google, cancel_on_google, invited_users, is_over, tell_by_email, token_for, update_on_google, when_text,
 )
 from ..pagination import PageParams, page_params
 from ..rbac import require_member_id, require_workspace_permission
 from ..services.ai import MAX_TRANSCRIPT_CHARS, AIError, ai_block_message, ai_configured, generate_meeting_minutes, usage_logger
 from ..services.fireflies import FirefliesError, fetch_fireflies_transcript
+from ..task_notices import tell_assignees
+from ..transcript_files import MAX_FILE_BYTES, TranscriptFileError, read_transcript_file
 from .integrations import fireflies_api_key
 from ..services.google import (
     GoogleIntegrationError,
+    conference_participants,
     create_google_meet_space,
     google_doc_text,
     latest_conference_record_for_space,
@@ -90,6 +95,10 @@ def _detail_out(db: MongoStore, meeting, membership, minutes=None) -> schemas.Me
         action_items=[_action_item_out(db, item) for item in action_items],
         invite_members=bool(meeting.get("invite_members")),
         invitees=_invitees(db, meeting),
+        present=_people(db, meeting.workspace_id, meeting.present_member_ids) if may_read and meeting.get("present_member_ids") is not None else None,
+        present_others=(meeting.get("present_others") or []) if may_read else [],
+        attendance_source=meeting.get("attendance_source"),
+        attendance_line=attendance_line(db, meeting) if may_read else None,
         guest_emails=guests if can_manage else [],
         guest_count=len(guests),
         on_google=bool(meeting.get("google_event_id")),
@@ -102,7 +111,11 @@ def _invitees(db: MongoStore, meeting) -> list[schemas.InviteeOut]:
     """The people picked by name. When every member is invited, saying so is enough."""
     if meeting.get("invite_members") or not meeting.get("invitee_member_ids"):
         return []
-    query = {"workspace_id": meeting.workspace_id, "id": {"$in": meeting.invitee_member_ids}, "status": "active"}
+    return _people(db, meeting.workspace_id, meeting.invitee_member_ids, only_active=True)
+
+
+def _people(db: MongoStore, workspace_id: int, member_ids: list[int], *, only_active: bool = False) -> list[schemas.InviteeOut]:
+    query = {"workspace_id": workspace_id, "id": {"$in": member_ids}, **({"status": "active"} if only_active else {})}
     memberships = db.find_many("workspace_members", query)
     users = db.find_by_ids("users", (member.user_id for member in memberships))
     people = [schemas.InviteeOut(member_id=m.id, name=users[m.user_id].full_name) for m in memberships if m.user_id in users]
@@ -164,10 +177,12 @@ def _meeting_or_404(db: MongoStore, workspace_id: int, meeting_id: int):
 
 def _member_roster(db: MongoStore, workspace_id: int) -> list[dict]:
     members = db.find_many("workspace_members", {"workspace_id": workspace_id, "status": "active"})
+    users = db.find_by_ids("users", (member.user_id for member in members))
+    roles = db.find_by_ids("roles", (member.role_id for member in members))
     roster = []
     for member in members:
-        user = db.find_by_id("users", member.user_id)
-        role = db.find_by_id("roles", member.role_id)
+        user = users.get(member.user_id)
+        role = roles.get(member.role_id)
         if not user:
             continue
         roster.append(
@@ -205,6 +220,7 @@ def _create_action_item_and_task(
     due_date: str | None,
     priority: str = "medium",
     generated_by: str = "manual",
+    meeting_title: str = "",
 ):
     action_item = db.insert(
         "action_items",
@@ -223,7 +239,8 @@ def _create_action_item_and_task(
         {
             "workspace_id": workspace_id,
             "title": description.strip(),
-            "description": f"Action item from meeting #{meeting_id}",
+            "description": f"From the meeting: {meeting_title}",
+            "action_item_id": action_item.id,
             "assigned_to_member_id": assigned_to_member_id,
             "due_date": due_date,
             "priority": priority,
@@ -237,15 +254,36 @@ def _create_action_item_and_task(
     return action_item
 
 
-def _fallback_minutes(minutes, transcript: str, error_message: str | None = None):
-    summary = transcript.strip().split(".")[0][:240]
-    minutes["summary"] = summary
-    minutes["content"] = transcript.strip()
-    minutes["attendance_summary"] = None
-    minutes["decisions"] = []
-    minutes["ai_status"] = "manual_draft" if not error_message else "generation_failed"
-    minutes["generated_by_model"] = None
-    minutes["generated_at"] = datetime.utcnow() if not error_message else None
+def _tell_new_owners(db: MongoStore, meeting, actor_user_id: int) -> None:
+    """Tell people about their action items once the minutes are out, and once only."""
+    minutes = db.find_one("meeting_minutes", {"meeting_id": meeting.id})
+    if _minutes_state(minutes) != "published":
+        return
+    waiting = [
+        item for item in db.find_many("action_items", {"meeting_id": meeting.id, "status": {"$nin": ["done", "completed", "cancelled"]}})
+        if item.get("assigned_to_member_id") and item.get("told_member_id") != item.assigned_to_member_id
+    ]
+    if not waiting:
+        return
+    for item in waiting:
+        db.update_one("action_items", {"id": item.id}, {"told_member_id": item.assigned_to_member_id})
+        item["title"] = item.description
+    tell_assignees(db, meeting.workspace_id, actor_user_id, waiting, meeting_title=meeting.title)
+
+
+def _task_for(db: MongoStore, item):
+    """The task made for an action item. Older ones weren't linked, so match those by their words."""
+    task = db.find_one("tasks", {"workspace_id": item.workspace_id, "action_item_id": item.id})
+    same = {"workspace_id": item.workspace_id, "linked_module": "meeting", "linked_id": item.meeting_id, "title": item.description}
+    return task or db.find_one("tasks", {**same, "action_item_id": None})
+
+
+def _without_ai(minutes, error_message: str | None = None):
+    """AI didn't write anything: say so, and leave whatever was already written exactly as it was."""
+    if minutes.get("published_at") and (minutes.get("summary") or minutes.get("content")):
+        minutes["ai_status"] = "published"
+    else:
+        minutes["ai_status"] = "generation_failed" if error_message else "manual_draft"
     minutes["generation_error"] = error_message
     minutes["generation_job"] = None
     minutes["updated_at"] = datetime.utcnow()
@@ -259,24 +297,24 @@ def _generate_minutes_for_meeting(db: MongoStore, meeting, minutes, user_id: int
     """
     transcript = (meeting.get("transcript") or "").strip()
     if not transcript:
-        raise HTTPException(status_code=400, detail="Upload a transcript before generating minutes")
+        raise HTTPException(status_code=400, detail="Add the transcript first.")
 
     if minutes.get("ai_status") == "generating" and not restart and not is_stale(minutes.get("generation_started_at")):
         return minutes  # already being drafted; don't start (and pay for) a second run
 
     if not ai_configured("meeting_minutes"):
-        minutes = _fallback_minutes(minutes, transcript)
+        minutes = _without_ai(minutes)
         return db.save("meeting_minutes", minutes)
 
     if len(transcript) > MAX_TRANSCRIPT_CHARS:
         limited = (
             f"This transcript is too long for AI drafting ({len(transcript):,} characters; the limit is "
-            f"{MAX_TRANSCRIPT_CHARS:,}). It's kept below as a draft you can edit."
+            f"{MAX_TRANSCRIPT_CHARS:,}). Write the minutes yourself, or upload a shorter part."
         )
     else:
         limited = ai_block_message(db, meeting.workspace_id, user_id, "meeting_minutes")
     if limited:
-        minutes = _fallback_minutes(minutes, transcript, limited)
+        minutes = _without_ai(minutes, limited)
         return db.save("meeting_minutes", minutes)
 
     job_id = new_job_id()
@@ -288,6 +326,15 @@ def _generate_minutes_for_meeting(db: MongoStore, meeting, minutes, user_id: int
     db.save("meeting_minutes", minutes)
     run_in_background("meeting_minutes", _draft_minutes_job, meeting.id, job_id, user_id)
     return db.find_one("meeting_minutes", {"meeting_id": meeting.id})
+
+
+def _note_who_was_there(db: MongoStore, meeting, names: list[str], source: str, emails: dict[str, str] | None = None) -> None:
+    """Fill in attendance from a call or transcript, unless someone has already set it by hand."""
+    if meeting.get("attendance_source") == "manual":
+        return
+    members, others = match_people(_member_roster(db, meeting.workspace_id), names, emails)
+    if members or others:
+        set_present(db, meeting, members, others, source)
 
 
 def _draft_minutes_job(meeting_id: int, job_id: str, user_id: int | None) -> None:
@@ -303,14 +350,16 @@ def _draft_minutes_job(meeting_id: int, job_id: str, user_id: int | None) -> Non
             transcript=transcript,
             meeting_title=meeting.title,
             agenda=meeting.get("agenda", []),
-            member_roster=_member_roster(db, meeting.workspace_id),
+            member_roster=[{key: person[key] for key in ("id", "name", "role")} for person in _member_roster(db, meeting.workspace_id)],
+            meeting_date=when_text(meeting),
+            attendance=attendance_line(db, meeting),
+            present=names_present(db, meeting) if attendance_line(db, meeting) else None,
             log_usage=usage_logger(db, meeting.workspace_id, user_id),
         )
     except AIError as exc:
         minutes = db.find_one("meeting_minutes", {"meeting_id": meeting_id})
         if minutes and minutes.get("generation_job") == job_id:
-            minutes = _fallback_minutes(minutes, transcript, exc.public_message)
-            minutes["generation_job"] = None
+            minutes = _without_ai(minutes, exc.public_message)
             db.save("meeting_minutes", minutes)
         return
 
@@ -331,6 +380,7 @@ def _draft_minutes_job(meeting_id: int, job_id: str, user_id: int | None) -> Non
             due_date=item.due_date,
             priority=item.priority,
             generated_by="ai",
+            meeting_title=meeting.title,
         )
 
     minutes = db.find_one("meeting_minutes", {"meeting_id": meeting_id})
@@ -339,11 +389,15 @@ def _draft_minutes_job(meeting_id: int, job_id: str, user_id: int | None) -> Non
     minutes["summary"] = draft.summary
     minutes["content"] = draft.content
     minutes["attendance_summary"] = draft.attendance_summary
+    minutes["attendance_typed"] = False
+    minutes["attendance_section"] = section_in(draft.content)
+    fill_in_minutes(db, db.find_by_id("meetings", meeting_id), minutes)  # the real count, when we know who was there
     minutes["decisions"] = draft.decisions
     minutes["ai_status"] = "generated"
     minutes["generated_by_model"] = draft.model
     minutes["generated_by_provider"] = draft.provider
     minutes["generated_at"] = datetime.utcnow()
+    minutes["published_at"] = minutes["published_by_user_id"] = None  # a new draft is checked again before people see it
     minutes["generation_error"] = None
     minutes["generation_job"] = None
     minutes["updated_at"] = datetime.utcnow()
@@ -526,9 +580,46 @@ def upload_transcript(
     meeting["transcript_source"] = "manual"
     meeting["status"] = "completed"
     db.save("meetings", meeting)
+    _note_who_was_there(db, meeting, speakers_in(meeting.transcript), "transcript")
 
-    minutes = _generate_minutes_for_meeting(db, meeting, _minutes_record(db, meeting.id), membership.user_id)
+    minutes = _minutes_record(db, meeting.id)
+    if payload.draft:
+        minutes = _generate_minutes_for_meeting(db, meeting, minutes, membership.user_id)
     return _detail_out(db, meeting, membership, minutes)
+
+
+@router.post("/{meeting_id}/transcript-file", response_model=schemas.TranscriptFileOut)
+async def read_file(
+    workspace_id: int,
+    meeting_id: int,
+    request: Request,
+    kind: str = Query(max_length=8, description="The file's ending: docx, pdf, txt, md, vtt or srt."),
+    db: MongoStore = Depends(get_db),
+    _membership=Depends(require_workspace_permission("meetings.manage")),
+):
+    """Read the words out of a file, for the person to check before saving. The file itself isn't kept."""
+    _meeting_or_404(db, workspace_id, meeting_id)
+    data = await request.body()
+    try:
+        return schemas.TranscriptFileOut(text=await run_in_threadpool(read_transcript_file, kind.lower(), data))
+    except TranscriptFileError as exc:
+        raise HTTPException(status_code=413 if len(data) > MAX_FILE_BYTES else 400, detail=str(exc)) from exc
+
+
+@router.put("/{meeting_id}/attendance", response_model=schemas.MeetingDetailOut)
+def record_attendance(
+    workspace_id: int,
+    meeting_id: int,
+    payload: schemas.AttendanceUpdate,
+    db: MongoStore = Depends(get_db),
+    membership=Depends(require_workspace_permission("meetings.manage")),
+):
+    meeting = _meeting_or_404(db, workspace_id, meeting_id)
+    already = set(meeting.get("present_member_ids") or [])  # someone who has since left still counts as having been there
+    query = {"workspace_id": workspace_id, "id": {"$in": payload.member_ids}}
+    members = [member.id for member in db.find_many("workspace_members", query) if member.status == "active" or member.id in already]
+    set_present(db, meeting, sorted(members), list(dict.fromkeys(name for name in payload.others if name)), "manual")
+    return _detail_out(db, meeting, membership)
 
 
 @router.post("/{meeting_id}/generate-minutes", response_model=schemas.MeetingDetailOut)
@@ -552,9 +643,12 @@ def update_minutes(
     db: MongoStore = Depends(get_db),
     _membership=Depends(require_workspace_permission("meetings.manage")),
 ):
-    _meeting_or_404(db, workspace_id, meeting_id)
+    meeting = _meeting_or_404(db, workspace_id, meeting_id)
     minutes = _minutes_record(db, meeting_id)
-    minutes.update(payload.model_dump(exclude_unset=True))
+    changes = payload.model_dump(exclude_unset=True)
+    if "attendance_summary" in changes and (changes["attendance_summary"] or None) != (minutes.get("attendance_summary") or attendance_line(db, meeting)):
+        minutes["attendance_typed"] = bool(changes["attendance_summary"])
+    minutes.update(changes)
     minutes["generation_error"] = None  # a person has taken over from the failed draft
     minutes["updated_at"] = datetime.utcnow()
     minutes = db.save("meeting_minutes", minutes)
@@ -568,7 +662,7 @@ def publish_minutes(
     db: MongoStore = Depends(get_db),
     membership=Depends(require_workspace_permission("meetings.publish_minutes")),
 ):
-    _meeting_or_404(db, workspace_id, meeting_id)
+    meeting = _meeting_or_404(db, workspace_id, meeting_id)
     minutes = db.find_one("meeting_minutes", {"meeting_id": meeting_id})
     if _minutes_state(minutes) == "none":
         raise HTTPException(status_code=400, detail="Write the minutes before publishing them.")
@@ -579,6 +673,7 @@ def publish_minutes(
     minutes["ai_status"] = "published"
     minutes["updated_at"] = datetime.utcnow()
     minutes = db.save("meeting_minutes", minutes)
+    _tell_new_owners(db, meeting, membership.user_id)
     return _minutes_out(minutes)
 
 
@@ -590,7 +685,7 @@ def create_action_item(
     db: MongoStore = Depends(get_db),
     membership=Depends(require_workspace_permission("meetings.manage")),
 ):
-    _meeting_or_404(db, workspace_id, meeting_id)
+    meeting = _meeting_or_404(db, workspace_id, meeting_id)
     require_member_id(db, workspace_id, payload.assigned_to_member_id)
     item = _create_action_item_and_task(
         db,
@@ -601,8 +696,60 @@ def create_action_item(
         assigned_to_member_id=payload.assigned_to_member_id,
         due_date=payload.due_date,
         generated_by="manual",
+        meeting_title=meeting.title,
     )
+    _tell_new_owners(db, meeting, membership.user_id)
     return _action_item_out(db, item)
+
+
+def _action_item_or_404(db: MongoStore, workspace_id: int, meeting_id: int, item_id: int):
+    item = db.find_one("action_items", {"id": item_id, "meeting_id": meeting_id})  # the caller's workspace, checked with its meeting
+    if not item:
+        raise HTTPException(status_code=404, detail="That action item is no longer there.")
+    item["workspace_id"] = workspace_id  # the demo's samples were made without one
+    return item
+
+
+@router.patch("/{meeting_id}/action-items/{item_id}", response_model=schemas.ActionItemOut)
+def update_action_item(
+    workspace_id: int,
+    meeting_id: int,
+    item_id: int,
+    payload: schemas.ActionItemUpdate,
+    db: MongoStore = Depends(get_db),
+    membership=Depends(require_workspace_permission("meetings.manage")),
+):
+    meeting = _meeting_or_404(db, workspace_id, meeting_id)
+    item = _action_item_or_404(db, workspace_id, meeting_id, item_id)
+    require_member_id(db, workspace_id, payload.assigned_to_member_id, current=item.get("assigned_to_member_id"))
+    task = _task_for(db, item)
+    item.update(payload.model_dump(exclude_unset=True))
+    item = db.save("action_items", item)
+    if task:
+        db.update_one("tasks", {"id": task.id}, {
+            "title": item.description, "assigned_to_member_id": item.get("assigned_to_member_id"), "due_date": item.get("due_date"),
+            "action_item_id": item.id,
+        })
+    _tell_new_owners(db, meeting, membership.user_id)
+    return _action_item_out(db, item)
+
+
+@router.delete("/{meeting_id}/action-items/{item_id}", response_model=schemas.AuthStatusResponse)
+def remove_action_item(
+    workspace_id: int,
+    meeting_id: int,
+    item_id: int,
+    db: MongoStore = Depends(get_db),
+    _membership=Depends(require_workspace_permission("meetings.manage")),
+):
+    """Take an action item off the meeting, along with the task it made."""
+    _meeting_or_404(db, workspace_id, meeting_id)
+    item = _action_item_or_404(db, workspace_id, meeting_id, item_id)
+    task = _task_for(db, item)
+    if task:
+        db.delete_one("tasks", {"id": task.id})
+    db.delete_one("action_items", {"id": item.id})
+    return schemas.AuthStatusResponse(message="Removed.")
 
 
 @router.post("/{meeting_id}/google-meet", response_model=schemas.MeetingOut)
@@ -656,6 +803,10 @@ def sync_google_transcript(
         if not document_id:
             raise HTTPException(status_code=400, detail="Google's transcript for this meeting couldn't be opened.")
         transcript_text = google_doc_text(access_token=access_token, document_id=document_id)
+        try:
+            joined = conference_participants(access_token=access_token, conference_record_name=record["name"])
+        except GoogleIntegrationError:
+            joined = []  # the transcript is still worth having; who spoke is the next best thing
     except GoogleIntegrationError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
@@ -664,6 +815,7 @@ def sync_google_transcript(
     meeting["status"] = "completed"
     meeting["google_conference_record"] = record["name"]
     db.save("meetings", meeting)
+    _note_who_was_there(db, meeting, joined or speakers_in(transcript_text), "google_meet" if joined else "transcript")
     minutes = _generate_minutes_for_meeting(db, meeting, _minutes_record(db, meeting.id), membership.user_id)
     return _detail_out(db, meeting, membership, minutes)
 
@@ -692,5 +844,6 @@ def import_fireflies_transcript(
     if transcript.title and not meeting.get("title"):
         meeting["title"] = transcript.title
     db.save("meetings", meeting)
+    _note_who_was_there(db, meeting, transcript.attended, "fireflies", transcript.emails)
     minutes = _generate_minutes_for_meeting(db, meeting, _minutes_record(db, meeting.id), membership.user_id)
     return _detail_out(db, meeting, membership, minutes)

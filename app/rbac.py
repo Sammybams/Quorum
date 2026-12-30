@@ -214,6 +214,21 @@ def authorize_workspace_member(
     return membership
 
 
+# What someone can do that sends messages to people. Any one of these lets them connect their own Google account,
+# so those messages come from them.
+SENDS_AS_THEMSELVES = ("meetings.manage", "tasks.assign", "announcements.publish", "members.invite")
+
+
+def require_can_send_as_themselves(
+    workspace_id: int, user: models.User = Depends(get_current_user), db: MongoStore = Depends(get_db)
+) -> models.WorkspaceMember:
+    membership = active_membership(db, user, workspace_id)
+    membership.role = db.find_by_id("roles", membership.role_id)
+    if not membership.role or not set(SENDS_AS_THEMSELVES) & set(membership.role.permissions):
+        raise HTTPException(status_code=403, detail="Insufficient permission")
+    return membership
+
+
 def require_workspace_permission(permission: str):
     def dependency(
         request: Request,

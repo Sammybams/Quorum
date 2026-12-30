@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import re
 import socket
 from dataclasses import dataclass
 from datetime import datetime, timezone
@@ -35,7 +36,8 @@ class FirefliesTranscript:
     transcript_id: str
     title: str | None
     transcript_text: str
-    participants: list[str]
+    attended: list[str]  # names from the call itself; empty when Fireflies didn't note who joined
+    emails: dict[str, str]  # name -> email, for the people it knows
 
 
 def _graphql(api_key: str, query: str, variables: dict | None = None, timeout: int = 30) -> dict:
@@ -105,7 +107,6 @@ def fetch_fireflies_transcript(*, api_key: str, transcript_id: str) -> Fireflies
         id
         title
         sentences { text speaker_name }
-        participants
       }
     }
     """
@@ -113,12 +114,14 @@ def fetch_fireflies_transcript(*, api_key: str, transcript_id: str) -> Fireflies
     if not transcript:
         raise FirefliesError("Transcript not found in this Fireflies account.")
 
+    speakers = []
     lines = []
     for sentence in transcript.get("sentences") or []:
         text = (sentence.get("text") or "").strip()
         if not text:
             continue
         speaker = (sentence.get("speaker_name") or "").strip()
+        speakers.append(speaker)
         lines.append(f"{speaker}: {text}" if speaker else text)
     transcript_text = "\n".join(lines).strip()
     if not transcript_text:
@@ -128,5 +131,30 @@ def fetch_fireflies_transcript(*, api_key: str, transcript_id: str) -> Fireflies
         transcript_id=str(transcript.get("id") or transcript_id),
         title=transcript.get("title"),
         transcript_text=transcript_text,
-        participants=[participant for participant in transcript.get("participants") or [] if participant],
+        **_who_joined(api_key, transcript_id, speakers),
     )
+
+
+def _who_joined(api_key: str, transcript_id: str, speakers: list[str]) -> dict:
+    """Everyone who joined, spoke or not. The transcript is still worth having if this part fails."""
+    query = """
+    query WhoJoined($transcriptId: String!) {
+      transcript(id: $transcriptId) {
+        meeting_attendance { name }
+        meeting_attendees { displayName name email }
+      }
+    }
+    """
+    try:
+        found = _graphql(api_key, query, {"transcriptId": transcript_id}).get("transcript") or {}
+    except (FirefliesError, ValueError):
+        found = {}
+    joined = [(person.get("name") or "").strip() for person in found.get("meeting_attendance") or []]
+    emails = {
+        name: person["email"]
+        for person in found.get("meeting_attendees") or [] if person.get("email")
+        for name in (person.get("displayName"), person.get("name")) if name
+    }
+    generic = re.compile(r"(speaker|unknown)\b.*|.*notetaker.*|fireflies.*|fred", re.IGNORECASE)
+    attended = [name for name in dict.fromkeys([*joined, *speakers]) if name and not generic.fullmatch(name)]
+    return {"attended": attended, "emails": emails}
