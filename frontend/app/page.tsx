@@ -2,6 +2,7 @@ import Link from "next/link";
 
 import BrandWordmark from "@/components/brand-wordmark";
 import ThemeToggle from "@/components/theme-toggle";
+import { SUPPORT_EMAIL } from "@/lib/support";
 
 const valueCards = [
   {
@@ -10,11 +11,11 @@ const valueCards = [
   },
   {
     title: "Member clarity",
-    text: "Give members a clean view of dues, notices, RSVP links, and fundraising progress.",
+    text: "Give members one public page for notices, events, RSVP links, and fundraising progress.",
   },
   {
     title: "Finance control",
-    text: "Track dues, campaign inflows, budgets, receipts, and reporting without spreadsheet drift.",
+    text: "Track dues, campaign inflows, budgets, and reporting without spreadsheet drift.",
   },
   {
     title: "AI assistance",
@@ -22,52 +23,16 @@ const valueCards = [
   },
 ];
 
-const pricingPlans = [
-  {
-    name: "Starter",
-    accent: "neutral",
-    price: "Free",
-    cadence: "forever",
-    seats: "Up to 3 admin seats",
-    ai: "20 AI receipt verifications/month",
-    features: [
-      "Member registry",
-      "Dues tracker with receipt upload",
-      "Event creator with shareable links",
-      "Announcements board",
-      "1 active fundraising campaign",
-    ],
-  },
-  {
-    name: "Growth",
-    accent: "blue",
-    price: "₦8,000",
-    cadence: "/month · ₦86,400/year",
-    seats: "Up to 10 admin seats",
-    ai: "100 AI verifications/month + minutes assistant",
-    features: [
-      "Everything in Starter",
-      "Meetings module (agenda, quorum, minutes)",
-      "Budget planner",
-      "Events analytics dashboard",
-      "Short link click analytics",
-    ],
-  },
-  {
-    name: "Pro",
-    accent: "violet",
-    price: "₦20,000",
-    cadence: "/month · ₦216,000/year",
-    seats: "Up to 25 admin seats",
-    ai: "500 AI verifications/month + analytics reports",
-    features: [
-      "Everything in Growth",
-      "Custom domain for portal page",
-      "White-label branding",
-      "AI-generated analytics reports",
-      "Custom role builder",
-    ],
-  },
+// Only list what exists today. Paid plans go here once workspaces can subscribe to them.
+const earlyAccessFeatures = [
+  "Member records, invitations, and custom roles",
+  "Dues tracking and payment records",
+  "Events with shareable RSVP links",
+  "Meetings, agendas, and minutes",
+  "Budgets and fundraising campaigns",
+  "Announcements and a public portal page",
+  "Short links with click analytics",
+  "A monthly allowance of AI-drafted minutes and reports",
 ];
 
 const workflowCards = [
@@ -77,7 +42,7 @@ const workflowCards = [
     stats: [
       { label: "Raised", value: "₦742k" },
       { label: "Goal", value: "₦1.2m" },
-      { label: "Sponsors", value: "48" },
+      { label: "Contributors", value: "48" },
     ],
     items: ["Track streams and donation links", "Review contribution ledger", "Monitor campaign pace in real time"],
   },
@@ -89,7 +54,7 @@ const workflowCards = [
       { label: "Attendees", value: "14" },
       { label: "Actions", value: "6" },
     ],
-    items: ["Create agenda and quorum flow", "Sync transcript from integrations", "Publish AI-drafted minutes"],
+    items: ["Set the agenda and record attendance", "Sync transcript from integrations", "Publish AI-drafted minutes"],
   },
   {
     title: "Member operations",
@@ -99,13 +64,13 @@ const workflowCards = [
       { label: "Pending", value: "24" },
       { label: "Paid dues", value: "71%" },
     ],
-    items: ["Invite officers from Gmail", "Track status and role ownership", "See dues and attendance health"],
+    items: ["Invite officers from Gmail", "Track status and role ownership", "See who has paid their dues"],
   },
 ];
 
 const resourceCards = [
   {
-    title: "Demo workspace setup",
+    title: "Set up your workspace",
     text: "Create the organisation, connect Google, invite officers, and start from a clean admin workspace.",
   },
   {
@@ -114,7 +79,7 @@ const resourceCards = [
   },
   {
     title: "Treasury workflows",
-    text: "Show dues, campaigns, budget lines, contribution records, and exports in one flow.",
+    text: "Keep dues, campaigns, budget lines, and contribution records in one place.",
   },
   {
     title: "AI audit report",
@@ -171,8 +136,8 @@ export default function HomePage() {
           <article className="stitch-app-window">
             <header className="stitch-app-window-top">
               <div>
-                <strong>Quorum workspace</strong>
-                <span>Microsoft Learn Student Ambassadors Unilag</span>
+                <strong>Example workspace</strong>
+                <span>Engineering Faculty Council · sample data</span>
               </div>
               <div className="stitch-window-dots" aria-hidden="true">
                 <span />
@@ -265,10 +230,9 @@ export default function HomePage() {
       <section className="stitch-showcase stitch-section">
         <div className="stitch-intro">
           <p className="eyebrow">Inside the product</p>
-          <h2>Actual operational views, not generic marketing blocks.</h2>
+          <h2>See how the work fits together.</h2>
           <p>
-            Show judges exactly how the workspace feels: fundraising visibility, meeting intelligence, and member
-            administration in one system.
+            Fundraising, meetings, and member administration in one system. The figures below are examples.
           </p>
         </div>
         <div className="stitch-showcase-grid">
@@ -298,52 +262,35 @@ export default function HomePage() {
 
       <section className="stitch-pricing stitch-section" id="pricing">
         <div className="stitch-intro">
-          <p className="eyebrow">Business model</p>
-          <h2>Role-based tiered pricing. Designed for student budgets.</h2>
+          <p className="eyebrow">Pricing</p>
+          <h2>Free during early access.</h2>
           <p>
-            Every workspace has a Super Admin, Subteam Leads, and Core Members. Pricing scales with team size, not
-            with the wider membership.
+            Quorum is new, and student bodies can use it for free while we build it with them. We&apos;ll give notice
+            before introducing paid plans.
           </p>
         </div>
-        <div className="stitch-pricing-grid">
-          {pricingPlans.map((plan) => (
-            <article key={plan.name} className={`stitch-pricing-card ${plan.accent}`}>
-              <div className="stitch-pricing-band" aria-hidden="true" />
-              <p className="stitch-plan-name">{plan.name}</p>
-              <h3>{plan.price}</h3>
-              <p className="stitch-plan-cadence">{plan.cadence}</p>
-              <div className="stitch-plan-summary">
-                <strong>{plan.seats}</strong>
-                <p>{plan.ai}</p>
-              </div>
-              <ul className="stitch-plan-features">
-                {plan.features.map((feature) => (
-                  <li key={feature}>{feature}</li>
-                ))}
-              </ul>
-            </article>
-          ))}
-        </div>
-        <p className="stitch-pricing-note">
-          Additional AI credits available: ₦1,500 / 50 credits · ₦4,500 / 200 credits · ₦9,000 / 500 credits
-        </p>
-      </section>
-
-      <section className="stitch-proof stitch-section" id="resources">
-        <p>Trusted by visionary student leaders across</p>
-        <div>
-          <span>UNILAG</span>
-          <span>OAU</span>
-          <span>UI</span>
-          <span>ABU</span>
-          <span>COVENANT</span>
+        <div className="stitch-pricing-grid is-single">
+          <article className="stitch-pricing-card blue">
+            <div className="stitch-pricing-band" aria-hidden="true" />
+            <p className="stitch-plan-name">Early access</p>
+            <h3>Free</h3>
+            <p className="stitch-plan-cadence">No card needed</p>
+            <ul className="stitch-plan-features">
+              {earlyAccessFeatures.map((feature) => (
+                <li key={feature}>{feature}</li>
+              ))}
+            </ul>
+            <Link href="/register" className="stitch-hero-primary">
+              Start a workspace
+            </Link>
+          </article>
         </div>
       </section>
 
-      <section className="stitch-resources stitch-section">
+      <section className="stitch-resources stitch-section" id="resources">
         <div className="stitch-intro">
-          <h2>Resources for a strong technical demo.</h2>
-          <p>Walk judges through the exact flows that matter: setup, governance, finance, and AI-enabled meetings.</p>
+          <h2>From setup to handover.</h2>
+          <p>What a leadership team does in Quorum across a session.</p>
         </div>
         <div className="stitch-resource-grid">
           {resourceCards.map((item) => (
@@ -361,10 +308,9 @@ export default function HomePage() {
           <p>© 2026 Quorum Student Systems. Empowering student leadership.</p>
         </div>
         <div>
-          <a href="#">Terms</a>
+          <Link href="/terms">Terms</Link>
           <Link href="/privacy">Privacy</Link>
-          <a href="#">Accessibility</a>
-          <a href="mailto:support@quorum.ng">Support</a>
+          {SUPPORT_EMAIL ? <a href={`mailto:${SUPPORT_EMAIL}`}>Support</a> : null}
         </div>
       </footer>
     </main>
