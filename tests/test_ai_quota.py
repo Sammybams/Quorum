@@ -19,7 +19,7 @@ def test_ai_quota(client, monkeypatch):
     r = c.post(P+"/auth/register", json={"organization_name":"Acme Union","workspace_slug":"acme","admin_name":"Owner One","admin_email":"owner@x.com","password":pw("owner")})
     from datetime import datetime, timedelta
     from app.services import ai as aimod
-    os.environ["AI_MONTHLY_QUOTA"] = "3"
+    os.environ["AI_MONTHLY_CREDITS"] = "30"
     os.environ["ANTHROPIC_API_KEY"] = "k"
     import httpx2, anthropic
     from app.services.ai import anthropic_provider as ap
@@ -37,8 +37,8 @@ def test_ai_quota(client, monkeypatch):
     rate_limit.reset()
 
     st = c.get(P+f"/workspaces/{wid}/integrations/ai", headers=H).json()
-    check("status shows usage 0 of 3", st["available"] and st["usage"]["used"] == 0 and st["usage"]["limit"] == 3, st)
-    check("status has no provider details", set(st) == {"available","usage"} and "anthropic" not in json.dumps(st).lower(), st)
+    check("status shows usage 0 of 30", st["available"] and st["usage"]["used"] == 0 and st["usage"]["limit"] == 30, st)
+    check("status has no provider details", set(st) == {"available","usage","credits_per_job","needs_owner_verification","is_owner"} and "anthropic" not in json.dumps(st).lower(), st)
 
     mid = c.post(P+f"/workspaces/{wid}/meetings", headers=H, json={"title":"Sync","meeting_type":"exco","scheduled_for":"2026-12-10 17:00","agenda":[]}).json()["id"]
     # too-long manual transcript rejected
@@ -52,24 +52,24 @@ def test_ai_quota(client, monkeypatch):
     m = c.post(P+f"/workspaces/{wid}/meetings/{mid}/generate-minutes", headers=H).json()["minutes"]
     fail["on"] = False
     st = c.get(P+f"/workspaces/{wid}/integrations/ai", headers=H).json()["usage"]
-    check("failed AI try is free", st["used"] == 1 and m["ai_status"] == "generation_failed", (st, m["ai_status"]))
+    check("failed AI try is free", st["used"] == 10 and m["ai_status"] == "generation_failed", (st, m["ai_status"]))
     c.post(P+f"/workspaces/{wid}/meetings/{mid}/generate-minutes", headers=H)
     c.post(P+f"/workspaces/{wid}/meetings/{mid}/generate-minutes", headers=H)
     n = len(calls)
     m = c.post(P+f"/workspaces/{wid}/meetings/{mid}/generate-minutes", headers=H).json()["minutes"]
     check("4th draft over quota: no AI call, manual draft", len(calls) == n and m["ai_status"] == "generation_failed", (len(calls)-n, m["ai_status"]))
-    check("quota message plain with reset date", "used all 3 AI drafts" in (m["generation_error"] or "") and "reset on" in m["generation_error"], m["generation_error"])
+    check("quota message plain with reset date", "0 of its 30 AI credits left" in (m["generation_error"] or "") and "reset on" in m["generation_error"], m["generation_error"])
     st = c.get(P+f"/workspaces/{wid}/integrations/ai", headers=H).json()["usage"]
-    check("usage shows 3 of 3, 0 remaining", st["used"] == 3 and st["remaining"] == 0, st)
+    check("usage shows 30 of 30, 0 remaining", st["used"] == 30 and st["remaining"] == 0, st)
 
     rep = c.post(P+f"/workspaces/{wid}/reports/generate", headers=H, json={"title":"Semester audit","period_start":"2026-01-01","period_end":"2026-06-30"}).json()
-    check("report over quota uses template", rep["status"] == "complete" and "used all 3" in (rep["generation_error"] or "") and len(calls) == n, rep.get("generation_error"))
+    check("report over quota uses template", rep["status"] == "complete" and "0 of its 30" in (rep["generation_error"] or "") and len(calls) == n, rep.get("generation_error"))
 
     # workspace override
-    ws = store.find_by_id("workspaces", wid); ws["ai_monthly_quota"] = 10; store.save("workspaces", ws)
+    ws = store.find_by_id("workspaces", wid); ws["ai_monthly_credits"] = 40; store.save("workspaces", ws)
     m = c.post(P+f"/workspaces/{wid}/meetings/{mid}/generate-minutes", headers=H).json()["minutes"]
     check("workspace override raises the cap", m["ai_status"] == "generated" and len(calls) == n + 1, m["ai_status"])
-    ws["ai_monthly_quota"] = None; store.save("workspaces", ws)
+    ws["ai_monthly_credits"] = None; store.save("workspaces", ws)
 
     # last month's use doesn't count
     for doc in store.find_many("ai_usage", {"workspace_id": wid}):
@@ -84,7 +84,7 @@ def test_ai_quota(client, monkeypatch):
     m = c.post(P+f"/workspaces/{wid}/meetings/{mid}/generate-minutes", headers=H).json()["minutes"]
     check("imported long transcript: no AI call, plain message", len(calls) == n and "too long for AI drafting" in (m["generation_error"] or ""), m["generation_error"])
 
-    os.environ["AI_MONTHLY_QUOTA"] = "junk"
-    check("bad env falls back to default 100", aimod.monthly_quota(None) == 100)
+    os.environ["AI_MONTHLY_CREDITS"] = "junk"
+    check("bad env falls back to default 20", aimod.monthly_credits(None) == 20)
 
     assert all(ok), "see FAIL lines above"

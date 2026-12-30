@@ -17,7 +17,7 @@ class EmailResult:
     sender: str | None = None
 
 
-def _smtp_configured() -> bool:
+def email_configured() -> bool:
     return bool(os.getenv("SMTP_HOST") and os.getenv("SMTP_FROM_EMAIL"))
 
 
@@ -51,7 +51,7 @@ def send_invitation_email(
     note: str | None = None,
     reply_to: str | None = None,
 ) -> EmailResult:
-    if not _smtp_configured():
+    if not email_configured():
         return EmailResult(status="not_configured", provider="smtp")
 
     from_email = os.getenv("SMTP_FROM_EMAIL", "")
@@ -145,7 +145,7 @@ def build_invitation_email(
 
 
 def send_verification_email(*, to_email: str, full_name: str, token: str) -> EmailResult:
-    if not _smtp_configured():
+    if not email_configured():
         return EmailResult(status="not_configured")
 
     link = verification_url(token)
@@ -161,7 +161,7 @@ def send_verification_email(*, to_email: str, full_name: str, token: str) -> Ema
 
 
 def send_password_reset_email(*, to_email: str, full_name: str, token: str) -> EmailResult:
-    if not _smtp_configured():
+    if not email_configured():
         return EmailResult(status="not_configured")
 
     link = reset_password_url(token)
@@ -236,7 +236,7 @@ def send_announcement_email(
     title: str,
     body: str,
 ) -> EmailResult:
-    if not _smtp_configured():
+    if not email_configured():
         return EmailResult(status="not_configured")
 
     return _send_simple_email(

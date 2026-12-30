@@ -128,7 +128,7 @@ def test_ai_providers(client, monkeypatch):
     check("report via openai override", out["executive_summary"] == ["E1"] and out["handover_note"] == ["H"])
     script[:] = [o_ok({}, finish="length")]
     try: r.generate_report_narrative(snapshot, None)
-    except r.ReportGenerationError as e: check("openai truncation message", "cut off" in str(e))
+    except r.ReportGenerationError as e: check("openai truncation message", "come through properly" in str(e))
     del os.environ["AI_REPORT_MODEL"]
     script[:] = [a_ok(minutes, stop="refusal")]
     try: gen()

@@ -272,7 +272,7 @@ def generate_report_narrative(
     try:
         result = _ai_report_narrative(system=REPORT_SYSTEM_PROMPT, snapshot=snapshot, context_notes=context_notes, log_usage=log_usage)
     except AIError as exc:
-        raise ReportGenerationError(str(exc)) from exc
+        raise ReportGenerationError(exc.public_message) from exc
     narrative = result.data
     fallback = fallback_report_narrative(snapshot, context_notes)
     return {

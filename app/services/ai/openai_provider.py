@@ -3,6 +3,7 @@
 One adapter, configured three ways:
 - openai:      OPENAI_API_KEY, optional OPENAI_BASE_URL
 - xai:         XAI_API_KEY, base URL XAI_BASE_URL (default https://api.x.ai/v1)
+- gemini:      GEMINI_API_KEY, base URL GEMINI_BASE_URL (default: Google's OpenAI-compatible endpoint)
 - compatible:  AI_COMPATIBLE_API_KEY + AI_COMPATIBLE_BASE_URL (Groq, DeepSeek, OpenRouter, a local server…)
 
 These providers have no default model: set it in AI_MODEL / AI_FALLBACKS (see registry.py).
@@ -26,6 +27,16 @@ def _client(api_key: str, base_url: str | None) -> openai.OpenAI:
     if base_url:
         kwargs["base_url"] = base_url
     return openai.OpenAI(**kwargs)
+
+
+def _output_tokens(usage) -> int | None:
+    """Everything billed as output. Some services leave thinking out of completion_tokens but count
+    it in total_tokens, so take whichever is larger."""
+    completion = getattr(usage, "completion_tokens", None)
+    total, prompt = getattr(usage, "total_tokens", None), getattr(usage, "prompt_tokens", None)
+    if completion is None or total is None or prompt is None:
+        return completion
+    return max(completion, total - prompt)
 
 
 class OpenAICompatibleProvider:
@@ -58,6 +69,8 @@ class OpenAICompatibleProvider:
             messages.append({"role": "system", "content": request.system})
         messages.append({"role": "user", "content": request.prompt})
 
+        # OpenAI's own limit on a reply's length, and so on its cost. Other services name it differently.
+        limits = {"max_completion_tokens": request.max_tokens} if self.name == "openai" else {}
         try:
             response = _client(api_key, self.base_url()).chat.completions.create(
                 model=model,
@@ -66,6 +79,7 @@ class OpenAICompatibleProvider:
                     "type": "json_schema",
                     "json_schema": {"name": request.schema_name, "schema": request.schema, "strict": True},
                 },
+                **limits,
             )
         except openai.APIStatusError as exc:
             raise self._status_error(exc, model) from exc
@@ -91,7 +105,7 @@ class OpenAICompatibleProvider:
             provider=self.name,
             model=response.model or model,
             input_tokens=getattr(usage, "prompt_tokens", None) if usage else None,
-            output_tokens=getattr(usage, "completion_tokens", None) if usage else None,
+            output_tokens=_output_tokens(usage),
             raw_text=text,
         )
 
@@ -124,6 +138,16 @@ def openai_provider() -> OpenAICompatibleProvider:
 
 def xai_provider() -> OpenAICompatibleProvider:
     return OpenAICompatibleProvider("xai", "xAI", "XAI_API_KEY", "XAI_BASE_URL", default_base_url="https://api.x.ai/v1")
+
+
+def gemini_provider() -> OpenAICompatibleProvider:
+    return OpenAICompatibleProvider(
+        "gemini",
+        "Google Gemini",
+        "GEMINI_API_KEY",
+        "GEMINI_BASE_URL",
+        default_base_url="https://generativelanguage.googleapis.com/v1beta/openai/",
+    )
 
 
 def compatible_provider() -> OpenAICompatibleProvider:

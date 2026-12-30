@@ -24,7 +24,7 @@ def test_ai_api(client, monkeypatch):
     H = {"Authorization": "Bearer " + r.json()["access_token"]}
     wid = c.get(P+"/workspaces/slug/acme", headers=H).json()["id"]
     st = c.get(P+f"/workspaces/{wid}/integrations/ai", headers=H).json()
-    check("status: unavailable, no details", st["available"] is False and set(st) == {"available","usage"} and set(st["usage"]) == {"used","limit","remaining","resets_on"}, st)
+    check("status: unavailable, no details", st["available"] is False and set(st) == {"available","usage","credits_per_job","needs_owner_verification","is_owner"} and set(st["usage"]) == {"used","limit","remaining","resets_on"}, st)
     m = c.post(P+f"/workspaces/{wid}/meetings", headers=H, json={"title":"Exco sync","meeting_type":"exco","scheduled_for":"2026-12-10 17:00","agenda":["Budget"]})
     check("meeting created", m.status_code in (200,201), m.text); mid = m.json()["id"]
     t = c.post(P+f"/workspaces/{wid}/meetings/{mid}/transcript", headers=H, json={"transcript":"We agreed to publish the budget. Owner will draft it by Friday."})
@@ -43,13 +43,13 @@ def test_ai_api(client, monkeypatch):
     # regenerate after failure: credits gone -> manual draft with message, old ai task removed? (kept until success)
     script[:] = [(400, {"type":"error","error":{"type":"invalid_request_error","message":"Your credit balance is too low to access the Anthropic API."}})]
     g = c.post(P+f"/workspaces/{wid}/meetings/{mid}/generate-minutes", headers=H).json()
-    check("failure -> plain message saved", g["minutes"]["ai_status"] == "generation_failed" and "out of credits" in g["minutes"]["generation_error"], g["minutes"])
+    check("failure -> plain message saved", g["minutes"]["ai_status"] == "generation_failed" and "available right now" in g["minutes"]["generation_error"] and "nthropic" not in g["minutes"]["generation_error"], g["minutes"])
     # legacy tag cleanup works
     store.update_one("tasks", {"id": tasks[0]["id"]}, {"generated_by": "anthropic"})
     script[:] = [(200, {"id":"m","type":"message","role":"assistant","model":"claude-opus-5-5","stop_reason":"end_turn","stop_sequence":None,"content":[{"type":"text","text":json.dumps(data)}],"usage":{"input_tokens":10,"output_tokens":20}})]
     c.post(P+f"/workspaces/{wid}/meetings/{mid}/generate-minutes", headers=H)
     check("old 'anthropic' tasks replaced on regenerate", [t["generated_by"] for t in store.find_many("tasks", {"workspace_id": wid})] == ["ai"])
     st = c.get(P+f"/workspaces/{wid}/integrations/ai", headers=H).json()
-    check("status: available, no details", st["available"] is True and set(st) == {"available","usage"} and "anthropic" not in json.dumps(st).lower(), st)
+    check("status: available, no details", st["available"] is True and set(st) == {"available","usage","credits_per_job","needs_owner_verification","is_owner"} and "anthropic" not in json.dumps(st).lower(), st)
 
     assert all(ok), "see FAIL lines above"

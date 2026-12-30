@@ -258,7 +258,7 @@ def _generate_minutes_for_meeting(db: MongoStore, meeting, minutes, user_id: int
             f"{MAX_TRANSCRIPT_CHARS:,}). It's kept below as a draft you can edit."
         )
     else:
-        limited = ai_block_message(db, meeting.workspace_id, user_id)
+        limited = ai_block_message(db, meeting.workspace_id, user_id, "meeting_minutes")
     if limited:
         minutes = _fallback_minutes(minutes, transcript, limited)
         return db.save("meeting_minutes", minutes)
@@ -293,7 +293,7 @@ def _draft_minutes_job(meeting_id: int, job_id: str, user_id: int | None) -> Non
     except AIError as exc:
         minutes = db.find_one("meeting_minutes", {"meeting_id": meeting_id})
         if minutes and minutes.get("generation_job") == job_id:
-            minutes = _fallback_minutes(minutes, transcript, str(exc)[:240])
+            minutes = _fallback_minutes(minutes, transcript, exc.public_message)
             minutes["generation_job"] = None
             db.save("meeting_minutes", minutes)
         return

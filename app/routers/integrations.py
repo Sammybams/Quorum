@@ -24,7 +24,7 @@ from ..services.google import (
 )
 from ..services.fireflies import FirefliesError, list_fireflies_transcripts, verify_fireflies_key
 from ..utils.secret_box import decrypt_secret, encrypt_secret
-from ..services.ai import ai_configured, ai_usage_summary
+from ..services.ai import ai_configured, ai_usage_summary, credits_for, owner_email_unverified
 
 
 router = APIRouter(prefix="/workspaces/{workspace_id}/integrations", tags=["integrations"])
@@ -156,12 +156,15 @@ def recent_fireflies_transcripts(
 def ai_status(
     workspace_id: int,
     db: MongoStore = Depends(get_db),
-    _membership=Depends(require_workspace_permission("meetings.view")),
+    membership=Depends(require_workspace_permission("meetings.view")),
 ):
     """Whether AI drafting is available. Providers, models and setup stay server-side."""
     return {
         "available": ai_configured("meeting_minutes") or ai_configured("report_narrative"),
         "usage": ai_usage_summary(db, workspace_id),
+        "credits_per_job": credits_for("meeting_minutes"),
+        "needs_owner_verification": owner_email_unverified(db, workspace_id),
+        "is_owner": db.find_by_id("workspaces", workspace_id).get("owner_user_id") == membership.user_id,
     }
 
 

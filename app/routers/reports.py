@@ -152,7 +152,7 @@ def generate_report(
     report["overall_score"] = snapshot["overall_score"]
     report["overall_grade"] = snapshot["overall_grade"]
 
-    blocked = ai_block_message(db, workspace_id, membership.user_id) if report_ai_configured() else None
+    blocked = ai_block_message(db, workspace_id, membership.user_id, "report_narrative") if report_ai_configured() else None
     if blocked or not report_ai_configured():
         report["status"] = "complete"
         report["ai_narrative"] = fallback_report_narrative(snapshot, payload.context_notes)

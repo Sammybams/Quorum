@@ -1,15 +1,12 @@
 /**
- * Older records stored the raw Anthropic error body (JSON). Newer ones store a
- * plain sentence. Show the sentence, or a readable stand-in for the old JSON.
+ * Older records stored the AI service's raw error (JSON) or a sentence naming it. Newer ones
+ * store a plain sentence. Show that, or a neutral stand-in for the old ones.
  */
 export function aiErrorText(message: string | null | undefined): string | null {
   if (!message) return null;
   const text = message.trim();
-  if (!text.startsWith("{")) return text;
-  if (/credit balance/i.test(text)) {
-    return "The Anthropic account behind this server is out of credits. Add credits in the Anthropic Console, then try again.";
-  }
-  return "The AI service returned an error.";
+  const namesProvider = /anthropic|openai|\bxai\b|API key/i.test(text);
+  return text.startsWith("{") || namesProvider ? "AI drafting wasn't available. Try again." : text;
 }
 
 const MINUTES_STATUS: Record<string, string> = {

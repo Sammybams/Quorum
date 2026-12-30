@@ -2,7 +2,7 @@
 
 Environment settings (all optional except one provider's API key):
 
-  AI_PROVIDER          anthropic | openai | xai | compatible
+  AI_PROVIDER          anthropic | openai | xai | gemini | compatible
                        (default: the first one with an API key, in that order)
   AI_MODEL             model for AI_PROVIDER (Anthropic defaults to claude-opus-5-5;
                        the others need one). ANTHROPIC_MODEL still works for Anthropic.
@@ -12,7 +12,7 @@ Environment settings (all optional except one provider's API key):
                        main one fails, e.g. "openai:<model>,xai:<model>".
 
 Each provider reads its own key: ANTHROPIC_API_KEY, OPENAI_API_KEY, XAI_API_KEY,
-AI_COMPATIBLE_API_KEY (+ AI_COMPATIBLE_BASE_URL).
+GEMINI_API_KEY, AI_COMPATIBLE_API_KEY (+ AI_COMPATIBLE_BASE_URL).
 """
 
 from __future__ import annotations
@@ -25,15 +25,15 @@ from typing import Any, Callable
 
 from .anthropic_provider import AnthropicProvider
 from .base import AIError, AIProvider, AIRequest, AIResult
-from .openai_provider import compatible_provider, openai_provider, xai_provider
+from .openai_provider import compatible_provider, gemini_provider, openai_provider, xai_provider
 
 logger = logging.getLogger(__name__)
 
 PROVIDERS: dict[str, AIProvider] = {
     provider.name: provider
-    for provider in (AnthropicProvider(), openai_provider(), xai_provider(), compatible_provider())
+    for provider in (AnthropicProvider(), openai_provider(), xai_provider(), gemini_provider(), compatible_provider())
 }
-_PROVIDER_ALIASES = {"claude": "anthropic", "grok": "xai", "x.ai": "xai", "openai-compatible": "compatible"}
+_PROVIDER_ALIASES = {"claude": "anthropic", "grok": "xai", "x.ai": "xai", "google": "gemini", "openai-compatible": "compatible"}
 _TASK_ENV = {"meeting_minutes": "AI_MINUTES_MODEL", "report_narrative": "AI_REPORT_MODEL"}
 _LEGACY_TASK_ENV = {"report_narrative": "ANTHROPIC_REPORT_MODEL"}
 
@@ -158,7 +158,7 @@ def run(request: AIRequest, *, log_usage: UsageLogger | None = None) -> AIResult
 
     if not errors:
         raise AIError(
-            "AI isn't set up on this server. Add an API key for Anthropic, OpenAI or xAI (see AI settings).",
+            "AI isn't set up on this server. Add an API key for Anthropic, OpenAI, xAI or Gemini (see AI settings).",
             "not_configured",
         )
     first = errors[0]
