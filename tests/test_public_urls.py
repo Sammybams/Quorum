@@ -63,3 +63,18 @@ def test_public_urls(client, monkeypatch):
     check("existing demo with old links is repaired", store.find_one("short_links", {"slug":"efc-sponsor"}).destination_url.startswith("https://quorum-taupe.vercel.app/"))
 
     assert all(results), "see FAIL lines above"
+
+
+def test_portal_only_shows_announcements_meant_for_everyone(client):
+    signup = {"organization_name": "Portal SA", "workspace_slug": "portal-sa", "admin_name": "Owner", "admin_email": "owner@portal.test", "password": pw("owner")}
+    headers = {"Authorization": "Bearer " + client.post("/api/v1/auth/register", json=signup).json()["access_token"]}
+    workspace_id = client.get("/api/v1/workspaces/slug/portal-sa", headers=headers).json()["id"]
+    for title, audience in (("Welcome back", "all_members"), ("Pay your dues", "dues_defaulters"), ("Exco only", "admins")):
+        created = client.post(
+            f"/api/v1/workspaces/{workspace_id}/announcements",
+            json={"title": title, "body": "Details inside.", "status": "published", "audience": audience},
+            headers=headers,
+        )
+        assert created.status_code == 201, created.text
+    portal = client.get("/api/v1/public/portal/portal-sa").json()
+    assert [item["title"] for item in portal["announcements"]] == ["Welcome back"]
