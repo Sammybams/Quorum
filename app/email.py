@@ -5,6 +5,7 @@ import smtplib
 import ssl
 from dataclasses import dataclass
 from email.message import EmailMessage
+from email.utils import formataddr
 
 logger = logging.getLogger(__name__)
 
@@ -28,6 +29,11 @@ def _frontend_url() -> str:
         or os.getenv("APP_URL")
         or "http://localhost:3000"
     ).rstrip("/")
+
+
+def _one_line(value: str) -> str:
+    """Names and titles go into email headers, where a line break would start a new header."""
+    return " ".join(str(value).split())
 
 
 def invitation_url(token: str) -> str:
@@ -88,7 +94,7 @@ def build_invitation_email(
     from_name: str,
 ) -> EmailMessage:
     link = invitation_url(token)
-    subject = f"Join {workspace_name} on Quorum"
+    subject = _one_line(f"Join {workspace_name} on Quorum")
 
     safe_workspace = html.escape(workspace_name)
     safe_role = html.escape(role_name)
@@ -96,8 +102,8 @@ def build_invitation_email(
     safe_link = html.escape(link)
 
     message = EmailMessage()
-    message["Subject"] = subject
-    message["From"] = f"{from_name} <{from_email}>"
+    message["Subject"] = _one_line(subject)
+    message["From"] = formataddr((_one_line(from_name), from_email))
     message["To"] = to_email
     if reply_to:
         message["Reply-To"] = reply_to
@@ -189,8 +195,8 @@ def _send_simple_email(
     from_name = os.getenv("SMTP_FROM_NAME", "Quorum")
 
     message = EmailMessage()
-    message["Subject"] = subject
-    message["From"] = f"{from_name} <{from_email}>"
+    message["Subject"] = _one_line(subject)
+    message["From"] = formataddr((_one_line(from_name), from_email))
     message["To"] = to_email
     message.set_content("\n".join([intro, "", action_url, "", footer]))
     message.add_alternative(

@@ -1,10 +1,47 @@
 import os
 from datetime import datetime
-from typing import Generic, Literal, TypeVar
+from typing import Annotated, ClassVar, Generic, Literal, TypeVar
 
-from pydantic import BaseModel, Field, computed_field, field_validator
+from pydantic import AfterValidator, BaseModel, ConfigDict, Field, StringConstraints, computed_field, field_validator, model_validator
+
+from .utils.validate import check_new_password, clean_email, clean_image_link, clean_optional_email, clean_web_link
 
 T = TypeVar("T")
+
+
+class Input(BaseModel):
+    """Base for everything people send in. Fields not listed on the model are dropped, so extra ones
+    (role, workspace_id, status...) never reach the database. Text is capped unless a field says otherwise,
+    and "infinity" isn't a number here: one such amount would make a whole page fail to load."""
+
+    model_config = ConfigDict(extra="ignore", str_max_length=20_000, str_strip_whitespace=True, allow_inf_nan=False)
+
+
+class Changes(Input):
+    """Base for edits, where a field left out stays as it is. `keep` lists fields that can never be empty: a null
+    there is treated as "left out", because one saved null would stop every list showing that record from loading."""
+
+    keep: ClassVar[frozenset[str]] = frozenset()
+
+    @model_validator(mode="before")
+    @classmethod
+    def _drop_nulls(cls, data):
+        if isinstance(data, dict):
+            return {key: value for key, value in data.items() if not (value is None and key in cls.keep)}
+        return data
+
+
+# Passwords are checked exactly as typed, spaces included.
+AS_TYPED = ConfigDict(str_strip_whitespace=False)
+PersonName = Annotated[str, StringConstraints(strip_whitespace=True, min_length=2, max_length=120)]
+
+
+Money = Annotated[float, Field(gt=0, le=100_000_000_000, allow_inf_nan=False)]
+Email = Annotated[str, AfterValidator(clean_email)]
+OptionalEmail = Annotated[str | None, AfterValidator(clean_optional_email)]
+NewPassword = Annotated[str, Field(max_length=256), AfterValidator(check_new_password)]
+WebLink = Annotated[str | None, Field(max_length=2000), AfterValidator(clean_web_link)]
+Short = Annotated[str, Field(max_length=200)]
 
 
 class Page(BaseModel, Generic[T]):
@@ -17,13 +54,14 @@ class Page(BaseModel, Generic[T]):
 
 
 class WorkspaceBase(BaseModel):
-    name: str = Field(min_length=2, max_length=120)
-    slug: str = Field(min_length=2, max_length=120)
+    name: str
+    slug: str
     description: str | None = None
 
 
-class WorkspaceCreate(WorkspaceBase):
-    pass
+class WorkspaceCreate(WorkspaceBase, Input):
+    name: str = Field(min_length=2, max_length=120)
+    slug: str = Field(min_length=2, max_length=120)
 
 
 class WorkspaceOut(WorkspaceBase):
@@ -33,7 +71,9 @@ class WorkspaceOut(WorkspaceBase):
     model_config = {"from_attributes": True}
 
 
-class WorkspaceUpdate(BaseModel):
+class WorkspaceUpdate(Changes):
+    keep = frozenset({"name", "slug"})
+
     name: str | None = Field(default=None, min_length=2, max_length=120)
     slug: str | None = Field(default=None, min_length=2, max_length=120)
     description: str | None = None
@@ -46,8 +86,11 @@ class MemberBase(BaseModel):
     level: str | None = None
 
 
-class MemberCreate(MemberBase):
-    pass
+class MemberCreate(MemberBase, Input):
+    full_name: str = Field(min_length=2, max_length=120)
+    email: Email
+    role: Short = "member"
+    level: Short | None = None
 
 
 class MemberOut(MemberBase):
@@ -67,18 +110,21 @@ class RoleOut(BaseModel):
     description: str | None = None
     is_system_role: bool
     permissions: list[str]
+    can_assign: bool = False  # whether the person asking may give this role to someone
     created_at: datetime
 
     model_config = {"from_attributes": True}
 
 
-class RoleCreate(BaseModel):
+class RoleCreate(Input):
     name: str = Field(min_length=2, max_length=120)
     description: str | None = None
     permissions: list[str] = []
 
 
-class RoleUpdate(BaseModel):
+class RoleUpdate(Changes):
+    keep = frozenset({"name", "permissions"})
+
     name: str | None = Field(default=None, min_length=2, max_length=120)
     description: str | None = None
     permissions: list[str] | None = None
@@ -111,9 +157,9 @@ class WorkspaceMemberOut(BaseModel):
     created_at: datetime
 
 
-class DuesCycleCreate(BaseModel):
+class DuesCycleCreate(Input):
     name: str = Field(min_length=2, max_length=160)
-    amount: float = Field(gt=0)
+    amount: Money
     deadline: str | None = None
 
 
@@ -128,20 +174,20 @@ class DuesCycleOut(BaseModel):
     model_config = {"from_attributes": True}
 
 
-class DuesPaymentCreate(BaseModel):
+class DuesPaymentCreate(Input):
     member_id: int | None = None
-    amount: float | None = Field(default=None, gt=0)  # defaults to the cycle amount
-    method: str = "manual"
-    gateway_ref: str | None = None
-    receipt_url: str | None = None
+    amount: Money | None = None  # defaults to the cycle amount
+    method: Short = "manual"
+    gateway_ref: Short | None = None
+    receipt_url: WebLink = None
     # Record money already received (cash / transfer) as paid in one step.
     mark_paid: bool = False
 
 
-class DuesPaymentCheckoutCreate(BaseModel):
+class DuesPaymentCheckoutCreate(Input):
     member_id: int | None = None
-    email: str | None = None
-    amount: float | None = Field(default=None, gt=0)
+    email: OptionalEmail = None
+    amount: Money | None = None
 
 
 class DuesPaymentOut(BaseModel):
@@ -211,7 +257,7 @@ class BankOut(BaseModel):
     name: str
 
 
-class BankAccountIn(BaseModel):
+class BankAccountIn(Input):
     bank_id: int
     account_number: str = Field(max_length=30)
 
@@ -222,6 +268,8 @@ class BankAccountCheckOut(BaseModel):
 
 
 class PayoutAccountUpdate(BankAccountIn):
+    model_config = AS_TYPED
+
     password: str = Field(max_length=200)
 
 
@@ -250,8 +298,8 @@ class PublicDuesOut(BaseModel):
     paid_to: str | None = None
 
 
-class PublicDuesCheckoutCreate(BaseModel):
-    email: str = Field(min_length=3, max_length=254)
+class PublicDuesCheckoutCreate(Input):
+    email: Email
 
 
 class PublicDuesCheckoutOut(BaseModel):
@@ -272,15 +320,13 @@ def _clean_location_url(value: str | None) -> str | None:
     """Map links are optional and must be plain web links (no javascript: or data: URLs)."""
     if value is None:
         return None
-    value = value.strip()
-    if not value:
-        return None
-    if not value.lower().startswith(("https://", "http://")) or any(char.isspace() for char in value):
-        raise ValueError("Map link must be a web address starting with https://")
-    return value
+    try:
+        return clean_web_link(value)
+    except ValueError:
+        raise ValueError("Map link must be a web address starting with https://") from None
 
 
-class EventCreate(BaseModel):
+class EventBase(BaseModel):
     title: str
     slug: str
     event_type: str = "social"
@@ -290,12 +336,23 @@ class EventCreate(BaseModel):
     rsvp_enabled: bool = True
     capacity: int | None = Field(default=None, ge=1)
     thumbnail_url: str | None = None
+    location_url: str | None = None
+
+
+class EventCreate(EventBase, Input):
+    title: str = Field(min_length=1, max_length=180)
+    slug: Short
+    event_type: Short = "social"
+    starts_at: Short
+    venue: str | None = Field(default=None, max_length=300)
+    thumbnail_url: str | None = Field(default=None, max_length=2000)
     location_url: str | None = Field(default=None, max_length=500)
 
     _check_location_url = field_validator("location_url")(_clean_location_url)
+    _check_thumbnail_url = field_validator("thumbnail_url")(clean_image_link)
 
 
-class EventOut(EventCreate):
+class EventOut(EventBase):
     id: int
     workspace_id: int
     rsvp_count: int
@@ -304,7 +361,9 @@ class EventOut(EventCreate):
     model_config = {"from_attributes": True}
 
 
-class EventUpdate(BaseModel):
+class EventUpdate(Changes):
+    keep = frozenset({"title", "event_type", "starts_at", "rsvp_enabled"})
+
     title: str | None = None
     event_type: str | None = None
     starts_at: str | None = None
@@ -317,14 +376,14 @@ class EventUpdate(BaseModel):
     _check_location_url = field_validator("location_url")(_clean_location_url)
 
 
-class EventCoverUpload(BaseModel):
+class EventCoverUpload(Input):
     # A data URL from the browser (the page resizes the image first), e.g. "data:image/jpeg;base64,...".
     data_url: str = Field(min_length=32, max_length=4_000_000)
 
 
-class EventAttendeeCreate(BaseModel):
+class EventAttendeeCreate(Input):
     full_name: str = Field(min_length=2, max_length=120)
-    email: str
+    email: Email
 
 
 class EventAttendeeOut(BaseModel):
@@ -359,13 +418,19 @@ class EventAnalyticsOut(BaseModel):
     by_type: list[EventAnalyticsPoint]
 
 
-class CampaignCreate(BaseModel):
+class CampaignBase(BaseModel):
     name: str
     slug: str
     target_amount: float
 
 
-class CampaignOut(CampaignCreate):
+class CampaignCreate(CampaignBase, Input):
+    name: str = Field(min_length=1, max_length=180)
+    slug: Short
+    target_amount: float = Field(ge=0, le=100_000_000_000)
+
+
+class CampaignOut(CampaignBase):
     id: int
     workspace_id: int
     raised_amount: float
@@ -375,13 +440,19 @@ class CampaignOut(CampaignCreate):
     model_config = {"from_attributes": True}
 
 
-class FundingStreamCreate(BaseModel):
-    name: str = Field(min_length=2, max_length=160)
+class FundingStreamBase(BaseModel):
+    name: str
     stream_type: str = "general"
     target_amount: float | None = None
 
 
-class FundingStreamOut(FundingStreamCreate):
+class FundingStreamCreate(FundingStreamBase, Input):
+    name: str = Field(min_length=2, max_length=160)
+    stream_type: Short = "general"
+    target_amount: float | None = Field(default=None, ge=0, le=100_000_000_000)
+
+
+class FundingStreamOut(FundingStreamBase):
     id: int
     workspace_id: int
     campaign_id: int
@@ -389,14 +460,14 @@ class FundingStreamOut(FundingStreamCreate):
     created_at: datetime
 
 
-class ContributionCreate(BaseModel):
+class ContributionCreate(Input):
     stream_id: int | None = None
-    contributor_name: str | None = None
-    contributor_email: str | None = None
-    amount: float = Field(gt=0)
-    method: str = "manual"
-    gateway_ref: str | None = None
-    receipt_url: str | None = None
+    contributor_name: Short | None = None
+    contributor_email: OptionalEmail = None
+    amount: Money
+    method: Short = "manual"
+    gateway_ref: Short | None = None
+    receipt_url: WebLink = None
     is_anonymous: bool = False
 
 
@@ -426,11 +497,11 @@ class CampaignDetailOut(CampaignOut):
     contributor_count: int = 0
 
 
-class PublicContributionCreate(BaseModel):
+class PublicContributionCreate(Input):
     stream_id: int | None = None
-    contributor_name: str | None = None
-    contributor_email: str | None = None
-    amount: float = Field(gt=0)
+    contributor_name: Short | None = None
+    contributor_email: OptionalEmail = None
+    amount: Money
     is_anonymous: bool = False
 
 
@@ -442,14 +513,22 @@ class PublicContributionResponse(BaseModel):
     provider: str = "paystack"
 
 
-class LinkCreate(BaseModel):
-    slug: str = Field(min_length=1, max_length=80)
-    destination_url: str = Field(min_length=8, max_length=2000)
-    title: str | None = Field(default=None, max_length=200)
+class LinkBase(BaseModel):
+    slug: str
+    destination_url: str
+    title: str | None = None
     expires_at: datetime | None = None
 
 
-class LinkUpdate(BaseModel):
+class LinkCreate(LinkBase, Input):
+    slug: str = Field(min_length=1, max_length=80)
+    destination_url: str = Field(min_length=8, max_length=2000)
+    title: str | None = Field(default=None, max_length=200)
+
+
+class LinkUpdate(Changes):
+    keep = frozenset({"slug", "destination_url", "is_active"})
+
     slug: str | None = Field(default=None, min_length=1, max_length=80)
     destination_url: str | None = Field(default=None, min_length=8, max_length=2000)
     title: str | None = Field(default=None, max_length=200)
@@ -463,7 +542,7 @@ class LinkSummaryOut(BaseModel):
     clicks: int
 
 
-class LinkOut(LinkCreate):
+class LinkOut(LinkBase):
     id: int
     workspace_id: int
     click_count: int
@@ -480,10 +559,10 @@ class LinkOut(LinkCreate):
     model_config = {"from_attributes": True}
 
 
-class ClickRequest(BaseModel):
+class ClickRequest(Input):
     link_id: int
-    referer: str | None = None
-    user_agent: str | None = None
+    referer: str | None = Field(default=None, max_length=2000)
+    user_agent: str | None = Field(default=None, max_length=1000)
 
 
 class DailyClickCount(BaseModel):
@@ -497,9 +576,9 @@ class LinkAnalyticsOut(BaseModel):
     daily: list[DailyClickCount]
 
 
-class AnnouncementCreate(BaseModel):
+class AnnouncementCreate(Input):
     title: str = Field(min_length=2, max_length=180)
-    body: str = Field(min_length=2)
+    body: str = Field(min_length=2, max_length=10_000)
     status: str = "published"
     is_pinned: bool = False
     published_at: datetime | None = None
@@ -510,9 +589,11 @@ class AnnouncementCreate(BaseModel):
     target_levels: list[str] = Field(default_factory=list)
 
 
-class AnnouncementUpdate(BaseModel):
+class AnnouncementUpdate(Changes):
+    keep = frozenset({"title", "body", "status", "is_pinned", "audience", "channels", "target_role_ids", "target_levels"})
+
     title: str | None = Field(default=None, min_length=2, max_length=180)
-    body: str | None = Field(default=None, min_length=2)
+    body: str | None = Field(default=None, min_length=2, max_length=10_000)
     status: str | None = None
     is_pinned: bool | None = None
     published_at: datetime | None = None
@@ -545,10 +626,12 @@ class AnnouncementOut(BaseModel):
     model_config = {"from_attributes": True}
 
 
-class AuthLoginRequest(BaseModel):
-    workspace_slug: str | None = None
-    email: str
-    password: str | None = None
+class AuthLoginRequest(Input):
+    model_config = AS_TYPED
+
+    workspace_slug: Short | None = None
+    email: str = Field(max_length=254)
+    password: str | None = Field(default=None, max_length=256)
 
 
 class AuthLoginResponse(BaseModel):
@@ -565,17 +648,19 @@ class AuthLoginResponse(BaseModel):
     workspaces: list["AuthMeWorkspace"] = Field(default_factory=list)
 
 
-class AuthRegisterRequest(BaseModel):
-    organization_name: str = Field(min_length=2, max_length=120)
+class AuthRegisterRequest(Input):
+    model_config = AS_TYPED
+
+    organization_name: PersonName
     workspace_slug: str = Field(min_length=2, max_length=120)
-    university: str | None = None
-    body_type: str | None = None
-    faculty: str | None = None
-    admin_name: str = Field(min_length=2, max_length=120)
-    admin_email: str
-    phone_number: str | None = None
-    admin_role: str | None = None
-    password: str = Field(min_length=6, max_length=256)
+    university: Short | None = None
+    body_type: Short | None = None
+    faculty: Short | None = None
+    admin_name: PersonName
+    admin_email: Email
+    phone_number: Annotated[str, Field(max_length=40)] | None = None
+    admin_role: Short | None = None
+    password: NewPassword
 
 
 class AuthMeWorkspace(BaseModel):
@@ -592,25 +677,27 @@ class AuthMeResponse(BaseModel):
     workspaces: list[AuthMeWorkspace]
 
 
-class RefreshTokenRequest(BaseModel):
+class RefreshTokenRequest(Input):
     refresh_token: str
 
 
-class LogoutRequest(BaseModel):
+class LogoutRequest(Input):
     refresh_token: str | None = None
     access_token: str | None = None
 
 
-class ForgotPasswordRequest(BaseModel):
-    email: str
+class ForgotPasswordRequest(Input):
+    email: str = Field(max_length=254)
 
 
-class ResetPasswordRequest(BaseModel):
+class ResetPasswordRequest(Input):
+    model_config = AS_TYPED
+
     token: str
-    password: str = Field(min_length=6)
+    password: NewPassword
 
 
-class VerifyEmailRequest(BaseModel):
+class VerifyEmailRequest(Input):
     token: str
 
 
@@ -619,10 +706,10 @@ class AuthStatusResponse(BaseModel):
     message: str
 
 
-class InvitationCreate(BaseModel):
-    email: str
+class InvitationCreate(Input):
+    email: Email
     role_id: int
-    note: str | None = None
+    note: str | None = Field(default=None, max_length=1000)
 
 
 class InvitationOut(BaseModel):
@@ -640,7 +727,7 @@ class InvitationOut(BaseModel):
     created_at: datetime
 
 
-class InviteLinkCreate(BaseModel):
+class InviteLinkCreate(Input):
     role_id: int
     expires_at: datetime | None = None
 
@@ -664,26 +751,35 @@ class InvitePreview(BaseModel):
     expires_at: datetime | None = None
 
 
-class InvitationAccept(BaseModel):
-    full_name: str = Field(min_length=2, max_length=120)
-    password: str = Field(min_length=6)
-    phone_number: str | None = None
+class InvitationAccept(Input):
+    model_config = AS_TYPED
+
+    full_name: PersonName
+    password: str = Field(min_length=1, max_length=256)  # a new password, or an existing account's current one
+    phone_number: Annotated[str, Field(max_length=40)] | None = None
 
 
 class InviteLinkAccept(InvitationAccept):
-    email: str
+    email: Email
 
 
-class TransferOwnershipRequest(BaseModel):
+class TransferOwnershipRequest(Input):
+    model_config = AS_TYPED
+
     target_member_id: int
-    password: str = Field(min_length=6)
+    password: str = Field(max_length=256)
     fallback_role_id: int | None = None
 
 
-class TransferRoleRequest(BaseModel):
+class TransferRoleRequest(Input):
     target_member_id: int
     role_id: int
     outgoing_member_role_id: int | None = None
+
+
+class GoogleOAuthComplete(Input):
+    code: str = Field(min_length=1, max_length=2000)
+    state: str = Field(min_length=1, max_length=4000)
 
 
 class IntegrationOut(BaseModel):
@@ -701,12 +797,12 @@ class GoogleOAuthStartOut(BaseModel):
     authorization_url: str
 
 
-class FirefliesTranscriptImportRequest(BaseModel):
+class FirefliesTranscriptImportRequest(Input):
     transcript_id: str = Field(min_length=2)
 
 
-class FirefliesConnectRequest(BaseModel):
-    api_key: str = Field(min_length=8, max_length=512)
+class FirefliesConnectRequest(Input):
+    api_key: str = Field(min_length=8, max_length=512, pattern=r"^[\x21-\x7e]+$")
 
 
 class FirefliesTranscriptSummaryOut(BaseModel):
@@ -811,7 +907,7 @@ class ReportDetailOut(ReportSummaryOut):
     ai_narrative: ReportNarrativeOut | None = None
 
 
-class ReportGenerateRequest(BaseModel):
+class ReportGenerateRequest(Input):
     title: str = Field(min_length=4, max_length=180)
     period_start: str
     period_end: str
@@ -845,7 +941,7 @@ class WorkspaceOverview(BaseModel):
     latest_report: WorkspaceLatestReport | None = None
 
 
-class TaskCreate(BaseModel):
+class TaskCreate(Input):
     title: str = Field(min_length=2, max_length=180)
     description: str | None = None
     assigned_to_member_id: int | None = None
@@ -856,7 +952,9 @@ class TaskCreate(BaseModel):
     linked_id: int | None = None
 
 
-class TaskUpdate(BaseModel):
+class TaskUpdate(Changes):
+    keep = frozenset({"title", "priority", "status"})
+
     title: str | None = Field(default=None, min_length=2, max_length=180)
     description: str | None = None
     assigned_to_member_id: int | None = None
@@ -881,12 +979,12 @@ class TaskOut(BaseModel):
     created_at: datetime
 
 
-class MeetingCreate(BaseModel):
+class MeetingCreate(Input):
     title: str = Field(min_length=2, max_length=180)
     meeting_type: str = "general"
     scheduled_for: str
     venue: str | None = None
-    virtual_link: str | None = None
+    virtual_link: WebLink = None
     agenda: list[str] = Field(default_factory=list)
     quorum_threshold: int | None = None
     # Scheduling through the workspace's connected Google account
@@ -897,26 +995,30 @@ class MeetingCreate(BaseModel):
     time_zone: str = Field(default="Africa/Lagos", max_length=64)
 
 
-class MeetingUpdate(BaseModel):
+class MeetingUpdate(Changes):
+    keep = frozenset({"title", "meeting_type", "scheduled_for", "agenda", "status"})
+
     title: str | None = Field(default=None, min_length=2, max_length=180)
     meeting_type: str | None = None
     scheduled_for: str | None = None
     venue: str | None = None
-    virtual_link: str | None = None
+    virtual_link: WebLink = None
     agenda: list[str] | None = None
     quorum_threshold: int | None = None
     status: str | None = None
 
 
-class MeetingMinutesUpdate(BaseModel):
+class MeetingMinutesUpdate(Changes):
+    keep = frozenset({"decisions"})
+
     summary: str | None = None
-    content: str | None = None
+    content: str | None = Field(default=None, max_length=400_000)
     attendance_summary: str | None = None
     decisions: list[str] | None = None
 
 
-class TranscriptUpload(BaseModel):
-    transcript: str = Field(min_length=10)
+class TranscriptUpload(Input):
+    transcript: str = Field(min_length=10, max_length=2_000_000)  # the route explains the real limit
 
 
 class MeetingOut(BaseModel):
@@ -966,7 +1068,7 @@ class MeetingMinutesOut(BaseModel):
     updated_at: datetime
 
 
-class ActionItemCreate(BaseModel):
+class ActionItemCreate(Input):
     description: str = Field(min_length=2)
     assigned_to_member_id: int | None = None
     due_date: str | None = None
@@ -989,27 +1091,33 @@ class MeetingDetailOut(MeetingOut):
     action_items: list[ActionItemOut] = Field(default_factory=list)
 
 
-class BudgetCreate(BaseModel):
+class BudgetCreate(Input):
     name: str = Field(min_length=2, max_length=180)
     description: str | None = None
     period_label: str | None = None
 
 
-class BudgetUpdate(BaseModel):
+class BudgetUpdate(Changes):
+    keep = frozenset({"name", "status"})
+
     name: str | None = Field(default=None, min_length=2, max_length=180)
     description: str | None = None
     period_label: str | None = None
     status: Literal["draft", "active", "closed"] | None = None
 
 
-class BudgetLineUpdate(BaseModel):
+class BudgetLineUpdate(Changes):
+    keep = frozenset({"name", "planned_amount"})
+
     name: str | None = Field(default=None, min_length=2, max_length=180)
-    planned_amount: float | None = Field(default=None, gt=0)
+    planned_amount: Money | None = None
     notes: str | None = None
 
 
-class ExpenditureUpdate(BaseModel):
-    amount: float | None = Field(default=None, gt=0)
+class ExpenditureUpdate(Changes):
+    keep = frozenset({"amount"})
+
+    amount: Money | None = None
     notes: str | None = None
     spent_at: str | None = None
 
@@ -1023,14 +1131,14 @@ class ExpenditureOut(BaseModel):
     created_at: datetime
 
 
-class BudgetLineCreate(BaseModel):
+class BudgetLineCreate(Input):
     name: str = Field(min_length=2, max_length=180)
-    planned_amount: float = Field(gt=0)
+    planned_amount: Money
     notes: str | None = None
 
 
-class ExpenditureCreate(BaseModel):
-    amount: float = Field(gt=0)
+class ExpenditureCreate(Input):
+    amount: Money
     notes: str | None = None
     spent_at: str | None = None
 

@@ -1,16 +1,19 @@
 import logging
 import os
 
-from .observability import RequestLogMiddleware, setup as setup_observability
+from .observability import RequestLogMiddleware, is_production, setup as setup_observability
 
 setup_observability()  # before the routers import, so their start-up warnings are logged
 
 from contextlib import asynccontextmanager  # noqa: E402
 
-from fastapi import FastAPI  # noqa: E402
+from fastapi import FastAPI, Request  # noqa: E402
+from fastapi.exceptions import RequestValidationError  # noqa: E402
 from fastapi.middleware.cors import CORSMiddleware  # noqa: E402
+from fastapi.responses import JSONResponse  # noqa: E402
 
 from .database import store  # noqa: E402
+from .http_guard import HttpGuardMiddleware  # noqa: E402
 from .jobs import drain as drain_jobs  # noqa: E402
 from .routers import (  # noqa: E402
     announcements,
@@ -50,7 +53,32 @@ async def lifespan(_app: FastAPI):
     drain_jobs(timeout=float(os.getenv("AI_JOB_SHUTDOWN_WAIT_SECONDS", "25")))
 
 
-app = FastAPI(title=os.getenv("APP_NAME", "Quorum API"), lifespan=lifespan)
+# The full list of API addresses helps attackers more than visitors, so production hides it unless asked.
+_show_docs = not is_production() or os.getenv("SHOW_API_DOCS", "").lower() == "true"
+app = FastAPI(
+    title=os.getenv("APP_NAME", "Quorum API"),
+    lifespan=lifespan,
+    docs_url="/docs" if _show_docs else None,
+    redoc_url="/redoc" if _show_docs else None,
+    openapi_url="/openapi.json" if _show_docs else None,
+)
+
+
+@app.exception_handler(RequestValidationError)
+async def explain_bad_input(_request: Request, exc: RequestValidationError) -> JSONResponse:
+    """Say what's wrong without repeating what was sent: it may be a password, or a value JSON can't hold."""
+    return JSONResponse(
+        status_code=422,
+        content={"detail": [
+            {"loc": list(error["loc"]), "msg": error["msg"].removeprefix("Value error, "), "type": error["type"]} for error in exc.errors()
+        ]},
+    )
+
+
+@app.exception_handler(OverflowError)
+async def number_too_large(_request: Request, _exc: OverflowError) -> JSONResponse:
+    return JSONResponse(status_code=422, content={"detail": "That number is too large."})
+
 
 frontend_origin = os.getenv("FRONTEND_ORIGIN", "*")
 allowed_origins = [frontend_origin] if frontend_origin != "*" else ["*"]
@@ -58,10 +86,11 @@ allowed_origins = [frontend_origin] if frontend_origin != "*" else ["*"]
 app.add_middleware(
     CORSMiddleware,
     allow_origins=allowed_origins,
-    allow_credentials=True,
+    allow_credentials=False,  # sign-in uses a header here, never cookies
     allow_methods=["*"],
     allow_headers=["*"],
 )
+app.add_middleware(HttpGuardMiddleware)
 app.add_middleware(RequestLogMiddleware)
 
 
