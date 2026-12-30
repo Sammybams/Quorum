@@ -38,7 +38,8 @@ type CampaignDetail = Campaign & {
   contributor_count: number;
 };
 
-export default async function CampaignsPage({ params }: { params: { workspaceSlug: string } }) {
+export default async function CampaignsPage(props: { params: Promise<{ workspaceSlug: string }> }) {
+  const params = await props.params;
   const workspace = await serverApiGet<Workspace>(`/workspaces/slug/${params.workspaceSlug}`);
   const campaignsPage = await serverApiGet<Page<Campaign>>(`/workspaces/${workspace.id}/campaigns`);
   const campaigns = campaignsPage.items;

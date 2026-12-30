@@ -1,7 +1,7 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { FormEvent, useState } from "react";
+import { FormEvent, useState, use } from "react";
 
 import BackLink from "@/components/back-link";
 import CoverPicker from "@/components/events/cover-picker";
@@ -21,7 +21,8 @@ function slugify(input: string) {
     .slice(0, 80);
 }
 
-export default function NewEventPage({ params }: { params: { workspaceSlug: string } }) {
+export default function NewEventPage(props: { params: Promise<{ workspaceSlug: string }> }) {
+  const params = use(props.params);
   const router = useRouter();
   const [title, setTitle] = useState("");
   const [eventType, setEventType] = useState("social");

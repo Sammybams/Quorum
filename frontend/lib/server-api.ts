@@ -14,14 +14,14 @@ export const PATHNAME_HEADER = "x-quorum-pathname";
  * - 404: renders the nearest not-found page.
  */
 export async function serverApiGet<T>(path: string): Promise<T> {
-  const token = cookies().get(ACCESS_TOKEN_COOKIE)?.value;
+  const token = (await cookies()).get(ACCESS_TOKEN_COOKIE)?.value;
   const res = await fetch(`${API_BASE_URL}${path}`, {
     cache: "no-store",
     headers: token ? { Authorization: `Bearer ${token}` } : {},
   });
 
   if (res.status === 401) {
-    const current = headers().get(PATHNAME_HEADER) || "/";
+    const current = (await headers()).get(PATHNAME_HEADER) || "/";
     redirect(`/session/refresh?next=${encodeURIComponent(current)}`);
   }
   if (res.status === 404) {

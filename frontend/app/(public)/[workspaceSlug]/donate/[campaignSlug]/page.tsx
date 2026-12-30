@@ -6,7 +6,10 @@ import { DonationForm } from "@/components/public/donation-form";
 
 const APP_URL = process.env.NEXT_PUBLIC_APP_URL || "http://localhost:3000";
 
-export async function generateMetadata({ params }: { params: { workspaceSlug: string; campaignSlug: string } }): Promise<Metadata> {
+export async function generateMetadata(
+  props: { params: Promise<{ workspaceSlug: string; campaignSlug: string }> }
+): Promise<Metadata> {
+  const params = await props.params;
   const campaign = await getWorkspaceCampaign(params.workspaceSlug, params.campaignSlug);
   if (!campaign) return {};
 
@@ -33,7 +36,10 @@ export async function generateMetadata({ params }: { params: { workspaceSlug: st
   };
 }
 
-export default async function DonatePage({ params }: { params: { workspaceSlug: string; campaignSlug: string } }) {
+export default async function DonatePage(
+  props: { params: Promise<{ workspaceSlug: string; campaignSlug: string }> }
+) {
+  const params = await props.params;
   const campaign = await getWorkspaceCampaign(params.workspaceSlug, params.campaignSlug);
   if (!campaign) notFound();
   const percent = campaign.target_amount > 0 ? Math.round((campaign.raised_amount / campaign.target_amount) * 100) : 0;

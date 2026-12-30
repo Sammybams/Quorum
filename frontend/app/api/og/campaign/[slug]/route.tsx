@@ -3,7 +3,8 @@ import { getCampaignBySlug, getWorkspaceCampaign, formatNaira } from "@/lib/api/
 
 export const runtime = "edge";
 
-export async function GET(request: Request, { params }: { params: { slug: string } }) {
+export async function GET(request: Request, props: { params: Promise<{ slug: string }> }) {
+  const params = await props.params;
   const host = new URL(request.url).host;
   const workspaceSlug = new URL(request.url).searchParams.get("w");
   const campaign = workspaceSlug ? await getWorkspaceCampaign(workspaceSlug, params.slug) : await getCampaignBySlug(params.slug);

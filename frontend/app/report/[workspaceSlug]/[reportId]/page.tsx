@@ -1,9 +1,10 @@
 import PrintReportClient from "./print-report-client";
 
-export default function ReportPrintPage({
-  params,
-}: {
-  params: { workspaceSlug: string; reportId: string };
-}) {
+export default async function ReportPrintPage(
+  props: {
+    params: Promise<{ workspaceSlug: string; reportId: string }>;
+  }
+) {
+  const params = await props.params;
   return <PrintReportClient params={params} />;
 }

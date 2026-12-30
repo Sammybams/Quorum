@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { FormEvent, useEffect, useState } from "react";
+import { FormEvent, useEffect, useState, use } from "react";
 import { useRouter } from "next/navigation";
 
 import BackLink from "@/components/back-link";
@@ -26,7 +26,8 @@ type MeetingPayload = {
 
 const DURATIONS = [30, 45, 60, 90, 120];
 
-export default function NewMeetingPage({ params }: { params: { workspaceSlug: string } }) {
+export default function NewMeetingPage(props: { params: Promise<{ workspaceSlug: string }> }) {
+  const params = use(props.params);
   const router = useRouter();
   const [workspace, setWorkspace] = useState<Workspace | null>(null);
   const [status, setStatus] = useState<IntegrationStatus | null>(null);

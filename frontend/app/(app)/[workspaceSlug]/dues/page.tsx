@@ -5,7 +5,8 @@ import { LEDGER_PAGE_SIZE, type DuesCycle, type DuesPayment, type DuesSummary } 
 
 type Workspace = { id: number; slug: string; name: string };
 
-export default async function DuesPage({ params }: { params: { workspaceSlug: string } }) {
+export default async function DuesPage(props: { params: Promise<{ workspaceSlug: string }> }) {
+  const params = await props.params;
   const workspace = await serverApiGet<Workspace>(`/workspaces/slug/${params.workspaceSlug}`);
   const [cycles, summary, payments] = await Promise.all([
     serverApiGet<DuesCycle[]>(`/workspaces/${workspace.id}/dues-cycles`),

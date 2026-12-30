@@ -13,7 +13,8 @@ import { coverUrl, eventDateParts, posterPalette } from "@/lib/event-format";
 
 const APP_URL = process.env.NEXT_PUBLIC_APP_URL || "http://localhost:3000";
 
-export async function generateMetadata({ params }: { params: { workspaceSlug: string; eventSlug: string } }): Promise<Metadata> {
+export async function generateMetadata(props: { params: Promise<{ workspaceSlug: string; eventSlug: string }> }): Promise<Metadata> {
+  const params = await props.params;
   const event = await getWorkspaceEvent(params.workspaceSlug, params.eventSlug);
   if (!event) return {};
 
@@ -40,7 +41,8 @@ export async function generateMetadata({ params }: { params: { workspaceSlug: st
   };
 }
 
-export default async function PublicEventPage({ params }: { params: { workspaceSlug: string; eventSlug: string } }) {
+export default async function PublicEventPage(props: { params: Promise<{ workspaceSlug: string; eventSlug: string }> }) {
+  const params = await props.params;
   const event = await getWorkspaceEvent(params.workspaceSlug, params.eventSlug);
   if (!event) notFound();
 

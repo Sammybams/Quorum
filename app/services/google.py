@@ -14,6 +14,7 @@ from urllib.request import Request, urlopen
 from dotenv import load_dotenv
 
 from ..email import EmailResult, build_invitation_email
+from ..utils.secret_box import decrypt_secret, encrypt_secret
 
 logger = logging.getLogger(__name__)
 
@@ -191,19 +192,46 @@ def google_doc_text(*, access_token: str, document_id: str) -> str:
     return "\n".join(parts).strip()
 
 
+def store_google_tokens(integration, access_token: str | None, refresh_token: str | None) -> None:
+    """Put tokens on the record encrypted. Google only sends a refresh token on first consent, so
+    a missing one keeps what is already stored."""
+    if access_token:
+        integration["access_token_encrypted"] = encrypt_secret(access_token)
+    if refresh_token:
+        integration["refresh_token_encrypted"] = encrypt_secret(refresh_token)
+    integration["access_token"] = None
+    integration["refresh_token"] = None
+
+
+def read_google_tokens(integration) -> tuple[str | None, str | None]:
+    """(access, refresh). Falls back to the plain fields used before tokens were encrypted."""
+    return (
+        decrypt_secret(integration.get("access_token_encrypted")) or integration.get("access_token"),
+        decrypt_secret(integration.get("refresh_token_encrypted")) or integration.get("refresh_token"),
+    )
+
+
+def encrypt_stored_google_tokens(db) -> int:
+    """Encrypt tokens saved in plain text by earlier versions. Safe to run on every start."""
+    changed = 0
+    for integration in db.find_many("integrations", {"provider": "google_workspace"}):
+        if integration.get("access_token") or integration.get("refresh_token"):
+            store_google_tokens(integration, integration.get("access_token"), integration.get("refresh_token"))
+            db.save("integrations", integration)
+            changed += 1
+    return changed
+
+
 def access_token_for_integration(integration) -> tuple[str, datetime | None]:
-    access_token = integration.get("access_token")
+    access_token, refresh_token = read_google_tokens(integration)
     expires_at = integration.get("expires_at")
-    refresh_token = integration.get("refresh_token")
     now = datetime.utcnow() + timedelta(seconds=60)
     if access_token and (expires_at is None or expires_at > now):
         return access_token, expires_at
     if not refresh_token:
-        raise GoogleIntegrationError("Google connection has expired and no refresh token is stored.")
+        raise GoogleIntegrationError("The Google connection has expired. Disconnect and reconnect it in Settings.")
     refreshed = refresh_google_token(refresh_token=refresh_token)
-    integration["access_token"] = refreshed.access_token
-    if refreshed.refresh_token:
-        integration["refresh_token"] = refreshed.refresh_token
+    store_google_tokens(integration, refreshed.access_token, refreshed.refresh_token)
     integration["expires_at"] = refreshed.expires_at
     integration["scope"] = refreshed.scope
     integration["updated_at"] = datetime.utcnow()

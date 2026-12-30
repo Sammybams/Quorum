@@ -12,13 +12,14 @@ type Task = {
   status: string;
 };
 
-export default async function TasksPage({
-  params,
-  searchParams,
-}: {
-  params: { workspaceSlug: string };
-  searchParams?: Record<string, string | string[] | undefined>;
-}) {
+export default async function TasksPage(
+  props: {
+    params: Promise<{ workspaceSlug: string }>;
+    searchParams?: Promise<Record<string, string | string[] | undefined>>;
+  }
+) {
+  const searchParams = await props.searchParams;
+  const params = await props.params;
   const workspace = await serverApiGet<Workspace>(`/workspaces/slug/${params.workspaceSlug}`);
   const page = pageNumber(searchParams);
   const tasksPage = await serverApiGet<Page<Task>>(`/workspaces/${workspace.id}/tasks?${pageQuery(page)}`);
