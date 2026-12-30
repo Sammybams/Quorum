@@ -87,19 +87,29 @@ def restore_membership(db: MongoStore, membership: models.WorkspaceMember, role:
 
 
 def withdraw_invitations(
-    db: MongoStore, workspace_id: int, user: models.User, *, sent_to_them: bool, could_invite: bool
+    db: MongoStore, workspace_id: int, user: models.User, *, sent_to_them: bool, could_invite: bool, still_fine: models.Role
 ) -> tuple[int, int]:
-    """Cancel invitations a departing officer sent or was sent, and join links they could have copied.
+    """Cancel invitations a departing officer sent or was sent, and any others or join links they could have copied.
+
+    Other people's invitations for roles no stronger than `still_fine` are left alone.
 
     Returns how many invitations and links were stopped.
     """
     whose = [{"invited_by_user_id": user.id}] + ([{"email": user.email}] if sent_to_them else [])
+    if could_invite:
+        whose.append({"role_id": {"$in": _stronger_roles(db, workspace_id, still_fine)}})
     invitations = db.update_many(
         "invitations", {"workspace_id": workspace_id, "status": "pending", "$or": whose}, {"status": "cancelled"}
     )
     # Anyone who can invite can copy join links, so there's no telling which ones they kept.
     links = db.update_many("invite_links", {"workspace_id": workspace_id, "is_active": True}, {"is_active": False}) if could_invite else 0
     return invitations, links
+
+
+def _stronger_roles(db: MongoStore, workspace_id: int, role: models.Role) -> list[int]:
+    """Roles that someone with this role couldn't give."""
+    holder = models.WorkspaceMember(role=role)
+    return [other.id for other in db.find_many("roles", {"workspace_id": workspace_id}) if not can_grant(holder, other)]
 
 
 def withdraw_after_role_change(
@@ -112,13 +122,11 @@ def withdraw_after_role_change(
     if held is None or "members.invite" not in held.permissions:
         return 0, 0  # they couldn't see any
     if "members.invite" not in role.permissions:
-        return withdraw_invitations(db, workspace_id, user, sent_to_them=False, could_invite=True)
+        return withdraw_invitations(db, workspace_id, user, sent_to_them=False, could_invite=True, still_fine=role)
     if set(held.permissions) <= set(role.permissions):
         return 0, 0
-    now = models.WorkspaceMember(role=role)
-    too_strong = [other.id for other in db.find_many("roles", {"workspace_id": workspace_id}) if not can_grant(now, other)]
     # Whoever sent them: officers can read each other's invitations, and holding the link is enough to accept one.
-    query = {"workspace_id": workspace_id, "role_id": {"$in": too_strong}}
+    query = {"workspace_id": workspace_id, "role_id": {"$in": _stronger_roles(db, workspace_id, role)}}
     return (
         db.update_many("invitations", {**query, "status": "pending"}, {"status": "cancelled"}),
         db.update_many("invite_links", {**query, "is_active": True}, {"is_active": False}),

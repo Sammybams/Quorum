@@ -395,3 +395,89 @@ def test_other_workspaces_links_are_left_alone(client, acme, payments_off):
     _, past_member = join(client, "acme", "past@x.com", role_of("acme", "owner").id)
     assert change(client, wid, owner, past_member.id, role_of("acme", "secretary").id).status_code == 200
     assert accept(client, beta_link, "new@x.com", "join").status_code == 200
+
+
+@pytest.mark.parametrize("how", ["removed", "can no longer invite", "transferred"])
+def test_losing_invites_also_stops_stronger_invitations_others_sent(client, acme, how, payments_off):
+    wid, owner = acme
+    _, past_member = join(client, "acme", "past@x.com", role_of("acme", "owner").id)
+    _, other = join(client, "acme", "other@x.com", role_of("acme", "core_member").id)
+    core = role_of("acme", "core_member").id
+    stronger = [(email, invite(client, wid, owner, email, key)) for email, key in (("a@x.com", "owner"), ("b@x.com", "secretary"))]
+    ordinary = invite(client, wid, owner, "fresher@x.com")
+    if how == "removed":
+        r = remove(client, wid, owner, past_member.id)
+    elif how == "transferred":
+        r = transfer(client, wid, owner, past_member.id, target_member_id=other.id,
+                     role_id=role_of("acme", "owner").id, outgoing_member_role_id=core)
+    else:
+        r = change(client, wid, owner, past_member.id, core)
+    assert r.status_code == 200, r.text
+    for email, token in stronger:
+        assert accept(client, token, email).status_code == 404
+    assert accept(client, ordinary, "fresher@x.com").status_code == 200
+    assert "2 pending invitations stopped working." in r.json()["message"]
+
+
+def test_removing_someone_who_could_not_invite_stops_nothing_others_sent(client, acme):
+    wid, owner = acme
+    _, member = join(client, "acme", "core@x.com", role_of("acme", "core_member").id)
+    token = invite(client, wid, owner, "sec@x.com", "secretary")
+    assert remove(client, wid, owner, member.id).status_code == 200
+    assert accept(client, token, "sec@x.com").status_code == 200
+
+
+def edit_role(client, wid, headers, role_id, permissions):
+    r = client.patch(f"{P}/workspaces/{wid}/roles/{role_id}", headers=headers, json={"permissions": permissions})
+    assert r.status_code == 200, r.text
+
+
+@pytest.fixture
+def vice(client, acme):
+    """Someone in a custom role, another role just as strong, and what that role's holders could copy."""
+    wid, owner = acme
+    base = list(role_of("acme", "secretary").permissions)
+    role, twin = (custom_role(client, wid, owner, name, base + ["members.edit"]) for name in ("Vice", "Twin"))
+    headers, _ = join(client, "acme", "vice@x.com", role)
+    return base, role, twin, headers
+
+
+def test_taking_permissions_from_a_role_stops_stronger_invitations_and_links(client, acme, vice):
+    wid, owner = acme
+    base, role, twin, headers = vice
+    link = make_link(client, wid, headers, twin)
+    r = client.post(f"{P}/workspaces/{wid}/invitations", headers=owner, json={"email": "a@x.com", "role_id": twin})
+    own_role_link = make_link(client, wid, headers, role)
+    kept_link = make_link(client, wid, headers, role_of("acme", "secretary").id)
+    edit_role(client, wid, owner, role, base)
+    assert accept(client, link, "b@x.com", "join").status_code == 404
+    assert accept(client, r.json()["token"], "a@x.com").status_code == 404
+    assert accept(client, own_role_link, "c@x.com", "join").status_code == 200  # gives the role as it is now
+    assert accept(client, kept_link, "d@x.com", "join").status_code == 200
+
+
+def test_taking_invites_from_a_role_stops_what_its_holders_sent(client, acme, vice):
+    wid, owner = acme
+    base, role, _, headers = vice
+    sent = invite(client, wid, headers, "a@x.com")
+    unrelated = invite(client, wid, owner, "fresher@x.com")
+    link = make_link(client, wid, headers, role_of("acme", "core_member").id)
+    edit_role(client, wid, owner, role, [p for p in base if p != "members.invite"])
+    assert accept(client, sent, "a@x.com").status_code == 404
+    assert accept(client, link, "b@x.com", "join").status_code == 404
+    assert accept(client, unrelated, "fresher@x.com").status_code == 200
+
+
+@pytest.mark.parametrize("change_made", ["nobody has it", "permission added", "renamed"])
+def test_other_role_edits_stop_nothing(client, acme, vice, change_made):
+    wid, owner = acme
+    base, role, twin, _ = vice
+    link = make_link(client, wid, owner, twin)
+    if change_made == "nobody has it":
+        store.update_many("workspace_members", {"role_id": role}, {"status": "removed"})
+        edit_role(client, wid, owner, role, base)
+    elif change_made == "permission added":
+        edit_role(client, wid, owner, role, base + ["members.edit", "events.manage"])
+    else:
+        assert client.patch(f"{P}/workspaces/{wid}/roles/{role}", headers=owner, json={"name": "Deputy"}).status_code == 200
+    assert accept(client, link, "b@x.com", "join").status_code == 200

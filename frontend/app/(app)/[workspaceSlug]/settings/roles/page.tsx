@@ -38,6 +38,11 @@ export default function RolesPage(props: { params: Promise<{ workspaceSlug: stri
   const [code, setCode] = useState("");
   // People may already have this role, so adding control of money to it takes a code.
   const givesControl = editingRole !== null && controlsMoney(permissions.filter((item) => !editingRole.permissions.includes(item)));
+  // People with this role may have copied links or invitations it could give until now.
+  const stopsInvites =
+    editingRole !== null &&
+    editingRole.permissions.includes("members.invite") &&
+    editingRole.permissions.some((item) => !permissions.includes(item));
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -223,6 +228,13 @@ export default function RolesPage(props: { params: Promise<{ workspaceSlug: stri
                 </div>
               ))}
             </div>
+            {stopsInvites ? (
+              <p className="muted-copy">
+                {permissions.includes("members.invite")
+                  ? "If anyone has this role, join links and pending invitations for stronger roles will stop working. You can make new ones."
+                  : "If anyone has this role, invitations they sent, invitations to stronger roles and all your join links will stop working. You can make new ones."}
+              </p>
+            ) : null}
             {givesControl ? <GrantCode workspaceSlug={params.workspaceSlug} value={code} onChange={setCode} /> : null}
             {error ? <p className="form-error">{error}</p> : null}
             {editingRole?.key === "owner" ? <p className="muted-copy">This role always has full access, so it can&apos;t be changed.</p> : null}
