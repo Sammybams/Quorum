@@ -26,6 +26,8 @@ Quorum brings together the core workflows student leaders usually scatter across
 - budgets, budget lines, expenditures, and export
 - announcements with targeting and scheduling
 - short links and public portal surfaces
+- online dues payments that go straight to each association's bank account
+- a step-by-step Help guide inside the app
 
 ## Product Modules
 
@@ -48,7 +50,8 @@ Quorum brings together the core workflows student leaders usually scatter across
 ### Finance
 - dues cycles
 - dues payments
-- Paystack initialization support
+- online dues payments and receipts through Paystack
+- a payout bank account for each workspace
 - campaign fundraising
 - contribution ledger
 - funding streams
@@ -127,6 +130,9 @@ Important routes:
 - `/{workspaceSlug}/settings/roles`
 - `/{workspaceSlug}/settings/workspace`
 - `/{workspaceSlug}/settings/integrations`
+- `/{workspaceSlug}/settings/payouts` - bank account for online payments
+- `/{workspaceSlug}/help` - user guide
+- `/{workspaceSlug}/pay/{cycleId}` - public dues payment page
 - `/portal/{workspaceSlug}`
 - `/donate/{campaignSlug}`
 - `/e/{eventSlug}`
@@ -336,7 +342,13 @@ Meetings support a transcript-to-minutes workflow:
    - action items
 4. Action items can become linked tasks
 
+## User Guide
+
+The guide people see in the app (profile menu, then Help) is written in `frontend/lib/help.ts`. When a screen changes, update its text there and retake its picture with [scripts/help-screenshots](scripts/help-screenshots/README.md).
+
 ## Demo and QA Docs
+
+See [docs/README.md](docs/README.md) for a list of every document.
 
 For a guided walkthrough, see:
 
