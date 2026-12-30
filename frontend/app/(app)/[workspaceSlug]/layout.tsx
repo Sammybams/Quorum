@@ -7,6 +7,7 @@ import { useEffect, useRef, useState, use } from "react";
 
 import ThemeToggle from "@/components/theme-toggle";
 import { apiPost } from "@/lib/api";
+import { topicForPath } from "@/lib/help";
 import { clearSession, readSession, saveSession, type QuorumSession, type QuorumWorkspace } from "@/lib/session";
 
 type NavItem = { label: string; icon: string; href: string };
@@ -44,6 +45,7 @@ const navSections: { title?: string; items: NavItem[] }[] = [
     items: [
       { label: "Integrations", icon: "hub", href: "settings/integrations" },
       { label: "Settings", icon: "settings", href: "settings/roles" },
+      { label: "Help", icon: "help", href: "help" },
     ],
   },
 ];
@@ -74,6 +76,7 @@ export default function WorkspaceLayout(
   const workspaceMenuRef = useRef<HTMLDivElement | null>(null);
   const profileMenuRef = useRef<HTMLDivElement | null>(null);
   const workspaceName = session?.workspace_name || params.workspaceSlug;
+  const pageGuide = topicForPath(pathname.slice(base.length + 1));
   const workspaceLabel = workspaceName.split("-").join(" ");
   const prefetchTargets = [
     `${base}/dashboard`,
@@ -384,6 +387,20 @@ export default function WorkspaceLayout(
                     </span>
                     Integrations
                   </Link>
+                  <Link href={`${base}/help`} prefetch>
+                    <span className="material-symbols-outlined" aria-hidden="true">
+                      help
+                    </span>
+                    Help
+                  </Link>
+                  {pageGuide ? (
+                    <Link href={`${base}/help/${pageGuide.slug}`} prefetch>
+                      <span className="material-symbols-outlined" aria-hidden="true">
+                        menu_book
+                      </span>
+                      Guide for this page
+                    </Link>
+                  ) : null}
                   <button type="button" onClick={signOut}>
                     <span className="material-symbols-outlined" aria-hidden="true">
                       logout

@@ -1597,6 +1597,13 @@ select:-webkit-autofill {
 .side-stack {
   display: grid;
   gap: 10px;
+  /* Long text wraps instead of widening the page. */
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.content-grid > *,
+.report-layout > * {
+  min-width: 0;
 }
 
 .panel-card {
@@ -1701,7 +1708,7 @@ select:-webkit-autofill {
 .mini-list div {
   align-items: center;
   background: transparent;
-  border-bottom: 1px solid #f1f5f9;
+  border-bottom: 1px solid var(--outline);
   border-radius: 0;
   display: flex;
   gap: 10px;
@@ -1829,7 +1836,7 @@ select:-webkit-autofill {
 
 .data-table td {
   background: transparent;
-  border-bottom: 1px solid #f1f5f9;
+  border-bottom: 1px solid var(--outline);
   font-size: 12px;
   padding: 8px 10px;
 }
@@ -1873,7 +1880,7 @@ select:-webkit-autofill {
 .invite-modal-row {
   align-items: center;
   background: var(--surface-low);
-  border: 1px solid #eef2f7;
+  border: 1px solid var(--outline);
   border-radius: 8px;
   display: grid;
   gap: 10px;
@@ -2332,7 +2339,7 @@ select:-webkit-autofill {
 
 .portal-list a,
 .portal-announcements div {
-  border-bottom: 1px solid #f1f5f9;
+  border-bottom: 1px solid var(--outline);
   display: grid;
   gap: 2px;
   min-height: 38px;
@@ -2378,7 +2385,7 @@ select:-webkit-autofill {
 }
 
 .role-list {
-  border: 1px solid #f1f5f9;
+  border: 1px solid var(--outline);
   border-radius: 8px;
   display: grid;
   overflow: hidden;
@@ -2387,7 +2394,7 @@ select:-webkit-autofill {
 .role-card {
   background: var(--surface-lowest);
   border: 0;
-  border-bottom: 1px solid #f1f5f9;
+  border-bottom: 1px solid var(--outline);
   color: inherit;
   display: grid;
   gap: 10px;
@@ -2434,7 +2441,7 @@ select:-webkit-autofill {
 
 .permission-chips span {
   background: var(--surface-lowest);
-  border: 1px solid #eef2f7;
+  border: 1px solid var(--outline);
   border-radius: 4px;
   color: var(--text-muted);
   font-size: 10.5px;
@@ -2455,7 +2462,7 @@ select:-webkit-autofill {
 
 .permission-picker > div {
   background: var(--surface-lowest);
-  border: 1px solid #f1f5f9;
+  border: 1px solid var(--outline);
   border-radius: 8px;
   display: grid;
   gap: 0;
@@ -2464,7 +2471,7 @@ select:-webkit-autofill {
 
 .permission-picker > div > strong {
   background: var(--surface-low);
-  border-bottom: 1px solid #f1f5f9;
+  border-bottom: 1px solid var(--outline);
   color: var(--text);
   font-size: 12px;
   font-weight: 600;
@@ -2473,7 +2480,7 @@ select:-webkit-autofill {
 
 .checkbox-row {
   align-items: center;
-  border-bottom: 1px solid #f8fafc;
+  border-bottom: 1px solid var(--outline);
   display: grid !important;
   gap: 10px !important;
   grid-template-columns: 16px 1fr;
@@ -2904,6 +2911,11 @@ select:-webkit-autofill {
 .report-recommendation-list {
   display: grid;
   gap: 16px;
+}
+
+.report-content-stack,
+.report-preview {
+  grid-template-columns: minmax(0, 1fr);
 }
 
 .report-list-card {
@@ -6486,6 +6498,16 @@ select:-webkit-autofill {
   min-width: 0;
 }
 
+.list-search input,
+.help-search input {
+  background: var(--surface-lowest);
+  border: 1px solid var(--outline);
+  border-radius: 8px;
+  color: var(--text);
+  min-height: 40px;
+  padding: 0 12px;
+}
+
 .event-guest-more {
   display: flex;
   align-items: center;
@@ -6670,4 +6692,296 @@ select:-webkit-autofill {
 .payout-holder p {
   color: var(--text-muted);
   margin: 4px 0 0;
+}
+
+/* ---------- Help guide ---------- */
+.help-page a:not([class]) {
+  color: var(--primary);
+}
+
+.help-search {
+  align-items: center;
+  display: flex;
+  max-width: 560px;
+  position: relative;
+}
+
+.help-search .material-symbols-outlined {
+  color: var(--text-muted);
+  left: 12px;
+  pointer-events: none;
+  position: absolute;
+}
+
+.help-search input[type="search"] {
+  padding-left: 42px;
+  width: 100%;
+}
+
+.help-group-title {
+  font-size: 1rem;
+  margin: 0 0 12px;
+}
+
+.help-topic-grid,
+.help-start ol {
+  display: grid;
+  gap: 12px;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 260px), 1fr));
+}
+
+.help-start ol {
+  counter-reset: step;
+  list-style: none;
+  margin: 16px 0 0;
+  padding: 0;
+}
+
+.help-start li {
+  counter-increment: step;
+}
+
+.help-page .help-start li a {
+  background: var(--surface-low);
+  border-radius: 10px;
+  color: var(--text);
+  display: block;
+  height: 100%;
+  padding: 14px 16px;
+}
+
+.help-start li strong::before {
+  color: var(--primary);
+  content: counter(step) ". ";
+}
+
+.help-start li span,
+.help-topic-card small,
+.help-results small {
+  color: var(--text-muted);
+  display: block;
+  font-size: 13px;
+  line-height: 1.45;
+  margin-top: 4px;
+}
+
+.help-topic-card {
+  background: var(--surface-lowest);
+  border: 1px solid var(--outline);
+  border-radius: 10px;
+  display: flex;
+  gap: 12px;
+  padding: 16px;
+}
+
+.help-topic-card > .material-symbols-outlined {
+  color: var(--primary);
+}
+
+.help-page .help-start li a:hover,
+.help-topic-card:hover,
+.help-page .help-results a:hover,
+.help-page .help-next a:hover {
+  box-shadow: inset 0 0 0 1px var(--primary);
+}
+
+.help-results {
+  display: grid;
+  gap: 8px;
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.help-page .help-results a,
+.help-page .help-next a {
+  background: var(--surface-lowest);
+  border: 1px solid var(--outline);
+  border-radius: 10px;
+  color: var(--text);
+  display: block;
+  padding: 12px 16px;
+}
+
+.help-layout {
+  align-items: start;
+  display: grid;
+  gap: 28px;
+  grid-template-columns: minmax(0, 1fr) 220px;
+}
+
+.help-body {
+  display: grid;
+  gap: 18px;
+  grid-template-columns: minmax(0, 1fr);
+  min-width: 0;
+}
+
+.help-task {
+  line-height: 1.6;
+  scroll-margin-top: 16px;
+}
+
+.help-task:target {
+  border-color: var(--primary);
+}
+
+.help-task > p {
+  margin: 10px 0 0;
+}
+
+.help-steps {
+  display: grid;
+  gap: 8px;
+  margin: 12px 0 0;
+  padding-left: 22px;
+}
+
+.help-page .help-task a:not([class]) {
+  text-decoration: underline;
+}
+
+.help-task > .help-note,
+.help-task > .help-locked {
+  background: var(--surface-low);
+  border-radius: 10px;
+  margin-top: 14px;
+  padding: 12px 14px;
+}
+
+.help-locked {
+  align-items: center;
+  display: flex;
+  gap: 8px;
+}
+
+.help-shot {
+  margin: 18px 0 0;
+}
+
+.help-shot img {
+  border: 1px solid var(--outline);
+  border-radius: 10px;
+  display: block;
+  height: auto;
+  width: 100%;
+}
+
+.help-shot-dark,
+:root[data-theme="dark"] .help-shot-light {
+  display: none;
+}
+
+:root[data-theme="dark"] .help-shot-dark {
+  display: block;
+}
+
+.help-shot figcaption {
+  color: var(--text-muted);
+  font-size: 13px;
+  margin-top: 10px;
+}
+
+.help-shot figcaption ol {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 18px;
+  list-style: none;
+  margin: 0 0 6px;
+  counter-reset: point;
+  padding: 0;
+}
+
+.help-shot figcaption li {
+  align-items: center;
+  counter-increment: point;
+  display: inline-flex;
+  gap: 6px;
+}
+
+/* Same look as the markers drawn on the screenshots. */
+.help-shot figcaption li::before {
+  align-items: center;
+  background: #b91c1c;
+  border-radius: 50%;
+  color: #ffffff;
+  content: counter(point);
+  display: inline-flex;
+  font-size: 11px;
+  font-weight: 600;
+  height: 20px;
+  justify-content: center;
+  width: 20px;
+}
+
+.help-role-table th[scope="row"] {
+  font-weight: 500;
+  text-align: left;
+  text-transform: none;
+}
+
+.help-next {
+  display: grid;
+  gap: 12px;
+  grid-template-columns: 1fr 1fr;
+}
+
+.help-next small {
+  color: var(--text-muted);
+  display: block;
+}
+
+.help-aside {
+  display: grid;
+  font-size: 13px;
+  gap: 22px;
+  max-height: calc(100vh - 120px);
+  overflow-y: auto;
+  position: sticky;
+  top: 0;
+}
+
+.help-aside h2 {
+  font-size: 13px;
+  margin: 0 0 8px;
+}
+
+.help-aside ul {
+  display: grid;
+  gap: 8px;
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.help-page .help-aside a {
+  color: var(--text-muted);
+}
+
+.help-page .help-aside a:hover,
+.help-page .help-aside a[aria-current] {
+  color: var(--primary);
+}
+
+@media (max-width: 1100px) {
+  .help-layout {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .help-aside {
+    max-height: none;
+    order: -1;
+    position: static;
+  }
+
+  .help-all {
+    display: none;
+  }
+}
+
+@media (max-width: 760px) {
+  /* The menu bar stays at the top of the page here. */
+  .help-task {
+    scroll-margin-top: 84px;
+  }
 }
