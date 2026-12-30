@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import os
 from datetime import datetime
-from urllib.parse import quote
+from urllib.parse import quote, urlencode
 
 from fastapi import APIRouter, Depends, HTTPException
 from fastapi.responses import RedirectResponse
@@ -228,7 +228,6 @@ def google_oauth_callback(code: str | None = None, state: str | None = None, err
     if not state_payload:
         raise HTTPException(status_code=400, detail="Invalid OAuth state.")
 
-    workspace_id = int(state_payload["workspace_id"])
     workspace_slug = state_payload.get("workspace_slug") or ""
     redirect_base = f"{_frontend_base()}/{workspace_slug}/settings/integrations"
     if error:
@@ -236,17 +235,34 @@ def google_oauth_callback(code: str | None = None, state: str | None = None, err
     if not code:
         return RedirectResponse(url=f"{redirect_base}?provider=google_workspace&status=error&message={quote('Missing OAuth code')}", status_code=302)
 
+    # Google sends the browser here, where Quorum can't tell whose browser it is. Hand over to the
+    # Integrations page, which finishes as the signed-in person (see complete_google_oauth).
+    return RedirectResponse(url=f"{redirect_base}?{urlencode({'google_code': code, 'google_state': state})}", status_code=302)
+
+
+@router.post("/google/complete", response_model=schemas.IntegrationOut)
+def complete_google_oauth(
+    workspace_id: int,
+    payload: schemas.GoogleOAuthComplete,
+    db: MongoStore = Depends(get_db),
+    membership=Depends(require_workspace_permission("integrations.manage")),
+):
+    """Finish connecting Google, only for the person who started it.
+
+    Otherwise someone could send their own "connect Google" link to a victim, and the victim's
+    Gmail and calendar would end up connected to the sender's workspace.
+    """
+    state = decode_signed_token(payload.state, expected_type="google_oauth")
+    if not state or state.get("workspace_id") != workspace_id or state.get("user_id") != membership.user_id:
+        raise HTTPException(status_code=400, detail="That Google sign-in has expired or was started by someone else. Click Connect Google to try again.")
     try:
-        tokens = exchange_google_code(code=code)
+        tokens = exchange_google_code(code=payload.code)
         profile = get_google_profile(access_token=tokens.access_token)
     except GoogleIntegrationError as exc:
-        return RedirectResponse(
-            url=f"{redirect_base}?provider=google_workspace&status=error&message={quote(str(exc)[:180])}",
-            status_code=302,
-        )
+        raise HTTPException(status_code=400, detail=str(exc)[:180]) from exc
 
     existing = db.find_one("integrations", {"workspace_id": workspace_id, "provider": "google_workspace"})
-    payload = {
+    values = {
         "workspace_id": workspace_id,
         "provider": "google_workspace",
         "status": "connected",
@@ -261,11 +277,10 @@ def google_oauth_callback(code: str | None = None, state: str | None = None, err
     integration = existing or {}
     # Older versions stored plain tokens; carry over a refresh token Google didn't send again.
     previous_refresh = integration.get("refresh_token")
-    integration.update(payload)
+    integration.update(values)
     store_google_tokens(integration, tokens.access_token, tokens.refresh_token or previous_refresh)
     if existing:
         db.save("integrations", integration)
     else:
         db.insert("integrations", integration)
-
-    return RedirectResponse(url=f"{redirect_base}?provider=google_workspace&status=connected", status_code=302)
+    return _google_integration_out(workspace_id, integration)

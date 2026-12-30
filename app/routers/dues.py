@@ -6,6 +6,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 from .. import models, schemas
 from ..database import DESC, MongoStore, get_db
 from ..pagination import PageParams, page_params
+from ..payments import refuse_online_reference
 from ..payouts import CheckoutFailed, open_checkout
 from ..dues_standing import OPEN_STATUSES, STARTED, cycle_standing
 from ..rbac import require_workspace_permission
@@ -173,6 +174,10 @@ def create_manual_payment(
         raise HTTPException(status_code=404, detail="Member not found")
     if payload.mark_paid and "dues.confirm_payment" not in _membership.role.permissions:
         raise HTTPException(status_code=403, detail="You can record the payment, but confirming it needs the confirm-payments permission.")
+
+    refuse_online_reference(payload.gateway_ref)
+    if payload.gateway_ref and db.find_one("dues_payments", {"gateway_ref": payload.gateway_ref}):
+        raise HTTPException(status_code=409, detail="A payment with this reference is already recorded.")
 
     now = datetime.utcnow()
     payment = db.insert(

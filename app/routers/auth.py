@@ -1,9 +1,11 @@
 import re
+import time
 from datetime import datetime
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 
-from ..rate_limit import enforce
+from ..rate_limit import client_ip, enforce
+from ..jobs import run_in_background
 from ..email import EmailResult, email_configured, send_password_reset_email, send_verification_email
 from .. import models, schemas
 from ..database import MongoStore, get_db
@@ -22,6 +24,9 @@ from ..security import (
 )
 
 router = APIRouter(prefix="/auth", tags=["auth"])
+# Checked when an email has no account, so a wrong email takes as long as a wrong password and
+# response times don't reveal who has an account.
+_NO_ACCOUNT_HASH = hash_password("no account has this password")
 NOISY_WORKSPACE_MARKERS = ("test", "demo", "sample", "http", "sandbox")
 
 
@@ -233,13 +238,17 @@ def register(request: Request, payload: schemas.AuthRegisterRequest, db: MongoSt
 def login(request: Request, payload: schemas.AuthLoginRequest, db: MongoStore = Depends(get_db)):
     # Per network (campuses share NAT, so keep this generous) and per account.
     enforce(request, "login-ip", limit=60, window=900)
-    enforce(request, "login-email", limit=8, window=900, key=payload.email.strip().lower(),
-            message="Too many sign-in attempts for this account. Wait 15 minutes or reset your password.")
     email = payload.email.strip().lower()
+    slow_down = "Too many sign-in attempts for this account. Wait 15 minutes or reset your password."
+    # Tight per account and network, so a stranger guessing can't lock the real person out; looser
+    # across all networks, to stop many computers guessing the same account.
+    enforce(request, "login-email-ip", limit=8, window=900, key=f"{email}|{client_ip(request)}", message=slow_down)
+    enforce(request, "login-email", limit=50, window=900, key=email, message=slow_down)
     workspace_slug = payload.workspace_slug.strip().lower() if payload.workspace_slug else None
 
     user = db.find_one("users", {"email": email})
     if not user:
+        verify_password(payload.password or "", _NO_ACCOUNT_HASH)
         raise HTTPException(status_code=401, detail="Invalid login details")
 
     password = payload.password or ""
@@ -391,7 +400,8 @@ def forgot_password(request: Request, payload: schemas.ForgotPasswordRequest, db
             message="A reset link was already sent recently. Check your inbox, or try again in an hour.")
     user = db.find_one("users", {"email": payload.email.strip().lower()})
     if user:
-        _create_password_reset(db, user)
+        # In the background, so the reply takes the same time whether or not the account exists.
+        run_in_background("password-reset-email", _create_password_reset, db, user)
     return schemas.AuthStatusResponse(message="If the account exists, a reset link has been sent.")
 
 
@@ -408,8 +418,8 @@ def reset_password(request: Request, payload: schemas.ResetPasswordRequest, db: 
     user = db.find_by_id("users", int(token_payload["sub"]))
     if not user:
         raise HTTPException(status_code=404, detail="User not found")
-    db.update_one("users", {"id": user.id}, {"password_hash": hash_password(payload.password)})
-    db.update_one("password_reset_tokens", {"id": reset_record.id}, {"used_at": datetime.utcnow()})
+    db.update_one("users", {"id": user.id}, {"password_hash": hash_password(payload.password), "password_changed_at": int(time.time())})
+    db.update_many("password_reset_tokens", {"user_id": user.id, "used_at": None}, {"used_at": datetime.utcnow()})
     db.update_many("auth_sessions", {"user_id": user.id, "revoked_at": None}, {"revoked_at": datetime.utcnow()})
     return schemas.AuthStatusResponse(message="Password updated successfully.")
 

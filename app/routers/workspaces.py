@@ -1,13 +1,14 @@
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Request
 
 from .. import schemas
 from ..database import DESC, MongoStore, get_db
 from ..dues_standing import STARTED, CurrentStanding
 from ..membership import sync_workspace_members_from_legacy
-from ..rbac import ensure_default_roles, get_current_user, hydrate_user, require_workspace_permission, require_workspace_permission_by_slug
+from ..rate_limit import enforce
+from ..rbac import active_membership, ensure_default_roles, get_current_user, hydrate_user, require_workspace_permission, require_workspace_permission_by_slug
 from ..security import verify_password
 from ..utils.urls import validate_public_slug
 
@@ -18,10 +19,12 @@ _overview_pool = ThreadPoolExecutor(max_workers=16, thread_name_prefix="overview
 
 @router.post("", response_model=schemas.WorkspaceOut)
 def create_workspace(
+    request: Request,
     payload: schemas.WorkspaceCreate,
     db: MongoStore = Depends(get_db),
     user=Depends(get_current_user),
 ):
+    enforce(request, "create-workspace", limit=10, window=3600, key=str(user.id))
     values = payload.model_dump()
     values["slug"] = validate_public_slug(values["slug"], kind="workspace")
     if db.find_one("workspaces", {"slug": values["slug"]}):
@@ -228,7 +231,8 @@ def get_workspace_overview(
 
 
 @router.get("/{workspace_id}", response_model=schemas.WorkspaceOut)
-def get_workspace(workspace_id: int, db: MongoStore = Depends(get_db)):
+def get_workspace(workspace_id: int, user=Depends(get_current_user), db: MongoStore = Depends(get_db)):
+    active_membership(db, user, workspace_id)
     workspace = db.find_by_id("workspaces", workspace_id)
     if not workspace:
         raise HTTPException(status_code=404, detail="Workspace not found")
@@ -263,6 +267,7 @@ def update_workspace(
 
 @router.post("/{workspace_id}/transfer-ownership", response_model=schemas.AuthStatusResponse)
 def transfer_ownership(
+    request: Request,
     workspace_id: int,
     payload: schemas.TransferOwnershipRequest,
     db: MongoStore = Depends(get_db),
@@ -271,6 +276,7 @@ def transfer_ownership(
     workspace = db.find_by_id("workspaces", workspace_id)
     if not workspace:
         raise HTTPException(status_code=404, detail="Workspace not found")
+    enforce(request, "confirm-password", limit=10, window=3600, key=str(membership.user_id))
     acting_user = db.find_by_id("users", membership.user_id)
     if not acting_user or not verify_password(payload.password, acting_user.get("password_hash")):
         raise HTTPException(status_code=401, detail="Password confirmation failed")
@@ -280,7 +286,7 @@ def transfer_ownership(
         raise HTTPException(status_code=404, detail="Target member not found")
 
     owner_role = db.find_one("roles", {"workspace_id": workspace_id, "key": "owner"})
-    fallback_role = db.find_by_id("roles", payload.fallback_role_id) if payload.fallback_role_id else db.find_one("roles", {"workspace_id": workspace_id, "key": "core_member"})
+    fallback_role = db.find_one("roles", {"workspace_id": workspace_id, "id": payload.fallback_role_id}) if payload.fallback_role_id else db.find_one("roles", {"workspace_id": workspace_id, "key": "core_member"})
     if not owner_role or not fallback_role:
         raise HTTPException(status_code=404, detail="Required roles not found")
 

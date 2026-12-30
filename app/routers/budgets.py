@@ -4,6 +4,8 @@ from .. import schemas
 from ..database import DESC, MongoStore, get_db
 from ..pagination import PageParams, page_params, paged
 from ..rbac import require_workspace_permission
+from ..utils.csv_safe import csv_text
+from ..utils.urls import normalize_slug
 
 router = APIRouter(prefix="/workspaces/{workspace_id}/budgets", tags=["budgets"])
 
@@ -290,8 +292,8 @@ def export_budget(
     lines = db.find_many("budget_lines", {"budget_id": budget.id}, sort=[("created_at", DESC)])
     rows = ["name,planned_amount,actual_amount,notes"]
     for line in lines:
-        safe_name = str(line.name).replace('"', '""')
-        safe_notes = str(line.get("notes") or "").replace('"', '""')
+        safe_name = csv_text(line.name).replace('"', '""')
+        safe_notes = csv_text(line.get("notes")).replace('"', '""')
         rows.append(
             ",".join(
                 [
@@ -305,5 +307,5 @@ def export_budget(
     return Response(
         "\n".join(rows),
         media_type="text/csv",
-        headers={"Content-Disposition": f'attachment; filename="{budget.name.lower().replace(" ", "-")}-budget.csv"'},
+        headers={"Content-Disposition": f'attachment; filename="{normalize_slug(budget.name) or budget.id}-budget.csv"'},
     )

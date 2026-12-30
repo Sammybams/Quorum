@@ -1,4 +1,4 @@
-from fastapi import Depends, Header, HTTPException
+from fastapi import Depends, Header, HTTPException, Request
 
 from . import models
 from .database import MongoStore, get_db
@@ -151,32 +151,67 @@ def get_current_user(
     user = db.find_by_id("users", int(payload["sub"]))
     if not user:
         raise HTTPException(status_code=401, detail="User not found")
+    # A password reset signs every device out, including one a thief is using.
+    if int(payload.get("iat", 0)) < int(user.get("password_changed_at") or 0):
+        raise HTTPException(status_code=401, detail="Your password was changed. Sign in again.")
     # Not hydrated here: most endpoints only need the user id. Call hydrate_user() where memberships are needed.
     return user
 
 
-def authorize_workspace_member(db: MongoStore, user: models.User, workspace_id: int, permission: str) -> models.WorkspaceMember:
-    # Two round trips on the hot path. Default roles are only (re)seeded when the role is missing;
-    # system-role permission updates are applied at sign-in (see auth._auth_response).
+# Anyone can open the shared demo, as its owner. Changes that would reach people or places outside it
+# (emails, short links, bank and Google accounts) or lock other visitors out are switched off there.
+DEMO_BLOCKED = {
+    "members.invite", "members.edit", "members.remove", "roles.manage", "settings.edit",
+    "billing.manage", "integrations.manage", "ownership.transfer",
+}
+DEMO_MESSAGE = "This is a shared demo, so that's switched off here. Create your own workspace to use it."
+
+
+def require_can_grant(membership: models.WorkspaceMember, *roles: models.Role | None) -> None:
+    """Stop anyone handing out, or taking over, more access than they have themselves."""
+    mine = set(membership.role.permissions)
+    if any(role is not None and not set(role.permissions) <= mine for role in roles):
+        raise HTTPException(status_code=403, detail="That role can do more than yours, so only someone with that access can give or change it.")
+
+
+def active_membership(db: MongoStore, user: models.User, workspace_id: int) -> models.WorkspaceMember:
     membership = db.find_one("workspace_members", {"workspace_id": workspace_id, "user_id": user.id, "status": "active"})
     if not membership:
         raise HTTPException(status_code=403, detail="Insufficient permission")
+    return membership
+
+
+def require_member_id(db: MongoStore, workspace_id: int, member_id: int | None) -> None:
+    """Refuse ids from other workspaces, which would otherwise reveal those members' names."""
+    if member_id is not None and not db.find_one("workspace_members", {"workspace_id": workspace_id, "id": member_id}):
+        raise HTTPException(status_code=404, detail="Member not found")
+
+
+def authorize_workspace_member(
+    db: MongoStore, user: models.User, workspace_id: int, permission: str, *, writing: bool = False
+) -> models.WorkspaceMember:
+    # Two round trips on the hot path. Default roles are only (re)seeded when the role is missing;
+    # system-role permission updates are applied at sign-in (see auth._auth_response).
+    membership = active_membership(db, user, workspace_id)
     membership.role = db.find_by_id("roles", membership.role_id)
     if membership.role is None:
         ensure_default_roles(db, workspace_id)
         membership.role = db.find_by_id("roles", membership.role_id)
     if not membership.role or permission not in membership.role.permissions:
         raise HTTPException(status_code=403, detail="Insufficient permission")
+    if writing and permission in DEMO_BLOCKED and membership.get("is_demo"):
+        raise HTTPException(status_code=403, detail=DEMO_MESSAGE)
     return membership
 
 
 def require_workspace_permission(permission: str):
     def dependency(
+        request: Request,
         workspace_id: int,
         user: models.User = Depends(get_current_user),
         db: MongoStore = Depends(get_db),
     ) -> models.WorkspaceMember:
-        return authorize_workspace_member(db, user, workspace_id, permission)
+        return authorize_workspace_member(db, user, workspace_id, permission, writing=request.method != "GET")
 
     return dependency
 

@@ -8,6 +8,8 @@ from urllib.error import HTTPError, URLError
 from urllib.parse import quote, urlencode
 from urllib.request import Request, urlopen
 
+from fastapi import HTTPException
+
 
 # Some providers' firewalls reject Python's default user agent.
 _USER_AGENT = "payments-client/1.0"
@@ -94,6 +96,13 @@ def initialize_paystack_transaction(
         access_code=details["access_code"],
         reference=details["reference"],
     )
+
+
+def refuse_online_reference(reference: str | None) -> None:
+    """References starting QRM- belong to online payments. Typed onto another record, one could make the
+    real payment's notice settle the wrong thing."""
+    if (reference or "").strip().upper().startswith("QRM-"):
+        raise HTTPException(status_code=422, detail="References starting with QRM- are only for online payments. Use the bank or receipt reference.")
 
 
 def online_payments_enabled() -> bool:

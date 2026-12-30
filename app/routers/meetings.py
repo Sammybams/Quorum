@@ -6,7 +6,7 @@ from .. import schemas
 from ..database import DESC, MongoStore, get_db, store
 from ..jobs import INTERRUPTED_MESSAGE, is_stale, new_job_id, run_in_background
 from ..pagination import PageParams, page_params
-from ..rbac import require_workspace_permission
+from ..rbac import require_member_id, require_workspace_permission
 from ..services.ai import MAX_TRANSCRIPT_CHARS, AIError, ai_block_message, ai_configured, generate_meeting_minutes, usage_logger
 from ..services.fireflies import FirefliesError, fetch_fireflies_transcript
 from .integrations import fireflies_api_key
@@ -536,6 +536,7 @@ def create_action_item(
     membership=Depends(require_workspace_permission("meetings.manage")),
 ):
     _meeting_or_404(db, workspace_id, meeting_id)
+    require_member_id(db, workspace_id, payload.assigned_to_member_id)
     item = _create_action_item_and_task(
         db,
         workspace_id=workspace_id,

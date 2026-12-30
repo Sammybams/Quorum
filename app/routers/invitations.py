@@ -1,16 +1,17 @@
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 import secrets
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Query
 
-from ..rate_limit import enforce
+from ..rate_limit import RateLimited, enforce, hit
 from .. import models, schemas
 from ..database import MongoStore, get_db, store
 from ..pagination import PageParams, page_params, paged
-from ..email import send_invitation_email
+from ..email import email_configured, send_invitation_email
 from ..jobs import is_stale, run_in_background
-from ..rbac import require_workspace_permission
+from ..rbac import require_can_grant, require_workspace_permission
 from ..security import hash_password, verify_password
+from ..utils.validate import check_new_password
 from ..services.google import GoogleIntegrationError, access_token_for_integration, gmail_send_available, send_gmail_invitation
 from .auth import _auth_response
 
@@ -30,10 +31,12 @@ def create_invitation(request: Request,
     role = db.find_one("roles", {"workspace_id": workspace_id, "id": payload.role_id})
     if not role:
         raise HTTPException(status_code=404, detail="Role not found")
+    require_can_grant(membership, role)
     workspace = db.find_by_id("workspaces", workspace_id)
     if not workspace:
         raise HTTPException(status_code=404, detail="Workspace not found")
     inviter = db.find_by_id("users", membership.user_id)
+    _limit_unverified_sender(db, workspace_id, inviter)
 
     invitation = db.insert(
         "invitations",
@@ -57,6 +60,18 @@ def create_invitation(request: Request,
     # The Members page polls GET /invitations/{id} until the status is no longer "sending".
     run_in_background("invitation_email", _deliver_invitation_job, invitation.id, inviter.id if inviter else None)
     return out
+
+
+def _limit_unverified_sender(db: MongoStore, workspace_id: int, inviter) -> None:
+    """Throwaway accounts could use Quorum to email strangers, so they get a few invitations until their own email is proven."""
+    if not email_configured() or (inviter and inviter.get("email_verified")):
+        return
+    if gmail_send_available(db.find_one("integrations", {"workspace_id": workspace_id, "provider": "google_workspace"})):
+        return  # sent from their own Gmail
+    try:
+        hit("invite-unverified", str(inviter.id if inviter else workspace_id), 5, 86_400)
+    except RateLimited as exc:
+        raise HTTPException(status_code=403, detail="Verify your email to send more invitations. Check your inbox for the link.") from exc
 
 
 @router.get("/invitations/{invitation_id}", response_model=schemas.InvitationOut)
@@ -120,11 +135,15 @@ def create_invite_link(
     workspace_id: int,
     payload: schemas.InviteLinkCreate,
     db: MongoStore = Depends(get_db),
-    _membership: models.WorkspaceMember = Depends(require_workspace_permission("members.invite")),
+    membership: models.WorkspaceMember = Depends(require_workspace_permission("members.invite")),
 ):
     role = db.find_one("roles", {"workspace_id": workspace_id, "id": payload.role_id})
     if not role:
         raise HTTPException(status_code=404, detail="Role not found")
+    require_can_grant(membership, role)
+    # Links get forwarded, so they always stop working; sooner when the role can change things.
+    latest = datetime.utcnow() + timedelta(days=30 if role.key == "core_member" else 7)
+    expires_at = payload.expires_at.astimezone(timezone.utc).replace(tzinfo=None) if payload.expires_at else latest
 
     link = db.insert(
         "invite_links",
@@ -133,7 +152,7 @@ def create_invite_link(
             "role_id": role.id,
             "token": secrets.token_urlsafe(32),
             "is_active": True,
-            "expires_at": payload.expires_at,
+            "expires_at": min(expires_at, latest),
         },
     )
     return _invite_link_out(db, link)
@@ -147,6 +166,20 @@ def list_invite_links(
 ):
     links = db.find_many("invite_links", {"workspace_id": workspace_id}, sort=[("created_at", -1)])
     return [_invite_link_out(db, link) for link in links]
+
+
+@router.delete("/invite-links/{link_id}", response_model=schemas.InviteLinkOut)
+def turn_off_invite_link(
+    workspace_id: int,
+    link_id: int,
+    db: MongoStore = Depends(get_db),
+    _membership: models.WorkspaceMember = Depends(require_workspace_permission("members.invite")),
+):
+    link = db.find_one("invite_links", {"id": link_id, "workspace_id": workspace_id})
+    if not link:
+        raise HTTPException(status_code=404, detail="Invite link not found")
+    link["is_active"] = False
+    return _invite_link_out(db, db.save("invite_links", link))
 
 
 @public_router.get("/invites/{token}", response_model=schemas.InvitePreview)
@@ -181,7 +214,7 @@ def accept_invitation(request: Request, token: str, payload: schemas.InvitationA
     if not workspace or not role:
         raise HTTPException(status_code=404, detail="Invitation not found")
 
-    user = _resolve_accepting_user(db, invitation.email, payload, claim_workspace_id=workspace.id)
+    user = _resolve_accepting_user(db, invitation.email, payload, claim_workspace_id=workspace.id, claim_role=role)
     membership = _ensure_membership(db, workspace, user, role)
     invitation["status"] = "accepted"
     invitation["accepted_at"] = datetime.utcnow()
@@ -262,6 +295,7 @@ def _resolve_accepting_user(
     email: str,
     payload: schemas.InvitationAccept,
     claim_workspace_id: int | None = None,
+    claim_role: models.Role | None = None,
 ) -> models.User:
     """Create the account for a new email, or sign in an existing one.
 
@@ -271,9 +305,12 @@ def _resolve_accepting_user(
     Exception (emailed invitations only, via claim_workspace_id): an account that has no password
     yet and belongs to no other workspace may set its first password. That is the normal path for
     members an admin imported before inviting them, and grants nothing outside this workspace.
+    Officers can see the invitation's link, so this is refused when the account already has a stronger
+    role than the one being offered: otherwise a secretary could take over an imported president.
     """
     user = db.find_one("users", {"email": email})
     if user is None:
+        _require_strong(payload.password)
         return db.insert(
             "users",
             {
@@ -290,7 +327,11 @@ def _resolve_accepting_user(
                 "workspace_members",
                 {"user_id": user.id, "status": "active", "workspace_id": {"$ne": claim_workspace_id}},
             )
-            if other_workspaces == 0:
+            current = db.find_one("workspace_members", {"user_id": user.id, "workspace_id": claim_workspace_id, "status": "active"})
+            current_role = db.find_by_id("roles", current.role_id) if current else None
+            stronger = current_role is not None and not set(current_role.permissions) <= set(claim_role.permissions)
+            if other_workspaces == 0 and not stronger:
+                _require_strong(payload.password)
                 user["full_name"] = payload.full_name.strip() or user.get("full_name")
                 user["phone"] = payload.phone_number or user.get("phone")
                 user["password_hash"] = hash_password(payload.password)
@@ -305,6 +346,13 @@ def _resolve_accepting_user(
             detail="An account with this email already exists. Enter that account's current password to accept.",
         )
     return user
+
+
+def _require_strong(password: str) -> None:
+    try:
+        check_new_password(password)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=f"{exc}.") from exc
 
 
 def _ensure_membership(
