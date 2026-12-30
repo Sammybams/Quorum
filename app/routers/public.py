@@ -303,7 +303,8 @@ def get_public_portal(workspace_slug: str, db: MongoStore = Depends(get_db)):
     events = db.find_many("events", {"workspace_id": workspace.id}, sort=[("created_at", DESC)], limit=5)
     announcements = db.find_many(
         "announcements",
-        {"workspace_id": workspace.id, "status": "published"},
+        # Anyone can open the portal, so only show what was meant for everyone.
+        {"workspace_id": workspace.id, "status": "published", "audience": {"$in": ["all_members", None]}},
         sort=[("is_pinned", DESC), ("published_at", DESC)],
         limit=5,
     )
