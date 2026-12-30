@@ -67,6 +67,7 @@ class MongoStore:
         "invite_links": "identity",
         "dues_cycles": "finance",
         "dues_payments": "finance",
+        "payout_accounts": "finance",
         "campaigns": "finance",
         "funding_streams": "finance",
         "contributions": "finance",
@@ -104,6 +105,7 @@ class MongoStore:
         "members",
         "dues_cycles",
         "dues_payments",
+        "payout_accounts",
         "events",
         "event_attendees",
         "event_covers",
@@ -182,6 +184,7 @@ class MongoStore:
         self.collection("campaigns").create_index([("workspace_id", ASCENDING), ("slug", ASCENDING)], unique=True)
         self.collection("campaigns").create_index([("slug", ASCENDING)])
         self.collection("contributions").create_index([("gateway_ref", ASCENDING)], unique=True, sparse=True)
+        self.collection("payout_accounts").create_index([("workspace_id", ASCENDING)], unique=True)
         self.collection("dues_payments").create_index([("gateway_ref", ASCENDING)], unique=True, sparse=True)
         self.collection("dues_payments").create_index([("workspace_id", ASCENDING), ("cycle_id", ASCENDING), ("status", ASCENDING)])
         self.collection("dues_payments").create_index([("workspace_id", ASCENDING), ("created_at", DESCENDING)])

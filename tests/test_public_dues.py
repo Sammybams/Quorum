@@ -9,7 +9,7 @@ import pytest
 from app import payments
 from app.database import store
 from app.payments import PaymentInitializationError, PaystackInitialization
-from app.routers import dues, public_dues
+from app.routers import public_dues
 from tests.helpers import pw
 
 P = "/api/v1"
@@ -29,8 +29,8 @@ def org(client, monkeypatch):
         calls.append(kwargs)
         return PaystackInitialization("https://checkout.example.test/abc", "abc", kwargs["reference"])
 
-    monkeypatch.setattr(public_dues, "initialize_paystack_transaction", fake_init)
-    monkeypatch.setattr(dues, "initialize_paystack_transaction", fake_init)
+    monkeypatch.setattr(payments, "initialize_paystack_transaction", fake_init)
+    store.insert("payout_accounts", {"workspace_id": wid, "provider": "paystack", "mode": "test", "subaccount_code": "ACCT_acme", "bank_code": "058", "bank_name": "Test Bank", "account_number": "0123456789", "account_name": "ACME UNION", "active": True})
     monkeypatch.setattr(public_dues, "fetch_paystack_transaction", lambda reference: None)
 
     class Org:
@@ -127,7 +127,7 @@ def test_provider_failure_is_plain_and_leaves_nothing_behind(client, org, monkey
     def broken(**kwargs):
         raise PaymentInitializationError("error code: 1010 secret detail")
 
-    monkeypatch.setattr(public_dues, "initialize_paystack_transaction", broken)
+    monkeypatch.setattr(payments, "initialize_paystack_transaction", broken)
     r = org.pay()
     assert r.status_code == 502 and "1010" not in r.text
     assert store.count("dues_payments") == 0

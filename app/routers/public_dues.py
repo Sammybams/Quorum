@@ -4,7 +4,6 @@ The payer is identified by the email their association has on file. Nothing here
 shows a name for an email; a name only appears on a receipt, which needs the payment's reference.
 """
 
-import logging
 from uuid import uuid4
 
 from fastapi import APIRouter, Depends, HTTPException, Request
@@ -12,18 +11,12 @@ from fastapi import APIRouter, Depends, HTTPException, Request
 from .. import schemas
 from ..database import MongoStore, get_db
 from ..dues_standing import PAID, STARTED, settle_dues_payment
-from ..payments import (
-    PaymentInitializationError,
-    fetch_paystack_transaction,
-    initialize_paystack_transaction,
-    online_payments_enabled,
-    paid_in_full,
-)
+from ..payments import fetch_paystack_transaction, paid_in_full
+from ..payouts import CheckoutFailed, open_checkout, ready_account
 from ..rate_limit import enforce
 from ..utils.urls import app_base_url, dues_pay_path
 
 router = APIRouter(prefix="/public/w/{workspace_slug}/dues/{cycle_id}", tags=["public"])
-logger = logging.getLogger(__name__)
 
 UNAVAILABLE = "Online payment isn't available right now. Try again in a few minutes, or pay your association directly."
 
@@ -39,6 +32,7 @@ def _cycle_or_404(db: MongoStore, workspace_slug: str, cycle_id: int):
 @router.get("", response_model=schemas.PublicDuesOut)
 def get_public_dues(workspace_slug: str, cycle_id: int, db: MongoStore = Depends(get_db)):
     workspace, cycle = _cycle_or_404(db, workspace_slug, cycle_id)
+    account = ready_account(db, workspace.id)
     return schemas.PublicDuesOut(
         workspace_name=workspace.name,
         workspace_slug=workspace.slug,
@@ -46,7 +40,8 @@ def get_public_dues(workspace_slug: str, cycle_id: int, db: MongoStore = Depends
         cycle_name=cycle.name,
         amount=cycle.amount,
         deadline=cycle.get("deadline"),
-        online_payments=online_payments_enabled(),
+        online_payments=account is not None,
+        paid_to=f"{account.account_name}, {account.bank_name}" if account else None,
     )
 
 
@@ -63,7 +58,7 @@ def start_dues_checkout(
     enforce(request, "dues-pay", limit=100, window=3600, message="Too many attempts from this network. Try again later.")
     enforce(request, "dues-pay-email", limit=10, window=3600, key=f"{workspace_slug}:{email}")
     workspace, cycle = _cycle_or_404(db, workspace_slug, cycle_id)
-    if not online_payments_enabled():
+    if ready_account(db, workspace.id) is None:
         raise HTTPException(status_code=503, detail=UNAVAILABLE)
 
     user = db.find_one("users", {"email": email})
@@ -94,15 +89,16 @@ def start_dues_checkout(
         },
     )
     try:
-        checkout = initialize_paystack_transaction(
+        checkout = open_checkout(
+            db,
+            workspace.id,
             email=email,
             amount=cycle.amount,
             reference=reference,
             callback_url=app_base_url() + dues_pay_path(workspace.slug, cycle.id),
             metadata={"type": "dues_payment", "workspace_id": workspace.id, "cycle_id": cycle.id, "member_id": member.id},
         )
-    except (PaymentInitializationError, OSError, ValueError, KeyError) as exc:
-        logger.warning("Dues checkout failed for payment %s: %s", payment.id, exc)
+    except CheckoutFailed:
         checkout = None
     if checkout is None:
         db.delete_one("dues_payments", {"id": payment.id, "status": STARTED})

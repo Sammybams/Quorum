@@ -25,6 +25,7 @@ from .routers import (  # noqa: E402
     links,
     meetings,
     members,
+    payouts,
     public,
     public_dues,
     reports,
@@ -85,6 +86,7 @@ app.include_router(tasks.router, prefix=api_prefix)
 app.include_router(meetings.router, prefix=api_prefix)
 app.include_router(budgets.router, prefix=api_prefix)
 app.include_router(reports.router, prefix=api_prefix)
+app.include_router(payouts.router, prefix=api_prefix)
 app.include_router(public.router, prefix=api_prefix)
 app.include_router(public_dues.router, prefix=api_prefix)
 app.include_router(webhooks.router, prefix=api_prefix)
