@@ -4,7 +4,7 @@ from datetime import datetime
 from fastapi import APIRouter, Depends, HTTPException, Request
 
 from ..rate_limit import enforce
-from ..email import send_password_reset_email, send_verification_email
+from ..email import EmailResult, email_configured, send_password_reset_email, send_verification_email
 from .. import models, schemas
 from ..database import MongoStore, get_db
 from ..demo_seed import ensure_demo_workspace
@@ -138,7 +138,7 @@ def _issue_session_tokens(
     return access_token, refresh_token
 
 
-def _create_email_verification(db: MongoStore, user: models.User) -> None:
+def _create_email_verification(db: MongoStore, user: models.User) -> EmailResult:
     token = create_email_token(str(user.id))
     payload = decode_signed_token(token, expected_type="email_verification")
     db.insert(
@@ -150,7 +150,7 @@ def _create_email_verification(db: MongoStore, user: models.User) -> None:
             "used_at": None,
         },
     )
-    send_verification_email(to_email=user.email, full_name=user.full_name, token=token)
+    return send_verification_email(to_email=user.email, full_name=user.full_name, token=token)
 
 
 def _create_password_reset(db: MongoStore, user: models.User) -> None:
@@ -412,6 +412,19 @@ def reset_password(request: Request, payload: schemas.ResetPasswordRequest, db: 
     db.update_one("password_reset_tokens", {"id": reset_record.id}, {"used_at": datetime.utcnow()})
     db.update_many("auth_sessions", {"user_id": user.id, "revoked_at": None}, {"revoked_at": datetime.utcnow()})
     return schemas.AuthStatusResponse(message="Password updated successfully.")
+
+
+@router.post("/resend-verification", response_model=schemas.AuthStatusResponse)
+def resend_verification(user: models.User = Depends(get_current_user), db: MongoStore = Depends(get_db)):
+    if user.get("email_verified"):
+        return schemas.AuthStatusResponse(message="Your email is already verified.")
+    if not email_configured():
+        raise HTTPException(status_code=503, detail="Verification emails can't be sent right now. Try again later.")
+    enforce(None, "resend-verification", limit=3, window=3600, key=str(user.id),
+            message="A verification link was already sent recently. Check your inbox, or try again in an hour.")
+    if _create_email_verification(db, user).status != "sent":
+        raise HTTPException(status_code=502, detail="We couldn't send the verification email. Try again in a few minutes.")
+    return schemas.AuthStatusResponse(message=f"We sent a verification link to {user.email}.")
 
 
 @router.post("/verify-email", response_model=schemas.AuthStatusResponse)

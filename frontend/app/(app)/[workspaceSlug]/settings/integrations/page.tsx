@@ -20,7 +20,13 @@ type Integration = {
 };
 
 type AIUsage = { used: number; limit: number; remaining: number; resets_on: string };
-type AIStatus = { available: boolean; usage?: AIUsage };
+type AIStatus = {
+  available: boolean;
+  usage?: AIUsage;
+  credits_per_job?: number;
+  needs_owner_verification?: boolean;
+  is_owner?: boolean;
+};
 
 function resetDate(value: string) {
   return new Date(`${value}T00:00:00Z`).toLocaleDateString(undefined, { day: "numeric", month: "long", timeZone: "UTC" });
@@ -118,6 +124,19 @@ function IntegrationsPageContent({ params }: { params: { workspaceSlug: string }
   const googleNeedsReconnect =
     googleConnected && (google?.metadata?.calendar !== "available" || google?.metadata?.gmail !== "available");
   const firefliesConnected = fireflies?.status === "connected";
+
+  async function resendVerification() {
+    setBusy("verify");
+    setError(null);
+    try {
+      const result = await apiPost<{ message: string }, Record<string, never>>("/auth/resend-verification", {});
+      setNotice(result.message);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Unable to send the link.");
+    } finally {
+      setBusy(null);
+    }
+  }
 
   async function connectGoogle() {
     if (!workspace) return;
@@ -335,10 +354,25 @@ function IntegrationsPageContent({ params }: { params: { workspaceSlug: string }
           </p>
         ) : null}
 
+        {ai?.available && ai.needs_owner_verification ? (
+          <div className="integration-hint">
+            <p>
+              {ai.is_owner
+                ? "Verify your email to start using AI drafts."
+                : "AI drafts turn on once the workspace owner verifies their email."}
+            </p>
+            {ai.is_owner ? (
+              <button type="button" className="btn-secondary" onClick={resendVerification} disabled={busy === "verify"}>
+                {busy === "verify" ? "Sending…" : "Send verification link"}
+              </button>
+            ) : null}
+          </div>
+        ) : null}
+
         {ai?.available && ai.usage ? (
           <div className="ai-usage">
             <div className="ai-usage-row">
-              <span>AI drafts this month</span>
+              <span>AI credits this month</span>
               <strong>
                 {ai.usage.used} of {ai.usage.limit}
               </strong>
@@ -346,7 +380,7 @@ function IntegrationsPageContent({ params }: { params: { workspaceSlug: string }
             <div
               className="ai-usage-bar"
               role="progressbar"
-              aria-label="AI drafts used this month"
+              aria-label="AI credits used this month"
               aria-valuemin={0}
               aria-valuemax={ai.usage.limit}
               aria-valuenow={Math.min(ai.usage.used, ai.usage.limit)}
@@ -357,9 +391,9 @@ function IntegrationsPageContent({ params }: { params: { workspaceSlug: string }
               />
             </div>
             <p className="integration-hint">
-              {ai.usage.remaining === 0
-                ? `All used. Minutes stay as editable drafts and reports use the standard template until ${resetDate(ai.usage.resets_on)}.`
-                : `Each AI-written set of minutes or report uses one. Resets on ${resetDate(ai.usage.resets_on)}.`}
+              {ai.usage.remaining < (ai.credits_per_job ?? 10)
+                ? `Not enough left for another draft. Minutes stay as editable drafts and reports use the standard template until ${resetDate(ai.usage.resets_on)}.`
+                : `Each AI-written set of minutes or report uses ${ai.credits_per_job ?? 10} credits. Resets on ${resetDate(ai.usage.resets_on)}.`}
             </p>
           </div>
         ) : null}

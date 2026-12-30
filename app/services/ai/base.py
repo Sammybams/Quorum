@@ -14,7 +14,8 @@ from typing import Any, Protocol
 
 
 class AIError(RuntimeError):
-    """A failed AI call. `str(error)` is a plain-language message that is safe to show admins.
+    """A failed AI call. `str(error)` names the provider and what to fix, for the server logs.
+    `public_message` is what people in a workspace see: nothing about who runs the AI.
 
     `kind` is one of: not_configured, billing, auth, forbidden, model, rate_limited,
     unavailable, timeout, network, too_large, truncated, refusal, bad_response, rejected.
@@ -24,6 +25,18 @@ class AIError(RuntimeError):
         super().__init__(message)
         self.kind = kind
         self.provider = provider
+
+    @property
+    def public_message(self) -> str:
+        if self.kind in {"rate_limited", "unavailable", "timeout", "network"}:
+            return "The AI is busy right now. Try again in a few minutes."
+        if self.kind == "too_large":
+            return "This is too long for the AI to read in one go. Shorten it and try again."
+        if self.kind == "refusal":
+            return "The AI declined to write this one. Try again, or write it by hand."
+        if self.kind in {"truncated", "bad_response"}:
+            return "The AI reply didn't come through properly. Try again."
+        return "AI drafting isn't available right now. Try again later."
 
 
 @dataclass

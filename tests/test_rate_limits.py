@@ -66,6 +66,7 @@ def test_rate_limits(client, monkeypatch):
     check("redirect still works when not counted", r.status_code == 200 and r.json()["destination_url"].startswith("https://example.com"), r.text)
 
     # AI per-user brake
+    monkeypatch.setenv("AI_MONTHLY_CREDITS", "1000")
     rate_limit.reset()
     os.environ["ANTHROPIC_API_KEY"] = "k"
     import httpx2, anthropic
