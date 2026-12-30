@@ -4,6 +4,7 @@ Public pages are scoped to the workspace that owns them:
     /{workspace_slug}                    (admin app lives under /{workspace_slug}/dashboard etc.)
     /{workspace_slug}/donate/{campaign}  fundraising page
     /{workspace_slug}/e/{event}          event page
+    /{workspace_slug}/pay/{cycle_id}     students pay dues, then see their receipt
     /portal/{workspace_slug}             public portal
 Short links stay platform-wide and short: /{link_slug}.
 """
@@ -57,3 +58,7 @@ def campaign_path(workspace_slug: str, campaign_slug: str) -> str:
 
 def event_path(workspace_slug: str, event_slug: str) -> str:
     return f"/{workspace_slug}/e/{event_slug}"
+
+
+def dues_pay_path(workspace_slug: str, cycle_id: int) -> str:
+    return f"/{workspace_slug}/pay/{cycle_id}"

@@ -4,7 +4,12 @@ import json
 import os
 from dataclasses import dataclass
 from urllib.error import HTTPError, URLError
+from urllib.parse import quote
 from urllib.request import Request, urlopen
+
+
+# Some providers' firewalls reject Python's default user agent.
+_USER_AGENT = "payments-client/1.0"
 
 
 class PaymentInitializationError(RuntimeError):
@@ -50,6 +55,7 @@ def initialize_paystack_transaction(
         headers={
             "Authorization": f"Bearer {secret_key}",
             "Content-Type": "application/json",
+            "User-Agent": _USER_AGENT,
         },
         method="POST",
     )
@@ -73,6 +79,37 @@ def initialize_paystack_transaction(
         access_code=details["access_code"],
         reference=details["reference"],
     )
+
+
+def online_payments_enabled() -> bool:
+    return bool(os.getenv("PAYSTACK_SECRET_KEY"))
+
+
+def fetch_paystack_transaction(reference: str) -> dict | None:
+    """Ask Paystack about one transaction. None when it can't be reached or doesn't know it."""
+    secret_key = os.getenv("PAYSTACK_SECRET_KEY")
+    if not secret_key:
+        return None
+    request = Request(
+        f"https://api.paystack.co/transaction/verify/{quote(reference, safe='')}",
+        headers={"Authorization": f"Bearer {secret_key}", "User-Agent": _USER_AGENT},
+    )
+    try:
+        with urlopen(request, timeout=15) as response:
+            payload = json.loads(response.read().decode("utf-8"))
+    except (OSError, ValueError):  # HTTPError and URLError are OSErrors
+        return None
+    data = payload.get("data")
+    return data if payload.get("status") and isinstance(data, dict) else None
+
+
+def paid_in_full(transaction: dict, expected_amount: float) -> bool:
+    """Whether the amount Paystack reports covers what was owed, in naira."""
+    try:
+        currency = (transaction.get("currency") or "NGN").upper()
+        return currency == "NGN" and int(transaction.get("amount")) >= amount_to_subunit(float(expected_amount))
+    except (TypeError, ValueError):
+        return False
 
 
 def payment_callback_url(path: str | None = None) -> str | None:

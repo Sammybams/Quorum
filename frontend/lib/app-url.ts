@@ -17,6 +17,10 @@ export function campaignPath(workspaceSlug: string, campaignSlug: string) {
   return `/${workspaceSlug}/donate/${campaignSlug}`;
 }
 
+export function duesPayPath(workspaceSlug: string, cycleId: number) {
+  return `/${workspaceSlug}/pay/${cycleId}`;
+}
+
 export function eventPath(workspaceSlug: string, eventSlug: string) {
   return `/${workspaceSlug}/e/${eventSlug}`;
 }

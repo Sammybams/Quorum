@@ -6403,3 +6403,125 @@ select:-webkit-autofill {
   gap: 0.75rem;
   padding-top: 1rem;
 }
+
+/* ---------- Dues payment page (students) ---------- */
+.pay-page {
+  display: flex;
+  flex-direction: column;
+  max-width: 560px;
+}
+
+.pay-page .donation-card {
+  align-self: stretch;
+}
+
+.pay-page h1 {
+  font-size: clamp(1.6rem, 6vw, 2.1rem);
+  line-height: 1.15;
+  margin-bottom: 8px;
+  overflow-wrap: anywhere;
+}
+
+.donation-card .pay-amount {
+  color: var(--text);
+  font-family: "Epilogue", sans-serif;
+  font-size: clamp(2rem, 9vw, 2.8rem);
+  font-weight: 800;
+  line-height: 1.1;
+  margin: 12px 0 4px;
+}
+
+.pay-form {
+  margin-top: 22px;
+}
+
+.donation-card .pay-help,
+.pay-foot {
+  color: var(--text-muted);
+  font-size: 0.86rem;
+  overflow-wrap: anywhere;
+}
+
+.pay-foot {
+  margin: 20px 0 0;
+  text-align: center;
+}
+
+.pay-receipt .wide,
+.pay-again {
+  margin-top: 16px;
+}
+
+.pay-receipt .pay-help {
+  margin-top: 16px;
+}
+
+.pay-receipt-icon {
+  color: var(--tertiary);
+  font-size: 48px;
+}
+
+.pay-receipt dl {
+  display: grid;
+  gap: 12px;
+  margin: 22px 0 6px;
+}
+
+.pay-receipt dl > div {
+  display: flex;
+  gap: 16px;
+  justify-content: space-between;
+}
+
+.pay-receipt dt {
+  color: var(--text-muted);
+}
+
+.pay-receipt dd {
+  font-weight: 700;
+  margin: 0;
+  overflow-wrap: anywhere;
+  text-align: right;
+}
+
+.dues-share {
+  align-items: center;
+  background: var(--surface-low);
+  border-radius: 18px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  justify-content: space-between;
+  margin: 4px 0 16px;
+  padding: 14px 16px;
+}
+
+.dues-share p {
+  color: var(--text-muted);
+  font-size: 0.88rem;
+  margin: 2px 0 0;
+}
+
+.dues-share-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+@media print {
+  /* Dark mode would otherwise print light text on white paper. */
+  .pay-page,
+  .pay-page .donation-nav,
+  .pay-page .donation-card {
+    --text: #0f172a;
+    --text-muted: #475569;
+    background: #ffffff;
+    color: #0f172a;
+  }
+
+  .pay-page .donation-nav span,
+  .pay-page button,
+  .pay-foot {
+    display: none;
+  }
+}

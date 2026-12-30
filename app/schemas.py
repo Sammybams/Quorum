@@ -206,6 +206,34 @@ class DuesPaymentCheckoutResponse(BaseModel):
     provider: str = "paystack"
 
 
+class PublicDuesOut(BaseModel):
+    workspace_name: str
+    workspace_slug: str
+    cycle_id: int
+    cycle_name: str
+    amount: float
+    deadline: str | None = None
+    online_payments: bool
+
+
+class PublicDuesCheckoutCreate(BaseModel):
+    email: str = Field(min_length=3, max_length=254)
+
+
+class PublicDuesCheckoutOut(BaseModel):
+    checkout_url: str
+
+
+class PublicDuesReceiptOut(BaseModel):
+    status: Literal["paid", "pending"]
+    reference: str
+    workspace_name: str
+    cycle_name: str
+    member_name: str | None = None
+    amount: float
+    paid_at: datetime | None = None
+
+
 def _clean_location_url(value: str | None) -> str | None:
     """Map links are optional and must be plain web links (no javascript: or data: URLs)."""
     if value is None:
