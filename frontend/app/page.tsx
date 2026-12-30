@@ -2,6 +2,7 @@ import Link from "next/link";
 
 import BrandWordmark from "@/components/brand-wordmark";
 import ThemeToggle from "@/components/theme-toggle";
+import WakeServer from "@/components/wake-server";
 import { SUPPORT_EMAIL } from "@/lib/support";
 
 const valueCards = [
@@ -90,6 +91,7 @@ const resourceCards = [
 export default function HomePage() {
   return (
     <main className="stitch-landing">
+      <WakeServer />
       <nav className="stitch-nav">
         <div className="stitch-nav-inner">
           <Link href="/" className="stitch-logo" aria-label="Quorum home">

@@ -3,13 +3,14 @@ from datetime import datetime, timedelta
 from . import models
 from .database import MongoStore
 from .rbac import ensure_default_roles
-from .utils.urls import app_base_url, campaign_path
+from .utils.urls import app_base_url, campaign_path, dues_pay_path
 from .services.reports import compile_report_snapshot, fallback_report_narrative
 
 
 DEMO_WORKSPACE_SLUG = "engineering-faculty-council-demo"
 DEMO_WORKSPACE_NAME = "Engineering Faculty Council"
 DEMO_OWNER_EMAIL = "demo-chair@quorum.local"
+LEVY_NAME = "2026 Leadership Levy"
 
 
 def _ensure_user(db: MongoStore, *, full_name: str, email: str, phone: str | None = None) -> models.User:
@@ -158,13 +159,13 @@ def _seed_members(db: MongoStore, workspace: models.Workspace) -> tuple[models.W
 
 
 def _seed_dues(db: MongoStore, workspace: models.Workspace, memberships: list[models.WorkspaceMember]) -> None:
-    cycle = db.find_one("dues_cycles", {"workspace_id": workspace.id, "name": "2026 Leadership Levy"})
+    cycle = db.find_one("dues_cycles", {"workspace_id": workspace.id, "name": LEVY_NAME})
     if cycle is None:
         cycle = db.insert(
             "dues_cycles",
             {
                 "workspace_id": workspace.id,
-                "name": "2026 Leadership Levy",
+                "name": LEVY_NAME,
                 "amount": 3500,
                 "deadline": "2026-05-15",
             },
@@ -365,8 +366,10 @@ def _seed_links(db: MongoStore, workspace: models.Workspace) -> None:
     # Destinations point at this deployment's own public pages (the demo used to point at an
     # unregistered domain, so the links redirected nowhere).
     base = app_base_url()
+    levy = db.find_one("dues_cycles", {"workspace_id": workspace.id, "name": LEVY_NAME})
+    levy_page = dues_pay_path(workspace.slug, levy.id) if levy else f"/portal/{workspace.slug}"
     link_specs = [
-        ("efc-levy", f"{base}/portal/{workspace.slug}", "Pay leadership levy", 184),
+        ("efc-levy", f"{base}{levy_page}", "Pay leadership levy", 184),
         ("efc-sponsor", f"{base}{campaign_path(workspace.slug, 'efc-engineering-week-fund')}", "Sponsor Engineering Week", 96),
     ]
     for slug, destination, title, clicks in link_specs:
@@ -720,12 +723,16 @@ def _seed_reports(db: MongoStore, workspace: models.Workspace, owner_membership:
 
 
 # Bump when the seed data changes so existing demo workspaces get re-seeded once.
-DEMO_SEED_VERSION = 4
+DEMO_SEED_VERSION = 5
 
 
 def ensure_demo_workspace(db: MongoStore) -> tuple[models.Workspace, models.WorkspaceMember]:
     # Fast path: the demo is already seeded, so skip the ~170 seeding queries on every click.
     existing = db.find_one("workspaces", {"slug": DEMO_WORKSPACE_SLUG})
+    if existing and existing.get("demo_seed_version") == 4:  # only the levy link changed; don't redo everything
+        _seed_links(db, existing)
+        db.update_one("workspaces", {"id": existing.id}, {"demo_seed_version": DEMO_SEED_VERSION})
+        existing["demo_seed_version"] = DEMO_SEED_VERSION
     if existing and existing.get("demo_seed_version") == DEMO_SEED_VERSION:
         owner = db.find_one("users", {"email": DEMO_OWNER_EMAIL})
         membership = (

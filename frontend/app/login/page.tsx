@@ -7,6 +7,7 @@ import { FormEvent, useEffect, useState } from "react";
 import BrandWordmark from "@/components/brand-wordmark";
 import CodeStep from "@/components/code-step";
 import ThemeToggle from "@/components/theme-toggle";
+import WakeServer, { SlowNote } from "@/components/wake-server";
 import { apiPost } from "@/lib/api";
 import { readLastWorkspaceSlug, saveSession, type QuorumSession, type QuorumWorkspace } from "@/lib/session";
 import { needsCode, type SignInResult } from "@/lib/two-step";
@@ -133,6 +134,7 @@ export default function LoginPage() {
 
   return (
     <main className="auth-screen">
+      <WakeServer />
       <section className="auth-visual">
         <div className="auth-visual-top">
           <Link className="wordmark" href="/">
@@ -285,6 +287,7 @@ export default function LoginPage() {
               <button className="btn-secondary wide" type="button" onClick={enterDemoWorkspace} disabled={loading}>
                 {loading ? "Opening..." : "Explore demo workspace"}
               </button>
+              <SlowNote waiting={loading} />
             </form>
           )}
 

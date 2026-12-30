@@ -1,5 +1,6 @@
 """Workspace-scoped public pages, short links and demo link repair."""
 
+from datetime import datetime, timedelta
 import base64, hashlib, hmac, json, os, sys  # noqa: F401
 
 from app.database import store  # noqa: F401
@@ -55,12 +56,19 @@ def test_public_urls(client, monkeypatch):
 
     r = c.post(P+"/auth/demo-login"); check("demo login", r.status_code == 200)
     dl = {l.slug: l.destination_url for l in store.find_many("short_links", {"slug": {"$in": ["efc-levy","efc-sponsor"]}})}
-    check("demo links point at real pages", dl == {"efc-levy": "https://quorum-taupe.vercel.app/portal/engineering-faculty-council-demo", "efc-sponsor": "https://quorum-taupe.vercel.app/engineering-faculty-council-demo/donate/efc-engineering-week-fund"}, dl)
+    levy = store.find_one("dues_cycles", {"name": "2026 Leadership Levy"})
+    levy_page = f"https://quorum-taupe.vercel.app/engineering-faculty-council-demo/pay/{levy.id}"
+    check("demo links point at real pages", dl == {"efc-levy": levy_page, "efc-sponsor": "https://quorum-taupe.vercel.app/engineering-faculty-council-demo/donate/efc-engineering-week-fund"}, dl)
     ws = store.find_one("workspaces", {"slug": "engineering-faculty-council-demo"})
     store.update_one("short_links", {"slug": "efc-sponsor"}, {"destination_url": "https://quorum.ng/donate/x"})
     store.update_one("workspaces", {"id": ws.id}, {"demo_seed_version": 1})
     c.post(P+"/auth/demo-login")
     check("existing demo with old links is repaired", store.find_one("short_links", {"slug":"efc-sponsor"}).destination_url.startswith("https://quorum-taupe.vercel.app/"))
+
+    store.update_one("short_links", {"slug": "efc-levy"}, {"destination_url": "https://quorum-taupe.vercel.app/portal/engineering-faculty-council-demo"})
+    store.update_one("workspaces", {"id": ws.id}, {"demo_seed_version": 4})
+    c.post(P+"/auth/demo-login")
+    check("the live demo's levy link is moved to the payment page", store.find_one("short_links", {"slug":"efc-levy"}).destination_url == levy_page)
 
     assert all(results), "see FAIL lines above"
 
@@ -78,3 +86,15 @@ def test_portal_only_shows_announcements_meant_for_everyone(client):
         assert created.status_code == 201, created.text
     portal = client.get("/api/v1/public/portal/portal-sa").json()
     assert [item["title"] for item in portal["announcements"]] == ["Welcome back"]
+
+
+def test_portal_lists_only_upcoming_events_soonest_first(client):
+    signup = {"organization_name": "Dates SA", "workspace_slug": "dates-sa", "admin_name": "Owner", "admin_email": "owner@dates.test", "password": pw("owner")}
+    headers = {"Authorization": "Bearer " + client.post("/api/v1/auth/register", json=signup).json()["access_token"]}
+    workspace_id = client.get("/api/v1/workspaces/slug/dates-sa", headers=headers).json()["id"]
+    now = datetime.utcnow() + timedelta(hours=1)
+    for slug, days in (("later", 9), ("past", -2), ("sooner", 3)):
+        event = {"title": slug, "slug": slug, "event_type": "general", "starts_at": (now + timedelta(days=days)).strftime("%Y-%m-%d 16:00")}
+        assert client.post(f"/api/v1/workspaces/{workspace_id}/events", json=event, headers=headers).status_code == 200
+    portal = client.get("/api/v1/public/portal/dates-sa").json()
+    assert [item["slug"] for item in portal["events"]] == ["sooner", "later"]

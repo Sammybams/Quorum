@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { getPortalData, buildShortUrl } from "@/lib/api/links";
+import { eventDateParts } from "@/lib/event-format";
 
 const APP_URL = process.env.NEXT_PUBLIC_APP_URL || "http://localhost:3000";
 
@@ -32,6 +33,11 @@ export async function generateMetadata(props: { params: Promise<{ workspaceSlug:
   };
 }
 
+function whenText(startsAt: string) {
+  const parts = eventDateParts(startsAt);
+  return parts ? [parts.shortDate, parts.time].filter(Boolean).join(", ") : startsAt;
+}
+
 export default async function PortalPage(props: { params: Promise<{ workspaceSlug: string }> }) {
   const params = await props.params;
   const data = await getPortalData(params.workspaceSlug);
@@ -42,11 +48,9 @@ export default async function PortalPage(props: { params: Promise<{ workspaceSlu
     <main className="portal-page">
       <header className="portal-hero">
         <div>
-          <p className="eyebrow">Public portal</p>
           <h1>{data.workspace.name}</h1>
-          <p>{data.workspace.description || "Links, events, fundraising, and updates from this workspace."}</p>
+          <p>{data.workspace.description || "Links, events and announcements, all in one place."}</p>
         </div>
-        <span className="portal-badge">{data.workspace.slug}</span>
       </header>
 
       {featuredAnnouncement ? (
@@ -60,7 +64,7 @@ export default async function PortalPage(props: { params: Promise<{ workspaceSlu
       <section className="portal-grid">
         <article className="portal-card">
           <div className="card-head compact">
-            <h2>Active links</h2>
+            <h2>Quick links</h2>
             <span>{data.links.length}</span>
           </div>
           {data.links.length ? (
@@ -68,12 +72,11 @@ export default async function PortalPage(props: { params: Promise<{ workspaceSlu
               {data.links.map((link) => (
                 <a key={link.slug} href={buildShortUrl(link.slug)}>
                   <span>{link.title || `/${link.slug}`}</span>
-                  <strong>{link.click_count} clicks</strong>
                 </a>
               ))}
             </div>
           ) : (
-            <p className="portal-empty">No public links have been published yet.</p>
+            <p className="portal-empty">No links yet.</p>
           )}
         </article>
 
@@ -87,12 +90,12 @@ export default async function PortalPage(props: { params: Promise<{ workspaceSlu
               {data.events.map((event) => (
                 <a key={event.slug} href={`/${params.workspaceSlug}/e/${event.slug}`}>
                   <span>{event.title}</span>
-                  <strong>{event.starts_at}</strong>
+                  <strong>{whenText(event.starts_at)}</strong>
                 </a>
               ))}
             </div>
           ) : (
-            <p className="portal-empty">No public events are live yet.</p>
+            <p className="portal-empty">No upcoming events.</p>
           )}
         </article>
 
