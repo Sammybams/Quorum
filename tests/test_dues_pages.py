@@ -73,6 +73,18 @@ def test_roster_orders_filters_and_pages(dues):
     assert client.get(P + f"/workspaces/{wid}/dues-cycles/9999/roster", headers=h).status_code == 404
 
 
+def test_a_roster_click_makes_few_trips_to_the_database(dues, monkeypatch):
+    """Every trip adds up when the database is far away: it used to take about 17, and three seconds."""
+    client, wid, h, members, levy, other, pending = dues
+    trips = []
+    for name in ("find", "count_documents", "distinct", "aggregate"):
+        real = getattr(type(store.collection("users")), name)
+        monkeypatch.setattr(type(store.collection("users")), name, lambda *a, _real=real, _name=name, **k: trips.append(_name) or _real(*a, **k))
+    r = client.get(P + f"/workspaces/{wid}/dues-cycles/{levy['id']}/roster?status=paid", headers=h)
+    assert r.status_code == 200 and len(r.json()["items"]) == 10
+    assert len(trips) <= 9, trips
+
+
 def test_roster_hides_emails_without_member_access(dues):
     client, wid, h, members, levy, other, pending = dues
     role = store.find_one("roles", {"workspace_id": wid, "key": "owner"})
@@ -90,3 +102,40 @@ def test_payments_are_paged_and_filtered(dues):
     assert client.get(base + f"?cycle_id={other['id']}", headers=h).json()["total"] == 1
     assert client.get(base + "?status=pending", headers=h).json()["total"] == 5
     assert client.get(base + "?status=paid", headers=h).json()["total"] == 12
+
+
+def test_dues_can_be_edited_closed_and_reopened(dues):
+    client, wid, h, members, levy, other, pending = dues
+    base = P + f"/workspaces/{wid}/dues-cycles"
+    r = client.patch(f"{base}/{levy['id']}", headers=h, json={"name": "2026 Session Dues", "deadline": "2027-02-01"})
+    assert r.status_code == 200 and (r.json()["name"], r.json()["deadline"], r.json()["amount"]) == ("2026 Session Dues", "2027-02-01", 1000)
+    assert client.patch(f"{base}/{levy['id']}", headers=h, json={"deadline": None}).json()["deadline"] is None
+    assert client.patch(f"{base}/{levy['id']}", headers=h, json={"deadline": "soon"}).status_code == 422
+    assert client.patch(f"{base}/9999", headers=h, json={"name": "Nope"}).status_code == 404
+
+    # The amount is fixed once money is recorded; sending the same amount back is fine.
+    assert client.patch(f"{base}/{levy['id']}", headers=h, json={"amount": 2000}).status_code == 409
+    assert client.patch(f"{base}/{levy['id']}", headers=h, json={"amount": 1000, "name": "Levy"}).status_code == 200
+    fresh = client.post(base, headers=h, json={"name": "Typo", "amount": 100}).json()
+    assert client.patch(f"{base}/{fresh['id']}", headers=h, json={"amount": 1500}).json()["amount"] == 1500
+
+    # Closing one leaves the others open, and stops online payment only.
+    closed = client.patch(f"{base}/{levy['id']}", headers=h, json={"closed": True}).json()
+    assert closed["closed_at"]
+    assert {c["id"]: bool(c["closed_at"]) for c in client.get(base, headers=h).json()} == {levy["id"]: True, other["id"]: False, fresh["id"]: False}
+    page = client.get(P + f"/public/w/acme/dues/{levy['id']}").json()
+    assert page["closed"] is True and page["online_payments"] is False
+    pay = client.post(P + f"/public/w/acme/dues/{levy['id']}/checkout", json={"email": "m20@x.com"})
+    assert pay.status_code == 409 and "closed" in pay.json()["detail"]
+    assert client.post(f"{base}/{levy['id']}/payments/checkout", headers=h, json={"member_id": members[20]}).status_code == 409
+    cash = client.post(f"{base}/{levy['id']}/payments/manual", headers=h, json={"member_id": members[20], "method": "cash", "mark_paid": True})
+    assert cash.status_code == 201
+    assert client.patch(f"{base}/{levy['id']}", headers=h, json={"closed": False}).json()["closed_at"] is None
+
+
+def test_only_people_who_set_up_dues_can_edit_them(dues):
+    client, wid, h, members, levy, other, pending = dues
+    role = store.find_one("roles", {"workspace_id": wid, "key": "owner"})
+    role["permissions"] = [p for p in role["permissions"] if p != "dues.manage"]
+    store.save("roles", role)
+    assert client.patch(P + f"/workspaces/{wid}/dues-cycles/{levy['id']}", headers=h, json={"closed": True}).status_code == 403

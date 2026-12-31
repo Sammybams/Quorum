@@ -8,10 +8,10 @@ from ..database import DESC, MongoStore, get_db
 from ..pagination import PageParams, page_params
 from ..payments import refuse_online_reference
 from ..payouts import CheckoutFailed, open_checkout
-from ..dues_standing import OPEN_STATUSES, STARTED, cycle_standing
+from ..dues_standing import OPEN_STATUSES, PAID, STARTED, cycle_standing
 from ..rbac import require_workspace_permission
 from ..utils.urls import app_base_url, dues_pay_path
-from .members import MEMBER_SORT, member_filter, members_out
+from .members import MEMBER_SORT, member_filter
 
 router = APIRouter(prefix="/workspaces/{workspace_id}/dues-cycles", tags=["dues"])
 
@@ -35,6 +35,35 @@ def list_dues_cycles(
     _membership=Depends(require_workspace_permission("dues.view")),
 ):
     return db.find_many("dues_cycles", {"workspace_id": workspace_id}, sort=[("created_at", DESC)])
+
+
+CLOSED = "These dues are closed. Reopen them to take payments online."
+
+
+@router.patch("/{cycle_id}", response_model=schemas.DuesCycleOut)
+def update_dues_cycle(
+    workspace_id: int,
+    cycle_id: int,
+    payload: schemas.DuesCycleUpdate,
+    db: MongoStore = Depends(get_db),
+    _membership=Depends(require_workspace_permission("dues.manage")),
+):
+    cycle = db.find_one("dues_cycles", {"workspace_id": workspace_id, "id": cycle_id})
+    if not cycle:
+        raise HTTPException(status_code=404, detail="Dues not found")
+    changes = payload.model_dump(exclude_unset=True)
+    closed = changes.pop("closed", None)
+    changes = {key: value for key, value in changes.items() if value is not None or key == "deadline"}
+    # People who paid the old amount would still read as paid, and the totals would stop adding up.
+    if changes.get("amount", cycle.amount) != cycle.amount and db.find_one(
+        "dues_payments", {"workspace_id": workspace_id, "cycle_id": cycle_id, "status": {"$in": [PAID, *OPEN_STATUSES]}}
+    ):
+        raise HTTPException(
+            status_code=409, detail="Payments are already recorded, so the amount can't change. Create new dues for a different amount."
+        )
+    if closed is not None and closed != bool(cycle.get("closed_at")):
+        changes["closed_at"] = datetime.utcnow() if closed else None
+    return db.update_one("dues_cycles", {"workspace_id": workspace_id, "id": cycle_id}, changes) if changes else cycle
 
 
 def _member_ids(db: MongoStore, workspace_id: int) -> list[int]:
@@ -94,40 +123,37 @@ def dues_roster(
     if not db.find_one("dues_cycles", {"workspace_id": workspace_id, "id": cycle_id}):
         raise HTTPException(status_code=404, detail="Dues cycle not found")
     paid, pending = cycle_standing(db, workspace_id, cycle_id)
-    base = member_filter(db, workspace_id, q)
-    segments = {
-        "unpaid": {**base, "status": "active", "id": {"$nin": sorted(paid | set(pending))}},
-        "pending": {**base, "id": {"$in": sorted(pending)}},
-        "paid": {**base, "id": {"$in": sorted(paid)}},
-    }
-    counts = {key: db.count("workspace_members", query) for key, query in segments.items()}
-    wanted = [status] if status else ["unpaid", "pending", "paid"]
-
-    # Walk the segments in order, skipping `offset` rows and taking up to `limit`.
-    memberships, skip, room = [], page.offset, page.limit
-    for key in wanted:
-        if room <= 0:
-            break
-        if skip >= counts[key]:
-            skip -= counts[key]
-            continue
-        rows = db.find_many("workspace_members", segments[key], sort=MEMBER_SORT, limit=room, skip=skip)
-        memberships += [(key, row) for row in rows]
-        skip, room = 0, room - len(rows)
+    # Everyone in one query, sorted into standings here, instead of a count and a query for each standing.
+    members = (
+        db.collection("workspace_members")
+        .find(member_filter(db, workspace_id, q), {"_id": 0, "id": 1, "user_id": 1, "status": 1})
+        .sort(MEMBER_SORT)
+    )
+    segments: dict[str, list[dict]] = {"unpaid": [], "pending": [], "paid": []}
+    for member in members:
+        if member["id"] in paid:
+            segments["paid"].append(member)
+        elif member["id"] in pending:
+            segments["pending"].append(member)
+        elif member.get("status") == "active":
+            segments["unpaid"].append(member)
+    counts = {key: len(rows) for key, rows in segments.items()}
+    wanted = [status] if status else list(segments)
+    rows = [(key, member) for key in wanted for member in segments[key]][page.offset : page.offset + page.limit]
 
     show_email = "members.view" in membership.role.permissions
-    people = {person.id: person for person in members_out(db, [row for _, row in memberships])}
+    users = db.find_by_ids("users", (member["user_id"] for _, member in rows))
     items = [
         schemas.DuesRosterEntry(
-            member_id=row.id,
-            full_name=people[row.id].full_name,
-            email=people[row.id].email if show_email else None,
+            member_id=member["id"],
+            full_name=users[member["user_id"]].full_name,
+            email=users[member["user_id"]].email if show_email else None,
             status=key,
-            pending_payment_id=pending.get(row.id),
-            is_former=row.get("status") != "active",
+            pending_payment_id=pending.get(member["id"]),
+            is_former=member.get("status") != "active",
         )
-        for key, row in memberships
-        if row.id in people
+        for key, member in rows
+        if member["user_id"] in users
     ]
     return schemas.DuesRosterPage(
         items=items,
@@ -215,6 +241,8 @@ def initialize_dues_checkout(
     cycle = db.find_one("dues_cycles", {"workspace_id": workspace_id, "id": cycle_id})
     if not cycle:
         raise HTTPException(status_code=404, detail="Dues cycle not found")
+    if cycle.get("closed_at"):
+        raise HTTPException(status_code=409, detail=CLOSED)
     workspace = db.find_by_id("workspaces", workspace_id)
 
     if not payload.member_id and not (payload.email or "").strip():

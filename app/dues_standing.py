@@ -32,11 +32,17 @@ def current_cycle(db: MongoStore, workspace_id: int):
 def cycle_standing(db: MongoStore, workspace_id: int, cycle_id: int) -> tuple[set[int], dict[int, int]]:
     """Who has paid this cycle, and who has an unconfirmed payment (member id -> payment to confirm)."""
     base = {"workspace_id": workspace_id, "cycle_id": cycle_id, "member_id": {"$ne": None}}
-    paid = set(db.collection("dues_payments").distinct("member_id", {**base, "status": PAID}))
+    # One query for both: each trip to the database is slow, and this runs on every click of the roster's filters.
+    payments = list(
+        db.collection("dues_payments")
+        .find({**base, "status": {"$in": [PAID, *OPEN_STATUSES]}}, {"_id": 0, "id": 1, "member_id": 1, "status": 1})
+        .sort([("created_at", DESC), ("id", DESC)])
+    )
+    paid = {payment["member_id"] for payment in payments if payment["status"] == PAID}
     pending: dict[int, int] = {}
-    for payment in db.find_many("dues_payments", {**base, "status": {"$in": OPEN_STATUSES}}, sort=[("created_at", DESC), ("id", DESC)]):
-        if payment.member_id not in paid:
-            pending.setdefault(payment.member_id, payment.id)
+    for payment in payments:
+        if payment["member_id"] not in paid:
+            pending.setdefault(payment["member_id"], payment["id"])
     return paid, pending
 
 
