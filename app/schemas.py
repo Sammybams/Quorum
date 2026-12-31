@@ -181,10 +181,20 @@ class DuesCycleCreate(Input):
     deadline: str | None = None
 
 
+class DuesCycleUpdate(Input):
+    """Only what is sent changes. A null deadline removes it."""
+
+    name: str | None = Field(default=None, min_length=2, max_length=160)
+    amount: Money | None = None
+    deadline: str | None = Field(default=None, pattern=r"^\d{4}-\d{2}-\d{2}$")
+    closed: bool | None = None
+
+
 class DuesCycleOut(BaseModel):
     name: str
     amount: float
     deadline: str | None = None
+    closed_at: datetime | None = None  # closed: members can't pay it online any more
     id: int
     workspace_id: int
     created_at: datetime
@@ -314,6 +324,7 @@ class PublicDuesOut(BaseModel):
     amount: float
     deadline: str | None = None
     online_payments: bool
+    closed: bool = False
     # Whose bank account the money goes to, so students can tell it is really their association.
     paid_to: str | None = None
 

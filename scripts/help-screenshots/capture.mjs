@@ -20,8 +20,8 @@ const SHOTS = [
   { name: "members", path: "members", mark: ["button|Invite", "button|Export CSV", 'input[name="q"]'] },
   { name: "invite", path: "members", click: ["button|Invite"], mark: ["button|Generate link", '.form-stack input[type="email"]', "button|Send invitation"] },
   { name: "roles", path: "settings/roles", mark: [".role-card", ".settings-editor-card input", ".settings-editor-card label|members.view"] },
-  { name: "dues", path: "dues", click: ["button|Collect"], top: "input[placeholder='Search name or email']", mark: ["button|New cycle", "input[placeholder='Search name or email']", "button|Not paid", "button|Mark paid"] },
-  { name: "dues-new", path: "dues", click: ["button|New cycle"], mark: [".modal-card input", "button|Create cycle"] },
+  { name: "dues", path: "dues?open=1", height: 1000, mark: ["button|Edit", "input[placeholder='Search name or email']", "button|Not paid", "button|Mark paid"] },
+  { name: "dues-new", path: "dues", click: ["button|New dues"], mark: [".modal-card input", "button|Create dues"] },
   { name: "payouts", path: "settings/payouts", mark: ["form select", "input[placeholder='10 digits']", "button|Check account"] },
   { name: "campaigns", height: 1000, path: "campaigns", mark: ["button|New Campaign", "button|Copy link", "button|Add funding stream"] },
   { name: "budgets", height: 1060, path: "budgets", mark: ["button|New budget", "button|Log spend", "button|Add line"] },
@@ -166,6 +166,8 @@ try {
       await until(`!/Loading|Checking…/.test(document.body.innerText)`, "the page to finish loading");
       await run("document.activeElement?.blur()");
       await run(SHOW_REAL_ADDRESS);
+      // Otherwise a picture can catch colours halfway between light and dark.
+      await run(`document.head.insertAdjacentHTML("beforeend", "<style>*, *::before, *::after { transition: none !important; }</style>")`);
       if (shot.top) await run(`window.__find(${JSON.stringify(shot.top)}).scrollIntoView({ block: "center" })`);
       await sleep(200);
       const missed = await run(`window.__mark(${JSON.stringify(shot.mark)})`);

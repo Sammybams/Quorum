@@ -64,8 +64,10 @@ export default async function PayDuesPage(props: Props) {
         {dues.paid_to ? <p>Paid to {dues.paid_to}</p> : null}
         {dues.online_payments ? (
           <DuesPayForm workspaceSlug={dues.workspace_slug} cycleId={dues.cycle_id} amount={dues.amount} />
+        ) : dues.closed ? (
+          <p className="status-note">These dues are closed. If you still need to pay, ask an officer of {dues.workspace_name}.</p>
         ) : (
-          <p className="status-note">Online payment isn&apos;t open yet. Ask a {dues.workspace_name} officer how to pay.</p>
+          <p className="status-note">Online payment isn&apos;t open yet. Ask an officer of {dues.workspace_name} how to pay.</p>
         )}
       </section>
     </PayShell>

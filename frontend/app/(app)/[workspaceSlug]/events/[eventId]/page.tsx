@@ -6,6 +6,7 @@ import BackLink from "@/components/back-link";
 import CoverPicker from "@/components/events/cover-picker";
 import EditEventModal from "@/components/events/edit-event-modal";
 import EventCover from "@/components/events/event-cover";
+import { SkeletonLines } from "@/components/skeleton";
 import { apiDelete, apiGet, apiPost, apiPut, refreshPublicEvent } from "@/lib/api";
 import { appOrigin, eventPath } from "@/lib/app-url";
 import { eventDateParts, eventTypeLabel } from "@/lib/event-format";
@@ -72,6 +73,9 @@ export default function EventDetailPage(props: { params: Promise<{ workspaceSlug
   const [filter, setFilter] = useState<Filter>("all");
   const [guests, setGuests] = useState<Attendee[]>([]);
   const [guestTotal, setGuestTotal] = useState(0);
+  const [guestsFor, setGuestsFor] = useState<{ filter: Filter; q: string }>({ filter: "all", q: "" }); // what `guests` answers
+  const [everyone, setEveryone] = useState<Attendee[] | null>(null); // the whole list, when it fits on one page
+  const [guestsFailed, setGuestsFailed] = useState(false);
   const [loadingGuests, setLoadingGuests] = useState(false);
   const guestRequest = useRef(0);
   const filtersTouched = useRef(false);
@@ -85,6 +89,7 @@ export default function EventDetailPage(props: { params: Promise<{ workspaceSlug
         setEvent(loaded);
         setGuests(loaded.attendees);
         setGuestTotal(loaded.attendee_count);
+        if (loaded.attendees.length === loaded.attendee_count) setEveryone(loaded.attendees);
         if (new URLSearchParams(window.location.search).get("cover") === "failed") {
           setError("The event was created, but the cover didn't upload. Try Upload cover again.");
         }
@@ -100,11 +105,21 @@ export default function EventDetailPage(props: { params: Promise<{ workspaceSlug
   const totalGuests = event?.attendee_count ?? 0;
   const checkedIn = event?.checked_in_count ?? 0;
 
+  // Answer a click at once: filter the guests we already have while the server's list is on its way.
+  const shownGuests =
+    guestsFor.filter === filter
+      ? guests
+      : everyone && !query.trim()
+        ? everyone.filter((guest) => filter === "all" || Boolean(guest.checked_in_at) === (filter === "in"))
+        : null;
+  const shownTotal = guestsFor.filter === filter ? guestTotal : (shownGuests?.length ?? 0);
+
   const loadGuests = useCallback(
     async (offset: number) => {
       if (!workspaceId || !eventId) return;
       const request = ++guestRequest.current;
       setLoadingGuests(true);
+      setGuestsFailed(false);
       try {
         const page = Math.floor(offset / PAGE_SIZE) + 1;
         const checked = filter === "in" ? "true" : filter === "waiting" ? "false" : undefined;
@@ -114,8 +129,11 @@ export default function EventDetailPage(props: { params: Promise<{ workspaceSlug
         if (request !== guestRequest.current) return; // a newer search replaced this one
         setGuests((current) => (offset === 0 ? result.items : [...current, ...result.items]));
         setGuestTotal(result.total);
+        setGuestsFor({ filter, q: query.trim() });
       } catch (err) {
-        if (request === guestRequest.current) setError(err instanceof Error ? err.message : "Unable to load guests.");
+        if (request !== guestRequest.current) return;
+        setGuestsFailed(true);
+        setError(err instanceof Error ? err.message : "Unable to load guests.");
       } finally {
         if (request === guestRequest.current) setLoadingGuests(false);
       }
@@ -140,11 +158,12 @@ export default function EventDetailPage(props: { params: Promise<{ workspaceSlug
         {},
       );
       const wasIn = guests.some((attendee) => attendee.id === attendeeId && attendee.checked_in_at);
-      setGuests((current) =>
-        current.map((attendee) =>
+      const arrived = (list: Attendee[]) =>
+        list.map((attendee) =>
           attendee.id === attendeeId ? { ...attendee, checked_in_at: updated.checked_in_at || attendee.checked_in_at, status: updated.status } : attendee,
-        ),
-      );
+        );
+      setGuests(arrived);
+      setEveryone((current) => current && arrived(current));
       if (!wasIn && updated.checked_in_at) {
         setEvent((current) => (current ? { ...current, checked_in_count: current.checked_in_count + 1 } : current));
       }
@@ -398,12 +417,20 @@ export default function EventDetailPage(props: { params: Promise<{ workspaceSlug
             <h3>No RSVPs yet</h3>
             <p>Share the public page. Everyone who RSVPs shows up here for check-in.</p>
           </div>
-        ) : guests.length === 0 ? (
+        ) : !shownGuests ? (
+          guestsFailed ? (
+            <button type="button" className="btn-secondary" onClick={() => loadGuests(0)}>
+              Try again
+            </button>
+          ) : (
+            <SkeletonLines lines={5} label="Loading guests" />
+          )
+        ) : shownGuests.length === 0 ? (
           <p className="muted-copy event-guest-empty">{loadingGuests ? "Searching…" : "No guests match that search."}</p>
         ) : (
           <>
-            <ul className="event-guest-list" aria-busy={loadingGuests}>
-              {guests.map((attendee) => (
+            <ul className="event-guest-list" aria-busy={loadingGuests && guestsFor.q !== query.trim()}>
+              {shownGuests.map((attendee) => (
                 <li key={attendee.id} className={attendee.checked_in_at ? "is-in" : ""}>
                   <span className="event-guest-avatar" aria-hidden="true">
                     {initials(attendee.full_name)}
@@ -429,12 +456,12 @@ export default function EventDetailPage(props: { params: Promise<{ workspaceSlug
                 </li>
               ))}
             </ul>
-            {guests.length < guestTotal ? (
+            {shownGuests.length < shownTotal ? (
               <div className="event-guest-more">
                 <span className="muted-copy">
-                  Showing {guests.length} of {guestTotal}
+                  Showing {shownGuests.length} of {shownTotal}
                 </span>
-                <button type="button" className="btn-secondary" onClick={() => loadGuests(guests.length)} disabled={loadingGuests}>
+                <button type="button" className="btn-secondary" onClick={() => loadGuests(shownGuests.length)} disabled={loadingGuests}>
                   {loadingGuests ? "Loading…" : "Load more"}
                 </button>
               </div>

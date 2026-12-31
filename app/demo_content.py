@@ -334,7 +334,7 @@ def _move_dates(db: MongoStore, wid: int, now: datetime) -> None:
     _write(db, "tasks", [({"workspace_id": wid, "title": title}, {"due_date": on(due), "status": status}) for title, (due, status) in due_dates.items()])
     _write(db, "dues_cycles", [
         ({"workspace_id": wid, "name": "2026 Leadership Levy"}, {"deadline": on(21), "created_at": ago(25)}),
-        ({"workspace_id": wid, "name": PAST_CYCLE}, {"deadline": on(-240), "created_at": ago(300)}),
+        ({"workspace_id": wid, "name": PAST_CYCLE}, {"deadline": on(-240), "closed_at": ago(230), "created_at": ago(300)}),
     ])
     payments = db.find_many("dues_payments", {"workspace_id": wid, "gateway_ref": {"$regex": "^EFC-DUES-"}}, sort=[("member_id", -1)])
     _write(db, "dues_payments", [

@@ -40,7 +40,8 @@ def get_public_dues(workspace_slug: str, cycle_id: int, db: MongoStore = Depends
         cycle_name=cycle.name,
         amount=cycle.amount,
         deadline=cycle.get("deadline"),
-        online_payments=account is not None,
+        online_payments=account is not None and not cycle.get("closed_at"),
+        closed=bool(cycle.get("closed_at")),
         paid_to=f"{account.account_name}, {account.bank_name}" if account else None,
     )
 
@@ -58,6 +59,8 @@ def start_dues_checkout(
     enforce(request, "dues-pay", limit=100, window=3600, message="Too many attempts from this network. Try again later.")
     enforce(request, "dues-pay-email", limit=10, window=3600, key=f"{workspace_slug}:{email}")
     workspace, cycle = _cycle_or_404(db, workspace_slug, cycle_id)
+    if cycle.get("closed_at"):
+        raise HTTPException(status_code=409, detail=f"{workspace.name} has closed these dues. Ask an officer if you still need to pay.")
     if ready_account(db, workspace.id) is None:
         raise HTTPException(status_code=503, detail=UNAVAILABLE)
 
