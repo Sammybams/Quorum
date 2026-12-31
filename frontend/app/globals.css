@@ -4860,9 +4860,128 @@ select:-webkit-autofill {
   padding: 18px;
 }
 
-.dues-cycle-card.active {
+button.dues-cycle-card {
+  color: inherit;
+  cursor: pointer;
+  font: inherit;
+  text-align: left;
+  width: 100%;
+}
+
+.dues-cycle-card:hover {
   border-color: var(--primary);
-  box-shadow: 0 0 0 1px var(--primary);
+}
+
+.dues-cycle-name,
+.dues-cycle-terms {
+  display: block;
+}
+
+.dues-cycle-name {
+  font-size: 1rem;
+  margin-bottom: 4px;
+}
+
+.dues-cycle-terms {
+  color: var(--text-muted);
+  font-size: 0.85rem;
+}
+
+.dues-cycle-open {
+  align-items: center;
+  color: var(--primary);
+  display: flex;
+  font-size: 0.85rem;
+  font-weight: 500;
+}
+
+.dues-cycle-open .material-symbols-outlined {
+  font-size: 18px;
+}
+
+.dues-panel {
+  display: grid;
+  align-content: start;
+  gap: 14px;
+  grid-template-columns: minmax(0, 1fr);
+  max-height: min(900px, calc(100dvh - 48px));
+  outline: none;
+  padding: 0 22px 22px;
+  width: min(100%, 860px);
+}
+
+.dues-panel > * {
+  margin: 0;
+}
+
+.dues-panel-head {
+  align-items: flex-start;
+  background: var(--surface-lowest);
+  border-bottom: 1px solid var(--outline);
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  justify-content: space-between;
+  margin: 0 -22px;
+  padding: 18px 22px 14px;
+  position: sticky;
+  top: 0;
+  z-index: 2;
+}
+
+.dues-panel-head h2 {
+  font-size: 1.2rem;
+  margin: 8px 0 4px;
+}
+
+.dues-panel-head p {
+  color: var(--text-muted);
+  font-size: 0.9rem;
+  margin: 0;
+}
+
+.dues-panel-actions {
+  align-items: center;
+  display: flex;
+  gap: 8px;
+}
+
+.dues-panel-edit {
+  border: 1px solid var(--outline);
+  border-radius: 12px;
+  padding: 16px;
+}
+
+.dues-panel .dues-share {
+  border-radius: 12px;
+}
+
+.dues-panel .dues-share > div:first-child {
+  flex: 1 1 320px;
+}
+
+@media (max-width: 640px) {
+  .modal-backdrop:has(.dues-panel) {
+    padding: 0;
+  }
+
+  .dues-panel {
+    border-radius: 0;
+    height: 100dvh;
+    max-height: none;
+    padding: 0 16px 24px;
+  }
+
+  .dues-panel-head {
+    margin: 0 -16px;
+    padding: 14px 16px 12px;
+  }
+
+  .dues-panel-actions .icon-button {
+    position: absolute;
+    right: 16px;
+    top: 14px;
+  }
 }
 
 .dues-cycle-top {
@@ -4945,6 +5064,12 @@ select:-webkit-autofill {
   list-style: none;
   margin: 0;
   padding: 0;
+}
+
+.dues-roster[aria-busy="true"],
+.event-guest-list[aria-busy="true"] {
+  opacity: 0.5;
+  transition: opacity 0.15s;
 }
 
 .dues-roster li {

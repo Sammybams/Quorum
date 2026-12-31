@@ -8,6 +8,7 @@ export type PublicDues = {
   amount: number;
   deadline: string | null;
   online_payments: boolean;
+  closed?: boolean;
   paid_to: string | null;
 };
 

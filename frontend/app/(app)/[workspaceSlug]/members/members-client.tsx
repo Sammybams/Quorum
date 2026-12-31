@@ -407,7 +407,7 @@ export default function MembersClient({
                   <th>Member</th>
                   <th>Level</th>
                   <th>Role</th>
-                  <th title="For the newest dues cycle">Current dues</th>
+                  <th title="For your newest dues">Current dues</th>
                   <th>Email</th>
                   {canManage ? <th className="member-actions">Actions</th> : null}
                 </tr>

@@ -103,6 +103,17 @@ export default function AnnouncementsClient({
     loadRoles();
   }, [workspace.id]);
 
+  // A reminder started on the Dues page arrives already written, for the person to check and publish.
+  useEffect(() => {
+    const draft = new URLSearchParams(window.location.search);
+    if (draft.get("audience") !== "dues_defaulters") return;
+    setAudience("dues_defaulters");
+    setTitle(draft.get("title")?.slice(0, 160) ?? "");
+    setBody(draft.get("body")?.slice(0, 2000) ?? "");
+    setChannels(["in_app", "email"]);
+    window.history.replaceState(null, "", window.location.pathname);
+  }, []);
+
   async function publishAnnouncement(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setLoading(true);

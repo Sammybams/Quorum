@@ -329,11 +329,11 @@ export default async function DashboardPage(props: { params: Promise<{ workspace
             </Link>
           </div>
           {overview.dues_cycles.length === 0 ? (
-            <EmptyBlock icon="receipt_long" title="No dues cycle" text="Set a dues cycle before tracking payments." />
+            <EmptyBlock icon="receipt_long" title="No dues yet" text="Set dues before tracking payments." />
           ) : (
             <div className="dash-rows">
               {overview.dues_cycles.map((cycle) => (
-                <Link key={cycle.id} href={`${base}/dues`} className="dash-row">
+                <Link key={cycle.id} href={`${base}/dues?open=${cycle.id}`} className="dash-row">
                   <span>
                     <strong>{cycle.name}</strong>
                     <small>{cycle.deadline ? `Due ${formatDay(cycle.deadline)}` : "No deadline"}</small>
