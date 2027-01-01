@@ -6,6 +6,7 @@ import { useEffect, useState } from "react";
 import BrandWordmark from "@/components/brand-wordmark";
 import ThemeToggle from "@/components/theme-toggle";
 import { apiGet } from "@/lib/api";
+import { usePageFailure } from "@/lib/use-page-failure";
 
 type Workspace = { id: number; slug: string; name: string };
 
@@ -72,6 +73,7 @@ export default function PrintReportClient({
 }: {
   params: { workspaceSlug: string; reportId: string };
 }) {
+  const failPage = usePageFailure();
   const [workspace, setWorkspace] = useState<Workspace | null>(null);
   const [report, setReport] = useState<ReportDetail | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -84,12 +86,12 @@ export default function PrintReportClient({
         setWorkspace(foundWorkspace);
         setReport(foundReport);
       } catch (err) {
-        setError(err instanceof Error ? err.message : "Unable to load printable report.");
+        failPage(err);
       }
     }
 
     load();
-  }, [params.reportId, params.workspaceSlug]);
+  }, [params.reportId, params.workspaceSlug, failPage]);
 
   const writing = report?.status === "generating";
   useEffect(() => {

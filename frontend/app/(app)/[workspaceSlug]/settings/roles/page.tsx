@@ -6,6 +6,7 @@ import GrantCode from "@/components/grant-code";
 import { SkeletonLines } from "@/components/skeleton";
 import { apiGet, apiPatch, apiPost } from "@/lib/api";
 import { controlsMoney } from "@/lib/two-step";
+import { usePageFailure } from "@/lib/use-page-failure";
 
 type Workspace = { id: number; slug: string; name: string };
 type Role = {
@@ -30,6 +31,7 @@ const permissionGroups: Array<[string, string[]]> = [
 
 export default function RolesPage(props: { params: Promise<{ workspaceSlug: string }> }) {
   const params = use(props.params);
+  const failPage = usePageFailure();
   const [workspace, setWorkspace] = useState<Workspace | null>(null);
   const [roles, setRoles] = useState<Role[]>([]);
   const [name, setName] = useState("");
@@ -56,14 +58,14 @@ export default function RolesPage(props: { params: Promise<{ workspaceSlug: stri
         setWorkspace(foundWorkspace);
         setRoles(foundRoles);
       } catch (err) {
-        setError(err instanceof Error ? err.message : "Unable to load roles.");
+        failPage(err);
       } finally {
         setLoading(false);
       }
     }
 
     load();
-  }, [params.workspaceSlug]);
+  }, [params.workspaceSlug, failPage]);
 
   async function createRole(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();

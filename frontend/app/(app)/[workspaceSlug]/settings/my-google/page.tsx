@@ -6,10 +6,12 @@ import GoogleButton, { GoogleMark } from "@/components/google-button";
 import { SkeletonLines } from "@/components/skeleton";
 import { apiDelete, apiGet, apiPost } from "@/lib/api";
 import type { MeetingTools } from "@/lib/meeting";
+import { usePageFailure } from "@/lib/use-page-failure";
 
 /** Connect your own Google account, so what you do in Quorum goes out as you. */
 export default function MyGooglePage(props: { params: Promise<{ workspaceSlug: string }> }) {
   const params = use(props.params);
+  const failPage = usePageFailure();
   const [workspaceId, setWorkspaceId] = useState<number | null>(null);
   const [tools, setTools] = useState<MeetingTools | null>(null);
   const [busy, setBusy] = useState(false);
@@ -40,11 +42,11 @@ export default function MyGooglePage(props: { params: Promise<{ workspaceSlug: s
         }
         setTools(await apiGet<MeetingTools>(`/workspaces/${workspace.id}/integrations/status`));
       } catch (err) {
-        setError(err instanceof Error ? err.message : "Unable to load this page.");
+        failPage(err);
       }
     }
     load();
-  }, [params.workspaceSlug]);
+  }, [params.workspaceSlug, failPage]);
 
   async function connect() {
     setBusy(true);

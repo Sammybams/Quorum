@@ -6,6 +6,7 @@ import { useSearchParams } from "next/navigation";
 
 import GoogleButton, { GoogleMark } from "@/components/google-button";
 import { apiDelete, apiGet, apiPost } from "@/lib/api";
+import { usePageFailure } from "@/lib/use-page-failure";
 
 type Workspace = { id: number; slug: string; name: string };
 type Integration = {
@@ -87,6 +88,7 @@ function ConnectedAccount({ email, since }: { email?: string | null; since?: str
 
 function IntegrationsPageContent({ params }: { params: { workspaceSlug: string } }) {
   const searchParams = useSearchParams();
+  const failPage = usePageFailure();
   const [workspace, setWorkspace] = useState<Workspace | null>(null);
   const [google, setGoogle] = useState<Integration | null>(null);
   const [fireflies, setFireflies] = useState<Integration | null>(null);
@@ -124,13 +126,13 @@ function IntegrationsPageContent({ params }: { params: { workspaceSlug: string }
           .then(setAi)
           .catch(() => setAi({ available: false }));
       } catch (err) {
-        setError(err instanceof Error ? err.message : "Unable to load integrations.");
+        failPage(err);
       } finally {
         setLoading(false);
       }
     }
     load();
-  }, [params.workspaceSlug]);
+  }, [params.workspaceSlug, failPage]);
 
   const googleConnected = google?.status === "connected";
   const googleNeedsReconnect =
