@@ -93,6 +93,24 @@ def test_reading_a_file_saves_nothing(client, council):
     assert client.post(url + "/transcript-file?kind=txt", content=b"hello there friends", headers=ada).status_code == 403
 
 
+def test_attendance_says_who_counts_towards_the_quorum(client, council):
+    base, headers, ids, _wid = council
+    ada, olu = ids["ada@x.com"], next(key for email, key in ids.items() if email != "ada@x.com")
+
+    def line(url, members, guests):
+        return client.put(url + "/attendance", json={"member_ids": members, "others": guests}, headers=headers).json()["attendance_line"]
+
+    nobody_invited = make_meeting(client, base, headers, quorum_threshold=2)
+    assert line(nobody_invited, [ada], ["Coach"]) == "1 member and 1 guest were present. Quorum of 2 members was not met."
+    assert line(nobody_invited, [ada, olu], []) == "2 members were present. Quorum of 2 members was met."
+    assert line(nobody_invited, [ada], []) == "1 member was present. Quorum of 2 members was not met."
+    assert line(nobody_invited, [], ["Coach", "Dean"]) == "2 guests were present. Quorum of 2 members was not met."
+
+    ada_invited = make_meeting(client, base, headers, quorum_threshold=1, invitee_member_ids=[ada])
+    assert line(ada_invited, [ada, olu], ["Coach"]) == "1 of 1 invited was present, and 1 other member and 1 guest. Quorum of 1 member was met."
+    assert line(ada_invited, [olu], []) == "0 of 1 invited were present, and 1 other member. Quorum of 1 member was met."
+
+
 def test_speakers_are_a_suggestion_until_someone_checks(client, council):
     base, headers, ids, _wid = council
     url = make_meeting(client, base, headers, invitee_member_ids=list(ids.values()))
@@ -103,7 +121,7 @@ def test_speakers_are_a_suggestion_until_someone_checks(client, council):
     client.patch(url + "/minutes", json={"summary": "Hall."}, headers=headers)
     seen = client.put(url + "/attendance", json={"member_ids": [*ids.values(), 9999], "others": ["Dean Musa"]}, headers=headers).json()
     count = len(ids)
-    assert seen["attendance_line"] == f"{count} of {count} invited were present, and 1 other."
+    assert seen["attendance_line"] == f"{count} of {count} invited were present, and 1 guest."
     assert seen["minutes"]["attendance_summary"] == seen["attendance_line"]
 
     client.patch(url + "/minutes", json={"attendance_summary": "All came."}, headers=headers)

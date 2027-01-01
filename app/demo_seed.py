@@ -503,7 +503,7 @@ Ayo Owolabi: Excellent. To close: Tomiwa handles sponsor escalation. Amina owns 
 
     minutes_content = """
 ## Attendance
-- 7 of 7 invited were present. Quorum of 5 was met.
+- 7 of 7 invited were present. Quorum of 5 members was met.
 
 ## Agenda
 - Sponsorship pipeline
@@ -585,7 +585,7 @@ Ayo Owolabi: Excellent. To close: Tomiwa handles sponsor escalation. Amina owns 
         "meeting_id": meeting.id,
         "summary": "Council converted Engineering Week planning into concrete ownership across sponsorship, volunteer operations, welfare, facilities approval, and publicity.",
         "content": minutes_content,
-        "attendance_summary": "7 of 7 invited were present. Quorum of 5 was met.",
+        "attendance_summary": "7 of 7 invited were present. Quorum of 5 members was met.",
         "decisions": [
             "Tomiwa Adeyemi to send the revised sponsor pack and escalation tracker by Thursday noon.",
             "Amina Bello to publish the volunteer rota draft on Friday and lock assignments after Sunday's briefing.",
@@ -739,7 +739,7 @@ def _seed_reports(db: MongoStore, workspace: models.Workspace, owner_membership:
 
 
 # Bump when the seed data changes so existing demo workspaces get re-seeded once.
-DEMO_SEED_VERSION = 7
+DEMO_SEED_VERSION = 8
 
 
 def ensure_demo_workspace(db: MongoStore) -> tuple[models.Workspace, models.WorkspaceMember]:
