@@ -527,7 +527,12 @@ select:-webkit-autofill {
   font-size: 0.9rem;
   font-weight: 700;
   margin: 0;
+  overflow-wrap: anywhere;
   padding: 14px 16px;
+}
+
+.modal-card:not(.dues-panel) > .form-error {
+  margin-bottom: 14px;
 }
 
 .form-success {
@@ -1778,6 +1783,52 @@ select:-webkit-autofill {
   min-height: 120px;
   padding: 14px;
   text-align: center;
+}
+
+.page-problem-screen {
+  display: grid;
+  min-height: 100dvh;
+  padding: 16px;
+}
+
+.page-problem {
+  align-content: center;
+  display: grid;
+  gap: 12px;
+  justify-items: center;
+  margin: 0 auto;
+  max-width: 460px;
+  min-height: min(70vh, 560px);
+  text-align: center;
+}
+
+.page-problem > .material-symbols-outlined {
+  background: var(--surface-low);
+  border-radius: 50%;
+  color: var(--primary);
+  font-size: 28px;
+  padding: 14px;
+}
+
+.page-problem h1 {
+  font-size: 1.25rem;
+  line-height: 1.3;
+  margin: 0;
+}
+
+.page-problem p {
+  color: var(--text-muted);
+  font-size: 0.95rem;
+  line-height: 1.55;
+  margin: 0;
+}
+
+.page-problem-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  justify-content: center;
+  margin-top: 8px;
 }
 
 .empty-state.full {

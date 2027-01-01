@@ -8,6 +8,7 @@ import CodeField from "@/components/code-field";
 import { apiGet, apiPatch, apiPost } from "@/lib/api";
 import type { Page } from "@/lib/paging";
 import { useTwoStep } from "@/lib/two-step";
+import { usePageFailure } from "@/lib/use-page-failure";
 
 type Workspace = { id: number; name: string; slug: string; description?: string };
 type Member = { id: number; full_name: string; email?: string | null; role: string };
@@ -26,6 +27,7 @@ function slugify(value: string) {
 export default function WorkspaceSettingsPage(props: { params: Promise<{ workspaceSlug: string }> }) {
   const params = use(props.params);
   const appHost = useAppHost();
+  const failPage = usePageFailure();
   const [workspace, setWorkspace] = useState<Workspace | null>(null);
   const [name, setName] = useState("");
   const [slug, setSlug] = useState("");
@@ -64,14 +66,14 @@ export default function WorkspaceSettingsPage(props: { params: Promise<{ workspa
         const fallback = loadedRoles.find((role) => role.key === "secretary") || loadedRoles.find((role) => role.key === "core_member") || loadedRoles[0] || null;
         setFallbackRoleId(fallback?.id || null);
       } catch (err) {
-        setError(err instanceof Error ? err.message : "Unable to load workspace.");
+        failPage(err);
       } finally {
         setLoading(false);
       }
     }
 
     load();
-  }, [params.workspaceSlug]);
+  }, [params.workspaceSlug, failPage]);
 
   async function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();

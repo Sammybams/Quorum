@@ -6,6 +6,7 @@ import { FormEvent, useEffect, useMemo, useState, use } from "react";
 import { aiErrorText } from "@/lib/ai-error";
 import { apiGet, apiPost } from "@/lib/api";
 import type { Page } from "@/lib/paging";
+import { usePageFailure } from "@/lib/use-page-failure";
 
 type Workspace = { id: number; slug: string; name: string };
 
@@ -101,6 +102,7 @@ function semesterPreset() {
 export default function ReportsPage(props: { params: Promise<{ workspaceSlug: string }> }) {
   const params = use(props.params);
   const preset = useMemo(() => semesterPreset(), []);
+  const failPage = usePageFailure();
   const [workspace, setWorkspace] = useState<Workspace | null>(null);
   const [reports, setReports] = useState<ReportSummary[]>([]);
   const [reportTotal, setReportTotal] = useState(0);
@@ -129,14 +131,14 @@ export default function ReportsPage(props: { params: Promise<{ workspaceSlug: st
           setSelected(detail);
         }
       } catch (err) {
-        setError(err instanceof Error ? err.message : "Unable to load reports.");
+        failPage(err);
       } finally {
         setLoading(false);
       }
     }
 
     load();
-  }, [params.workspaceSlug]);
+  }, [params.workspaceSlug, failPage]);
 
   // The written summary is drafted in the background; check back until it's in.
   const writing = selected?.status === "generating";
@@ -264,7 +266,7 @@ export default function ReportsPage(props: { params: Promise<{ workspaceSlug: st
         <div>
           <p className="eyebrow">Reports</p>
           <h1>AI analytics reports</h1>
-          <p>{workspace?.name || params.workspaceSlug}</p>
+          <p>{workspace?.name || "\u00a0"}</p>
         </div>
       </header>
 

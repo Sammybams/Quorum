@@ -6,7 +6,7 @@ export const runtime = "edge";
 export async function GET(request: Request, props: { params: Promise<{ workspace: string }> }) {
   const params = await props.params;
   const host = new URL(request.url).host;
-  const portal = await getPortalData(params.workspace);
+  const portal = await getPortalData(params.workspace).catch(() => null);
   if (!portal) {
     return new Response("Portal not found", { status: 404 });
   }

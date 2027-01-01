@@ -11,6 +11,7 @@ import { apiDelete, apiGet, apiPost, apiPut, refreshPublicEvent } from "@/lib/ap
 import { appOrigin, eventPath } from "@/lib/app-url";
 import { eventDateParts, eventTypeLabel } from "@/lib/event-format";
 import { PAGE_SIZE, pageQuery, type Page } from "@/lib/paging";
+import { usePageFailure } from "@/lib/use-page-failure";
 
 type Workspace = { id: number; slug: string; name: string };
 type Attendee = {
@@ -62,6 +63,7 @@ function timeOf(value?: string | null) {
 
 export default function EventDetailPage(props: { params: Promise<{ workspaceSlug: string; eventId: string }> }) {
   const params = use(props.params);
+  const failPage = usePageFailure();
   const [workspace, setWorkspace] = useState<Workspace | null>(null);
   const [event, setEvent] = useState<EventDetail | null>(null);
   const [workingId, setWorkingId] = useState<number | null>(null);
@@ -94,11 +96,11 @@ export default function EventDetailPage(props: { params: Promise<{ workspaceSlug
           setError("The event was created, but the cover didn't upload. Try Upload cover again.");
         }
       } catch (err) {
-        setError(err instanceof Error ? err.message : "Unable to load event.");
+        failPage(err);
       }
     }
     load();
-  }, [params.eventId, params.workspaceSlug]);
+  }, [params.eventId, params.workspaceSlug, failPage]);
 
   const workspaceId = workspace?.id;
   const eventId = event?.id;

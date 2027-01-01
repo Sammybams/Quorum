@@ -1,5 +1,9 @@
+import { fetchQuorum } from "@/lib/upstream";
+
 const API_URL = process.env.API_URL || process.env.NEXT_PUBLIC_API_BASE_URL || "http://localhost:8000/api/v1";
 const APP_URL = process.env.NEXT_PUBLIC_APP_URL || "http://localhost:3000";
+// Null means it doesn't exist. No answer throws, so a sleeping server is never shown as "not found".
+const WAIT = 20_000;
 
 export type ShortLink = {
   id: number;
@@ -45,14 +49,10 @@ export type PortalData = {
 };
 
 export async function getPortalData(workspaceSlug: string): Promise<PortalData | null> {
-  try {
-    const res = await fetch(`${API_URL}/public/portal/${workspaceSlug}`, { next: { revalidate: 60 } });
-    if (res.status === 404) return null;
-    if (!res.ok) throw new Error(`Failed to fetch portal: ${res.status}`);
-    return res.json();
-  } catch {
-    return null;
-  }
+  const res = await fetchQuorum(`${API_URL}/public/portal/${workspaceSlug}`, { next: { revalidate: 60 } }, WAIT);
+  if (res.status === 404) return null;
+  if (!res.ok) throw new Error(`Failed to fetch portal: ${res.status}`);
+  return res.json();
 }
 
 export function buildShortUrl(slug: string): string {

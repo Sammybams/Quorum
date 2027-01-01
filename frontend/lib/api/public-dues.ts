@@ -1,3 +1,5 @@
+import { fetchQuorum } from "@/lib/upstream";
+
 const API_URL = process.env.API_URL || process.env.NEXT_PUBLIC_API_BASE_URL || "http://localhost:8000/api/v1";
 
 export type PublicDues = {
@@ -27,7 +29,7 @@ export async function getPublicDues(workspaceSlug: string, cycleId: string): Pro
   if (!/^\d{1,15}$/.test(cycleId)) return { missing: true };
   try {
     // Never cached: the page names the bank account being paid, so it must not show an old one.
-    const res = await fetch(`${API_URL}/public/w/${encodeURIComponent(workspaceSlug)}/dues/${cycleId}`, { cache: "no-store" });
+    const res = await fetchQuorum(`${API_URL}/public/w/${encodeURIComponent(workspaceSlug)}/dues/${cycleId}`, { cache: "no-store" }, 20_000);
     if (res.status === 404) return { missing: true };
     if (!res.ok) return {};
     return { dues: await res.json() };

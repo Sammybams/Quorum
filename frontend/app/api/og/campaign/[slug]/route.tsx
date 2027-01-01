@@ -7,7 +7,7 @@ export async function GET(request: Request, props: { params: Promise<{ slug: str
   const params = await props.params;
   const host = new URL(request.url).host;
   const workspaceSlug = new URL(request.url).searchParams.get("w");
-  const campaign = workspaceSlug ? await getWorkspaceCampaign(workspaceSlug, params.slug) : await getCampaignBySlug(params.slug);
+  const campaign = await (workspaceSlug ? getWorkspaceCampaign(workspaceSlug, params.slug) : getCampaignBySlug(params.slug)).catch(() => null);
   if (!campaign) {
     return new Response("Campaign not found", { status: 404 });
   }

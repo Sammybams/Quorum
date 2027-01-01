@@ -5,6 +5,7 @@ import { FormEvent, useCallback, useEffect, useState, use } from "react";
 import { SkeletonLines } from "@/components/skeleton";
 import { apiDelete, apiDownload, apiGet, apiPatch, apiPost } from "@/lib/api";
 import type { Page } from "@/lib/paging";
+import { usePageFailure } from "@/lib/use-page-failure";
 
 type Workspace = { id: number; slug: string; name: string };
 type BudgetStatus = "draft" | "active" | "closed";
@@ -42,6 +43,7 @@ function ProgressBar({ actual, planned }: { actual: number; planned: number }) {
 
 export default function BudgetsPage(props: { params: Promise<{ workspaceSlug: string }> }) {
   const params = use(props.params);
+  const failPage = usePageFailure();
   const [workspace, setWorkspace] = useState<Workspace | null>(null);
   const [budgets, setBudgets] = useState<Budget[]>([]);
   const [budgetTotal, setBudgetTotal] = useState(0);
@@ -94,13 +96,13 @@ export default function BudgetsPage(props: { params: Promise<{ workspaceSlug: st
         setWorkspace(found);
         await refresh(found.id);
       } catch (err) {
-        setError(err instanceof Error ? err.message : "Unable to load budgets.");
+        failPage(err);
       } finally {
         setLoading(false);
       }
     }
     load();
-  }, [params.workspaceSlug, refresh]);
+  }, [params.workspaceSlug, refresh, failPage]);
 
   async function run(action: () => Promise<void>, success?: string) {
     setWorking(true);

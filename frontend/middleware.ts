@@ -1,5 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 
+import { fetchQuorum } from "@/lib/upstream";
+
 // Top-level pages that are never short links. Keep in sync with RESERVED_TOP_LEVEL in
 // app/utils/urls.py (the backend refuses these names for workspaces and short links).
 const RESERVED_PATHS = new Set([
@@ -93,7 +95,7 @@ export async function middleware(request: NextRequest) {
   }
 
   try {
-    const resolveRes = await fetch(`${API_URL}/public/resolve/${segment}`, { next: { revalidate: 60 } });
+    const resolveRes = await fetchQuorum(`${API_URL}/public/resolve/${segment}`, { next: { revalidate: 60 } }, 15_000);
 
     if (resolveRes.status === 410) {
       const expiredUrl = request.nextUrl.clone();
@@ -120,7 +122,10 @@ export async function middleware(request: NextRequest) {
 
     return NextResponse.redirect(resolveData.destination, { status: 307 });
   } catch {
-    return passThrough(request);
+    // The link may be fine, so say we're starting up, not that it doesn't exist.
+    const startingUrl = request.nextUrl.clone();
+    startingUrl.pathname = "/session/starting";
+    return NextResponse.rewrite(startingUrl);
   }
 }
 

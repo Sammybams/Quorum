@@ -7,6 +7,7 @@ import CodeField from "@/components/code-field";
 import { SkeletonLines } from "@/components/skeleton";
 import { apiDelete, apiGet, apiPost, apiPut } from "@/lib/api";
 import { useTwoStep } from "@/lib/two-step";
+import { usePageFailure } from "@/lib/use-page-failure";
 
 type Workspace = { id: number; name: string; slug: string };
 type Bank = { id: number; name: string };
@@ -33,6 +34,7 @@ function changedOn(value: string) {
 
 export default function PayoutsPage(props: { params: Promise<{ workspaceSlug: string }> }) {
   const { workspaceSlug } = use(props.params);
+  const failPage = usePageFailure();
   const [workspace, setWorkspace] = useState<Workspace | null>(null);
   const [account, setAccount] = useState<PayoutAccount | null>(null);
   const [banks, setBanks] = useState<Bank[]>([]);
@@ -59,11 +61,11 @@ export default function PayoutsPage(props: { params: Promise<{ workspaceSlug: st
           setBanks(await apiGet<Bank[]>(`/workspaces/${found.id}/payout-account/banks`));
         }
       } catch (err) {
-        setError(message(err, "Unable to load online payments."));
+        failPage(err);
       }
     }
     load();
-  }, [workspaceSlug]);
+  }, [workspaceSlug, failPage]);
 
   async function run(action: (base: string) => Promise<void>) {
     if (!workspace) return;
