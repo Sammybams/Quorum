@@ -889,6 +889,11 @@ class AuthMeResponse(BaseModel):
     workspaces: list[AuthMeWorkspace]
 
 
+class ProfileUpdate(Input):
+    full_name: PersonName
+    phone: Annotated[str, Field(max_length=40)] | None = None
+
+
 class RefreshTokenRequest(Input):
     refresh_token: str
 

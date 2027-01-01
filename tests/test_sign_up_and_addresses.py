@@ -155,3 +155,25 @@ def test_our_own_codes_never_show_on_public_pages(client):
     store.update_one("workspaces", {"slug": "acme"}, {"description": "University of Lagos · department_body"})  # made before this was fixed
     assert client.get(f"{P}/public/portal/acme").json()["workspace"]["description"] == "University of Lagos · Department body"
     assert client.get(f"{P}/workspaces/slug/acme").json()["description"] == "University of Lagos · Department body"
+
+
+def test_people_can_change_their_own_name_and_phone_but_not_their_email(client):
+    _, headers = register(client)
+    before = client.get(f"{P}/auth/me", headers=headers).json()["user"]
+    r = client.patch(f"{P}/auth/me", headers=headers, json={"full_name": "  Ada Obi ", "phone": "0801 234 5678"})
+    assert r.status_code == 200, r.text
+    after = client.get(f"{P}/auth/me", headers=headers).json()["user"]
+    assert (after["full_name"], after["phone"], after["email"]) == ("Ada Obi", "0801 234 5678", before["email"])
+
+    client.patch(f"{P}/auth/me", headers=headers, json={"full_name": "Ada Obi", "phone": None, "email": "else@x.com", "email_verified": True})
+    after = client.get(f"{P}/auth/me", headers=headers).json()["user"]
+    assert (after["phone"], after["email"], after["email_verified"]) == (None, before["email"], before["email_verified"])
+
+    assert client.patch(f"{P}/auth/me", headers=headers, json={"full_name": "   "}).status_code == 422
+    assert client.patch(f"{P}/auth/me", json={"full_name": "Nobody"}).status_code == 401
+
+
+def test_the_shared_demo_account_keeps_its_name(client):
+    demo = client.post(f"{P}/auth/demo-login").json()
+    r = client.patch(f"{P}/auth/me", headers={"Authorization": f"Bearer {demo['access_token']}"}, json={"full_name": "Someone rude"})
+    assert r.status_code == 403
