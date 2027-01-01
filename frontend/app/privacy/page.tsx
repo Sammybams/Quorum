@@ -24,6 +24,7 @@ const policySections = [
     body: [
       "We use your information to provide Quorum features, including account access, workspace administration, member invitations, event operations, fundraising workflows, dues tracking, budgeting, and announcements.",
       "When enabled by a workspace administrator, Quorum can use connected integrations such as Google Workspace and Fireflies to create meeting links, retrieve transcripts, and send invitations from the connected account.",
+      "An email service delivers the emails Quorum sends, such as password resets and invitations. It receives the address and the message, only so it can deliver them.",
     ],
   },
   {
