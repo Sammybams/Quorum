@@ -57,6 +57,15 @@ export function inWorkspace(session: QuorumSession, workspace: QuorumWorkspace):
   };
 }
 
+/** Sent when the signed-in person changes their own details, so the top bar shows the new name. */
+export const SESSION_CHANGED = "quorum-session-changed";
+
+/** "Ada Obi" becomes "AO". */
+export function initialsOf(name?: string): string {
+  const parts = (name || "").trim().split(/\s+/).filter(Boolean);
+  return parts.map((part) => part[0]).join("").slice(0, 2).toUpperCase() || "Q";
+}
+
 const SESSION_KEY = "quorum_session";
 const LAST_WORKSPACE_KEY = "quorum_last_workspace";
 // Cookie set (httpOnly) by /api/backend when the user signs in; server components read it.
