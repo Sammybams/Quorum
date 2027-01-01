@@ -11,6 +11,7 @@ export default function WorkspaceError({ error, reset }: { error: Error & { dige
   return (
     <LoadProblem
       digest={error.digest}
+      error={error}
       reset={reset}
       actions={
         <>

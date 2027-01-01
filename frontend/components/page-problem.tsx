@@ -4,6 +4,7 @@ import { useRouter } from "next/navigation";
 import { type ReactNode, startTransition, useCallback, useEffect, useState } from "react";
 
 import { FORBIDDEN, MISSING, OFFLINE, UNAVAILABLE } from "@/lib/upstream";
+import { useLatestVersion } from "@/lib/use-latest-version";
 
 const EVERY = 5000;
 const GIVE_UP_AFTER = 120_000;
@@ -26,14 +27,16 @@ export function PageProblem({ icon, title, children, actions }: { icon: string; 
 }
 
 /** For error.tsx files. While the server wakes up, it keeps trying so nobody has to. */
-export function LoadProblem({ digest, reset, actions }: { digest?: string; reset?: () => void; actions?: ReactNode }) {
+export function LoadProblem({ digest, error, reset, actions }: { digest?: string; error?: Error; reset?: () => void; actions?: ReactNode }) {
+  const updating = useLatestVersion(error);
   const router = useRouter();
   const [givenUp, setGivenUp] = useState(false);
   const unavailable = digest === UNAVAILABLE;
 
   const retry = useCallback(() => {
     lastTry = Date.now();
-    if (!reset) {
+    // Only a failed request can be put right in place. Anything else needs the page loaded afresh.
+    if (!reset || !unavailable) {
       window.location.reload();
       return;
     }
@@ -42,7 +45,7 @@ export function LoadProblem({ digest, reset, actions }: { digest?: string; reset
       router.refresh();
       reset();
     });
-  }, [reset, router]);
+  }, [reset, router, unavailable]);
 
   useEffect(() => {
     if (!unavailable) return;
@@ -58,6 +61,13 @@ export function LoadProblem({ digest, reset, actions }: { digest?: string; reset
     return () => window.clearInterval(timer);
   }, [unavailable, retry]);
 
+  if (updating) {
+    return (
+      <PageProblem icon="refresh" title="Getting the latest version">
+        Quorum was updated while this was open. The page will be back in a moment.
+      </PageProblem>
+    );
+  }
   if (digest === FORBIDDEN) {
     return (
       <PageProblem icon="lock" title="You don't have access to this page" actions={actions}>
