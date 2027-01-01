@@ -2,23 +2,21 @@
 
 import Link from "next/link";
 import { useAppHost } from "@/lib/use-app-host";
-import { FormEvent, useEffect, useMemo, useState } from "react";
+import { FormEvent, useEffect, useState } from "react";
 
 import BrandWordmark from "@/components/brand-wordmark";
+import ConfirmEmailBanner from "@/components/confirm-email-banner";
+import SchoolField from "@/components/school-field";
 import WakeServer, { SlowNote } from "@/components/wake-server";
-import { apiPost } from "@/lib/api";
-import { saveSession, type QuorumSession } from "@/lib/session";
+import WebAddressField from "@/components/web-address-field";
+import { apiGet, apiPost } from "@/lib/api";
+import { inWorkspace, readSession, saveSession, type QuorumSession, type QuorumWorkspace } from "@/lib/session";
+import { slugify } from "@/lib/slugify";
+import type { TwoStepStatus } from "@/lib/two-step";
 
-function slugify(input: string) {
-  return input
-    .toLowerCase()
-    .trim()
-    .replace(/[^a-z0-9\s-]/g, "")
-    .replace(/\s+/g, "-")
-    .replace(/-+/g, "-")
-    .replace(/^-|-$/g, "")
-    .slice(0, 80);
-}
+type Account = { user: { full_name: string; email: string; email_verified: boolean }; workspaces: QuorumWorkspace[] };
+
+const HAS_ACCOUNT = "You already have a Quorum account";
 
 export default function RegisterPage() {
   const appHost = useAppHost();
@@ -33,16 +31,28 @@ export default function RegisterPage() {
   const [officeTitle, setOfficeTitle] = useState("president_lead");
   const [password, setPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
-  const [workspaceSlug, setWorkspaceSlug] = useState("workspace");
+  const [workspaceSlug, setWorkspaceSlug] = useState("");
   const [slugEdited, setSlugEdited] = useState(false);
   const [createdSession, setCreatedSession] = useState<QuorumSession | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // Someone already signed in only describes the association: they have an account. Null while we find out.
+  const [account, setAccount] = useState<Account | null>(null);
+  const [checking, setChecking] = useState(true);
+  const steps = account ? ["Association", "Ready"] : ["Association", "You", "Ready"];
 
-  const suggestedSlug = useMemo(
-    () => slugify(organizationName || university || "workspace") || "workspace",
-    [organizationName, university],
-  );
+  useEffect(() => {
+    async function findAccount() {
+      if (!readSession()) return;
+      const status = await apiGet<TwoStepStatus>("/auth/two-step");
+      if (status.available) setAccount(await apiGet<Account>("/auth/me")); // not the shared demo
+    }
+    findAccount()
+      .catch(() => undefined) // signed out after all, so they fill in everything
+      .finally(() => setChecking(false));
+  }, []);
+
+  const suggestedSlug = slugify(organizationName);
 
   useEffect(() => {
     if (!slugEdited) {
@@ -54,6 +64,14 @@ export default function RegisterPage() {
     event.preventDefault();
     setError(null);
 
+    if (!slugify(workspaceSlug)) {
+      setError("Choose a web address with at least 2 letters or numbers.");
+      return;
+    }
+    if (account) {
+      await createAnother();
+      return;
+    }
     if (step === 1) {
       setStep(2);
       return;
@@ -65,11 +83,6 @@ export default function RegisterPage() {
     }
 
     const normalizedWorkspaceSlug = slugify(workspaceSlug);
-
-    if (!normalizedWorkspaceSlug) {
-      setError("Choose a workspace slug with at least one letter or number.");
-      return;
-    }
 
     setLoading(true);
 
@@ -111,6 +124,46 @@ export default function RegisterPage() {
     }
   }
 
+  async function createAnother() {
+    setLoading(true);
+    try {
+      const made = await apiPost<{ slug: string }, Record<string, string | undefined>>("/workspaces", {
+        name: organizationName.trim(),
+        slug: slugify(workspaceSlug),
+        university: university.trim() || undefined,
+        body_type: bodyType,
+        faculty: faculty.trim() || undefined,
+        admin_role: officeTitle,
+      });
+      const { workspaces } = await apiGet<Account>("/auth/me");
+      const mine = workspaces.find((item) => item.workspace_slug === made.slug);
+      const session = readSession();
+      if (!mine || !session) throw new Error("Your association was created. Sign in again to open it.");
+      const next = inWorkspace({ ...session, workspaces }, mine);
+      saveSession(next);
+      setCreatedSession(next);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "We couldn't create the association. Try again.");
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  const officeField = (
+    <label>
+      Your office
+      <span className="select-shell">
+        <select value={officeTitle} onChange={(event) => setOfficeTitle(event.target.value)}>
+          <option value="president_lead">President / Lead</option>
+          <option value="secretary">Secretary</option>
+        </select>
+        <span className="material-symbols-outlined" aria-hidden="true">
+          expand_more
+        </span>
+      </span>
+    </label>
+  );
+
   if (createdSession) {
     return (
       <main className="signup-screen">
@@ -118,24 +171,25 @@ export default function RegisterPage() {
           <Link className="wordmark" href="/">
             <BrandWordmark />
           </Link>
-          <Link href="/login" className="subtle-link">
-            Sign in
-          </Link>
         </header>
 
         <section className="signup-grid">
           <aside className="signup-copy">
             <div className="stepper" aria-label="Signup progress">
-              {["Organization", "Admin", "Ready"].map((label) => (
+              {steps.map((label, index) => (
                 <span key={label} className="active">
-                  <b>{label === "Organization" ? 1 : label === "Admin" ? 2 : 3}</b>
+                  <b>{index + 1}</b>
                   {label}
                 </span>
               ))}
             </div>
             <p className="eyebrow">Workspace ready</p>
             <h1>Your workspace is ready.</h1>
-            <p>Verify your email, then start inviting your members.</p>
+            <p>
+              {account?.user.email_verified
+                ? "Next, invite your members."
+                : "Confirm your email with the link we sent you, then start inviting your members."}
+            </p>
           </aside>
 
           <section className="signup-card success-card">
@@ -146,9 +200,6 @@ export default function RegisterPage() {
             <p>Your public portal lives at:</p>
             <div className="portal-preview">{appHost}/portal/{createdSession.workspace_slug}</div>
             <div className="form-actions">
-              <Link href="/login" className="btn-ghost">
-                Back to login
-              </Link>
               <Link href={`/${createdSession.workspace_slug}/dashboard`} className="btn-primary">
                 Open workspace
               </Link>
@@ -166,15 +217,17 @@ export default function RegisterPage() {
         <Link className="wordmark" href="/">
           <BrandWordmark />
         </Link>
-        <Link href="/login" className="subtle-link">
-          Sign in
-        </Link>
+        {account || checking ? null : (
+          <Link href="/login" className="subtle-link">
+            Sign in
+          </Link>
+        )}
       </header>
 
       <section className="signup-grid">
         <aside className="signup-copy">
           <div className="stepper" aria-label="Signup progress">
-            {["Organization", "Admin", "Ready"].map((label, index) => (
+            {steps.map((label, index) => (
               <span key={label} className={step >= index + 1 ? "active" : ""}>
                 <b>{index + 1}</b>
                 {label}
@@ -182,18 +235,22 @@ export default function RegisterPage() {
             ))}
           </div>
           <p className="eyebrow">Workspace setup</p>
-          <h1>Set the stage for your student body.</h1>
-          <p>Start with the organization, then create the full-access admin account for the workspace.</p>
+          <h1>{account ? "Set up another association." : "Set the stage for your student body."}</h1>
+          <p>
+            {account
+              ? `You're signed in as ${account.user.email}. You'll own this association too, and can switch between them at any time.`
+              : "Start with your association, then create your own account to run it."}
+          </p>
         </aside>
 
         <section className="signup-card">
-          <h2>{step === 1 ? "Organization details" : "Admin details"}</h2>
+          <h2>{step === 1 ? "Your association" : "Your account"}</h2>
 
           <form onSubmit={onSubmit} className="form-stack">
             {step === 1 ? (
               <>
                 <label>
-                  Organization name
+                  Association name
                   <span className="input-shell">
                     <span className="material-symbols-outlined" aria-hidden="true">
                       groups
@@ -208,25 +265,19 @@ export default function RegisterPage() {
                   </span>
                 </label>
 
-                <label>
-                  University / Institution
-                  <span className="input-shell">
-                    <span className="material-symbols-outlined" aria-hidden="true">
-                      school
-                    </span>
-                    <input
-                      type="text"
-                      placeholder="Search for your institution"
-                      value={university}
-                      onChange={(event) => setUniversity(event.target.value)}
-                      required
-                    />
-                  </span>
-                </label>
+                <WebAddressField
+                  value={workspaceSlug}
+                  onChange={(value) => {
+                    setSlugEdited(value !== "");
+                    setWorkspaceSlug(value);
+                  }}
+                />
+
+                <SchoolField value={university} onChange={setUniversity} />
 
                 <div className="form-two">
                   <label>
-                    Body type
+                    Type
                     <select value={bodyType} onChange={(event) => setBodyType(event.target.value)}>
                       <option value="department_body">Department body</option>
                       <option value="faculty_body">Faculty body</option>
@@ -245,6 +296,8 @@ export default function RegisterPage() {
                     />
                   </label>
                 </div>
+
+                {account ? officeField : null}
               </>
             ) : null}
 
@@ -293,21 +346,10 @@ export default function RegisterPage() {
                       required
                     />
                   </label>
-                  <label>
-                    Office title
-                    <span className="select-shell">
-                      <select value={officeTitle} onChange={(event) => setOfficeTitle(event.target.value)}>
-                        <option value="president_lead">President / Lead</option>
-                        <option value="secretary">Secretary</option>
-                      </select>
-                      <span className="material-symbols-outlined" aria-hidden="true">
-                        expand_more
-                      </span>
-                    </span>
-                  </label>
+                  {officeField}
                 </div>
 
-                <p className="muted-copy">This title is for documentation. The creator still gets full workspace access and can adjust roles later.</p>
+                <p className="muted-copy">Your office is only shown on your profile. You'll have full access either way, and can change roles later.</p>
 
                 <div className="form-two">
                   <label>
@@ -334,46 +376,37 @@ export default function RegisterPage() {
                     />
                   </label>
                 </div>
-
-                <label>
-                  Workspace slug
-                  <span className="slug-field">
-                    <span>{appHost}/</span>
-                    <input
-                      type="text"
-                      value={workspaceSlug}
-                      onChange={(event) => {
-                        setSlugEdited(true);
-                        setWorkspaceSlug(event.target.value);
-                      }}
-                      required
-                    />
-                  </span>
-                </label>
               </>
             ) : null}
 
-            {error ? <p className="form-error">{error}</p> : null}
+            {error ? (
+              <p className="form-error" role="alert">
+                {error} {error.startsWith(HAS_ACCOUNT) ? <Link href="/login?next=create">Sign in</Link> : null}
+              </p>
+            ) : null}
+            {error && account && !account.user.email_verified ? (
+              <ConfirmEmailBanner email={account.user.email} why="Confirm your email to create another association." />
+            ) : null}
 
-            {step === 2 ? (
+            {step === 2 || account ? (
               <p className="field-hint">
-                By creating a workspace, you agree to the <Link href="/terms">Terms</Link> and{" "}
+                By creating an association, you agree to the <Link href="/terms">Terms</Link> and{" "}
                 <Link href="/privacy">Privacy Policy</Link>.
               </p>
             ) : null}
 
             <div className="form-actions">
               {step === 1 ? (
-                <Link href="/" className="btn-ghost">
-                  Cancel setup
+                <Link href={account ? `/${readSession()?.workspace_slug || "login"}/dashboard` : "/"} className="btn-ghost">
+                  Cancel
                 </Link>
               ) : (
                 <button type="button" className="btn-ghost" onClick={() => setStep(1)}>
                   Back
                 </button>
               )}
-              <button type="submit" className="btn-primary" disabled={loading}>
-                {loading ? "Creating..." : step === 1 ? "Continue" : "Create workspace"}
+              <button type="submit" className="btn-primary" disabled={loading || checking}>
+                {loading ? "Creating…" : step === 1 && !account ? "Continue" : "Create association"}
               </button>
             </div>
             <SlowNote waiting={loading} />

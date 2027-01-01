@@ -13,6 +13,7 @@ from ..jobs import is_stale, run_in_background
 from ..rbac import can_grant, require_can_grant, require_workspace_permission
 from ..security import hash_password, verify_password
 from ..utils.validate import check_new_password
+from ..owner_email import require_confirmed_owner
 from ..outbox import gmail_accounts, senders_for
 from .auth import _auth_response
 
@@ -36,6 +37,7 @@ def create_invitation(request: Request,
     workspace = db.find_by_id("workspaces", workspace_id)
     if not workspace:
         raise HTTPException(status_code=404, detail="Workspace not found")
+    require_confirmed_owner(db, workspace_id, membership.user_id)
     inviter = db.find_by_id("users", membership.user_id)
     _limit_unverified_sender(db, workspace_id, inviter)
     two_step.confirm_grant(request, db, membership.user_id, payload.code, role)
@@ -73,7 +75,7 @@ def _limit_unverified_sender(db: MongoStore, workspace_id: int, inviter) -> None
     try:
         hit("invite-unverified", str(inviter.id if inviter else workspace_id), 5, 86_400)
     except RateLimited as exc:
-        raise HTTPException(status_code=403, detail="Verify your email to send more invitations. Check your inbox for the link.") from exc
+        raise HTTPException(status_code=403, detail="Confirm your own email to send more invitations. Choose Forgot password on the sign-in page and we'll email you a link that does both.") from exc
 
 
 @router.get("/invitations/{invitation_id}", response_model=schemas.InvitationOut)
@@ -142,6 +144,7 @@ def create_invite_link(
     role = db.find_one("roles", {"workspace_id": workspace_id, "id": payload.role_id})
     if not role:
         raise HTTPException(status_code=404, detail="Role not found")
+    require_confirmed_owner(db, workspace_id, membership.user_id)
     require_can_grant(membership, role)
     two_step.confirm_grant(request, db, membership.user_id, payload.code, role)
     # Links get forwarded, so they always stop working; sooner when the role can change things.

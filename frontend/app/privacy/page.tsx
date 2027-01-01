@@ -13,7 +13,7 @@ const policySections = [
   {
     title: "Information we collect",
     body: [
-      "Quorum collects the account, workspace, and operational information needed to run student-body administration. This can include names, email addresses, phone numbers, workspace slugs, member records, meeting notes, event RSVPs, financial records, and invitation activity.",
+      "Quorum collects the account, workspace, and operational information needed to run student-body administration. This can include names, email addresses, phone numbers, web addresses, member records, meeting notes, event RSVPs, financial records, and invitation activity.",
       "If a student body accepts online payments, we store its bank account details and share them with our payment provider so it can be paid. The account name and bank are shown to people who are about to pay.",
       "We also collect technical information needed to secure and operate the service, such as authentication tokens, audit timestamps, browser metadata, and usage logs.",
     ],

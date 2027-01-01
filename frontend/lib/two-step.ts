@@ -12,6 +12,10 @@ export type TwoStepStatus = {
   /** False in the shared demo. */
   available: boolean;
   recovery_codes_left: number;
+  /** The owner's email, while it still needs confirming. */
+  confirm_email: string | null;
+  /** On the Quorum team, so they can give the Verified badge. */
+  reviews_associations: boolean;
 };
 
 /** What signing in or joining returns: a session, or a request for a code when the account has two-step sign-in. */

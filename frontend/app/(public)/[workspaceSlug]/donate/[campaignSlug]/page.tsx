@@ -2,6 +2,9 @@ import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import BrandWordmark from "@/components/brand-wordmark";
 import { getWorkspaceCampaign } from "@/lib/api/campaigns";
+import VerifiedBadge from "@/components/verified-badge";
+import { campaignPath } from "@/lib/app-url";
+import { forwardIfMoved } from "@/lib/moved-address";
 import { DonationForm } from "@/components/public/donation-form";
 
 const APP_URL = process.env.NEXT_PUBLIC_APP_URL || "http://localhost:3000";
@@ -42,13 +45,16 @@ export default async function DonatePage(
   const params = await props.params;
   const campaign = await getWorkspaceCampaign(params.workspaceSlug, params.campaignSlug);
   if (!campaign) notFound();
+  await forwardIfMoved(params.workspaceSlug, campaign.workspace_slug, (address) => campaignPath(address, campaign.slug));
   const percent = campaign.target_amount > 0 ? Math.round((campaign.raised_amount / campaign.target_amount) * 100) : 0;
 
   return (
     <main className="donation-page">
       <nav className="donation-nav">
         <BrandWordmark />
-        <span>{campaign.workspace.name}</span>
+        <span>
+          {campaign.workspace.name} <VerifiedBadge verified={campaign.verified} />
+        </span>
       </nav>
 
       <section className="donation-grid">

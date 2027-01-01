@@ -7,7 +7,7 @@ from datetime import datetime
 from typing import Any
 
 from ...rate_limit import RateLimited, hit, wait_text
-from ...email import email_configured
+from ...owner_email import owner_email_unverified
 from .base import AIError
 from .pricing import cost_usd, credits_for
 from .registry import ai_configured, describe
@@ -76,20 +76,10 @@ def ai_quota_message(db: Any, workspace_id: int, task: str) -> str | None:
     return f"This workspace has {left}, and this needs {needed}. Credits reset on {reset.day} {reset:%B}."
 
 
-def owner_email_unverified(db: Any, workspace_id: int) -> bool:
-    """Free AI is only for workspaces whose owner has a real inbox. Not enforced when this server
-    can't send email, since nobody could verify."""
-    if not email_configured():
-        return False
-    workspace = db.find_by_id("workspaces", workspace_id)
-    owner = db.find_by_id("users", workspace.get("owner_user_id")) if workspace else None
-    return bool(owner and not owner.get("email_verified"))
-
-
 def ai_block_message(db: Any, workspace_id: int, user_id: int | None, task: str) -> str | None:
     """Why AI can't run right now, or None."""
     if owner_email_unverified(db, workspace_id):
-        return "The workspace owner needs to verify their email before AI can be used. They can do this in Integrations."
+        return "The workspace owner needs to confirm their email before AI can be used. They can do this from the top of any page."
     return ai_quota_message(db, workspace_id, task) or ai_rate_limit_message(workspace_id, user_id)
 
 

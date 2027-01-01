@@ -5,11 +5,12 @@ import { usePathname, useRouter } from "next/navigation";
 import type { ReactNode } from "react";
 import { useEffect, useRef, useState, use } from "react";
 
+import ConfirmEmailBanner from "@/components/confirm-email-banner";
 import NewsBell from "@/components/news-bell";
 import ThemeToggle from "@/components/theme-toggle";
-import { apiPost } from "@/lib/api";
+import { apiGet, apiPost } from "@/lib/api";
 import { topicForPath } from "@/lib/help";
-import { can, clearSession, readSession, saveSession, type QuorumSession, type QuorumWorkspace } from "@/lib/session";
+import { can, clearSession, inWorkspace, readSession, renameWorkspace, saveSession, type QuorumSession, type QuorumWorkspace } from "@/lib/session";
 import { useTwoStep } from "@/lib/two-step";
 
 type NavItem = { label: string; icon: string; href: string };
@@ -80,7 +81,7 @@ export default function WorkspaceLayout(
   const mainRef = useRef<HTMLElement | null>(null);
   const workspaceMenuRef = useRef<HTMLDivElement | null>(null);
   const profileMenuRef = useRef<HTMLDivElement | null>(null);
-  const { status: twoStep } = useTwoStep(session !== null);
+  const { status: twoStep, refresh: recheckAccount } = useTwoStep(session !== null);
   const twoStepHref = `${base}/settings/two-step`;
   const workspaceName = session?.workspace_name || params.workspaceSlug;
   const pageGuide = topicForPath(pathname.slice(base.length + 1));
@@ -110,7 +111,24 @@ export default function WorkspaceLayout(
       return;
     }
     setSession(current);
-  }, [router]);
+  }, [router, params.workspaceSlug]); // settings can move this association to a new address
+
+  // Associations can change their web address. Anyone on the old one is moved to the same page on the new one.
+  useEffect(() => {
+    const address = params.workspaceSlug;
+    let current = true;
+    apiGet<{ slug: string; name: string }>(`/workspaces/slug/${address}`)
+      .then((found) => {
+        if (!current || found.slug === address) return;
+        setSession(renameWorkspace(address, found));
+        const { pathname: path, search, hash } = window.location;
+        router.replace(`/${found.slug}${path.slice(address.length + 1)}${search}${hash}`);
+      })
+      .catch(() => undefined); // the page itself says what's wrong
+    return () => {
+      current = false;
+    };
+  }, [params.workspaceSlug, router]);
 
   useEffect(() => {
     prefetchTargets.forEach((href) => {
@@ -192,14 +210,7 @@ export default function WorkspaceLayout(
     if (!session) {
       return;
     }
-    const nextSession: QuorumSession = {
-      ...session,
-      workspace_slug: workspace.workspace_slug,
-      workspace_name: workspace.workspace_name,
-      member_id: workspace.member_id,
-      member_role: workspace.role,
-      role_key: workspace.role_key,
-    };
+    const nextSession = inWorkspace(session, workspace);
     saveSession(nextSession);
     setSession(nextSession);
     setWorkspaceOpen(false);
@@ -341,6 +352,14 @@ export default function WorkspaceLayout(
                 ) : (
                   <p>Sign in again to load your communities.</p>
                 )}
+                {twoStep?.available ? (
+                  <Link href="/register" className="workspace-menu-new">
+                    <span className="material-symbols-outlined" aria-hidden="true">
+                      add
+                    </span>
+                    Create another association
+                  </Link>
+                ) : null}
               </div>
             ) : null}
           </div>
@@ -418,6 +437,14 @@ export default function WorkspaceLayout(
                       Guide for this page
                     </Link>
                   ) : null}
+                  {twoStep?.reviews_associations ? (
+                    <Link href="/admin/verification">
+                      <span className="material-symbols-outlined" aria-hidden="true">
+                        verified
+                      </span>
+                      Review associations
+                    </Link>
+                  ) : null}
                   <button type="button" onClick={signOut}>
                     <span className="material-symbols-outlined" aria-hidden="true">
                       logout
@@ -431,7 +458,10 @@ export default function WorkspaceLayout(
         </header>
 
         <main className="workspace-canvas" ref={mainRef} tabIndex={-1}>
-          {twoStep?.required && !twoStep.on && pathname !== twoStepHref && pathname !== `${base}/settings/payouts` ? (
+          {twoStep?.confirm_email && session?.role_key === "owner" ? (
+            <ConfirmEmailBanner email={twoStep.confirm_email} onRecheck={recheckAccount} />
+          ) : null}
+          {!twoStep?.confirm_email && twoStep?.required && !twoStep.on && pathname !== twoStepHref && pathname !== `${base}/settings/payouts` ? (
             <p className="status-note is-warning two-step-banner">
               Your account can change where your association&apos;s money goes, so it needs extra protection.{" "}
               <Link href={twoStepHref}>Turn on two-step sign-in</Link>

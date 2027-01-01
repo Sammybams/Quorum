@@ -18,6 +18,7 @@ export type EventPublic = {
   thumbnail_url: string | null;
   workspace_name: string;
   workspace_slug: string;
+  verified?: boolean;
   /** Canonical public path, e.g. /{workspace}/e/{slug} */
   path: string;
 };

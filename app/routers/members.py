@@ -13,6 +13,7 @@ from ..membership import (
     withdraw_invitations,
 )
 from ..rate_limit import enforce
+from ..owner_email import require_confirmed_owner
 from ..rbac import ensure_default_roles, require_can_grant, require_workspace_permission
 from ..utils.csv_safe import csv_text
 
@@ -31,6 +32,7 @@ def create_member(
     workspace = db.find_by_id("workspaces", workspace_id)
     if not workspace:
         raise HTTPException(status_code=404, detail="Workspace not found")
+    require_confirmed_owner(db, workspace_id, membership.user_id)
 
     roles = ensure_default_roles(db, workspace_id)
     role_key = role_key_from_input(payload.role)

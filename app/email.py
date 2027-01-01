@@ -180,12 +180,12 @@ def send_verification_email(*, to_email: str, full_name: str, token: str) -> Ema
         return EmailResult(status="not_configured")
 
     link = verification_url(token)
-    subject = "Verify your Quorum email"
+    subject = "Confirm your Quorum email"
     return _send_simple_email(
         to_email=to_email,
         subject=subject,
-        intro=f"Hi {full_name}, verify your email to finish setting up Quorum.",
-        action_label="Verify email",
+        intro=f"Hi {full_name}, confirm your email so you can invite people and collect money on Quorum.",
+        action_label="Confirm my email",
         action_url=link,
         footer="This link expires in 24 hours.",
     )
@@ -378,3 +378,32 @@ def _deliver(message: EmailMessage) -> None:
             if username and password:
                 server.login(username, password)
             server.send_message(message)
+
+
+def send_verification_request_email(*, to_email: str, workspace_name: str) -> EmailResult:
+    """To the Quorum team."""
+    if not email_configured():
+        return EmailResult(status="not_configured")
+
+    return _send_simple_email(
+        to_email=to_email,
+        subject=f"{workspace_name} asked to be verified",
+        intro=f"{workspace_name} asked for the Verified badge.",
+        action_label="Review it",
+        action_url=f"{_frontend_url()}/admin/verification",
+        footer="Contact the association another way before you approve it. Don't rely only on what they wrote.",
+    )
+
+
+def send_verification_decision_email(*, to_email: str, workspace_slug: str, title: str, body: str) -> EmailResult:
+    if not email_configured():
+        return EmailResult(status="not_configured")
+
+    return _send_simple_email(
+        to_email=to_email,
+        subject=title,
+        intro=f"{title}. {body}",
+        action_label="Open your settings",
+        action_url=f"{_frontend_url()}/{workspace_slug}/settings/workspace",
+        footer="You're getting this because you own this workspace on Quorum.",
+    )

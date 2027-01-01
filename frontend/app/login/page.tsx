@@ -31,6 +31,13 @@ function sortWorkspaces(workspaces: QuorumWorkspace[], preferredSlug: string) {
   });
 }
 
+/** People sent here from sign-up, because they already have an account, go back to finish their new association. */
+const isCreating = () => new URLSearchParams(window.location.search).get("next") === "create";
+
+function afterSignIn(workspaceSlug: string) {
+  return isCreating() ? "/register" : `/${workspaceSlug}/dashboard`;
+}
+
 export default function LoginPage() {
   const router = useRouter();
   const [lastWorkspaceSlug, setLastWorkspaceSlug] = useState("");
@@ -74,12 +81,12 @@ export default function LoginPage() {
 
       if (result.workspace_slug) {
         saveSession(result);
-        router.push(`/${result.workspace_slug}/dashboard`);
+        router.push(afterSignIn(result.workspace_slug));
         return;
       }
 
       const preferred = sortWorkspaces(result.workspaces || [], lastWorkspaceSlug)[0];
-      if (preferred && preferred.workspace_slug === lastWorkspaceSlug) {
+      if (preferred && (isCreating() || preferred.workspace_slug === lastWorkspaceSlug)) {
         const session: QuorumSession = {
           ...result,
           workspace_slug: preferred.workspace_slug,
@@ -89,7 +96,7 @@ export default function LoginPage() {
           role_key: preferred.role_key,
         };
         saveSession(session);
-        router.push(`/${preferred.workspace_slug}/dashboard`);
+        router.push(afterSignIn(preferred.workspace_slug));
         return;
       }
 
@@ -129,7 +136,7 @@ export default function LoginPage() {
       role_key: workspace.role_key,
     };
     saveSession(session);
-    router.push(`/${workspace.workspace_slug}/dashboard`);
+    router.push(afterSignIn(workspace.workspace_slug));
   }
 
   return (
@@ -244,14 +251,14 @@ export default function LoginPage() {
           ) : (
             <form onSubmit={onSubmit} className="form-stack">
               <label>
-                Email or matric number
+                Email
                 <span className="input-shell">
                   <span className="material-symbols-outlined" aria-hidden="true">
                     person
                   </span>
                   <input
-                    type="text"
-                    placeholder="you@school.edu.ng"
+                    type="email"
+                    placeholder="you@example.com"
                     value={email}
                     onChange={(event) => setEmail(event.target.value)}
                     required

@@ -69,9 +69,11 @@ def test_codes_match_the_published_examples():
 
 def test_turning_it_on_and_signing_in(client, emails):
     data, headers = register(client)
-    assert status(client, headers) == {"on": False, "required": True, "available": True, "recovery_codes_left": 0}
+    assert status(client, headers) == {"on": False, "required": True, "available": True, "recovery_codes_left": 0,
+                                       "confirm_email": None, "reviews_associations": False}
     phone = Phone(client, headers, pw("acme"))
-    assert status(client, phone.headers) == {"on": True, "required": True, "available": True, "recovery_codes_left": 10}
+    assert status(client, phone.headers) == {"on": True, "required": True, "available": True, "recovery_codes_left": 10,
+                                       "confirm_email": None, "reviews_associations": False}
     assert len(set(phone.recovery)) == 10 and len(emails) == 1
     first = login(client)
     assert first.status_code == 200 and first.json() == {"code_needed": True}
@@ -127,7 +129,8 @@ def test_the_secret_and_recovery_codes_are_not_readable_in_the_database(client, 
 def test_the_shared_demo_cannot_turn_it_on(client):
     headers = {"Authorization": "Bearer " + client.post(f"{P}/auth/demo-login").json()["access_token"]}
     client.post(f"{P}/workspaces", headers=headers, json={"name": "Side door", "slug": "side-door"})
-    assert status(client, headers) == {"on": False, "required": False, "available": False, "recovery_codes_left": 0}
+    assert status(client, headers) == {"on": False, "required": False, "available": False, "recovery_codes_left": 0,
+                                       "confirm_email": None, "reviews_associations": False}
     # Even if a password somehow got set on it.
     store.update_many("users", {}, {"password_hash": two_step_password()})
     for path, body in (("setup", {"password": pw("demo")}), ("turn-on", {"code": "123456"}), ("turn-off", {"password": pw("demo"), "code": "123456"}),

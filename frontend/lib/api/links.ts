@@ -29,6 +29,7 @@ export type PortalData = {
     name: string;
     slug: string;
     description: string | null;
+    verified?: boolean;
   };
   links: Array<{
     id: number;

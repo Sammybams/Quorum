@@ -119,7 +119,7 @@ def update_link(
         slug = _normalize_slug(update["slug"])
         existing = db.find_one("short_links", {"slug": slug})
         if existing and existing.id != link.id:
-            raise HTTPException(status_code=409, detail="Short link slug already exists")
+            raise HTTPException(status_code=409, detail="That short link is already taken. Try another name.")
         update["slug"] = slug
 
     if "destination_url" in update and update["destination_url"]:

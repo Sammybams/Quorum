@@ -16,6 +16,7 @@ export type CampaignPublic = {
   /** Canonical public path, e.g. /{workspace}/donate/{slug} */
   path: string;
   workspace: { name: string; slug: string };
+  verified?: boolean;
   funding_streams: Array<{
     id: number;
     name: string;

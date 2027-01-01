@@ -372,12 +372,12 @@ function IntegrationsPageContent({ params }: { params: { workspaceSlug: string }
           <div className="integration-hint">
             <p>
               {ai.is_owner
-                ? "Verify your email to start using AI drafts."
-                : "AI drafts turn on once the workspace owner verifies their email."}
+                ? "Confirm your email to start using AI drafts."
+                : "AI drafts turn on once the workspace owner confirms their email."}
             </p>
             {ai.is_owner ? (
               <button type="button" className="btn-secondary" onClick={resendVerification} disabled={busy === "verify"}>
-                {busy === "verify" ? "Sending…" : "Send verification link"}
+                {busy === "verify" ? "Sending…" : "Send the link"}
               </button>
             ) : null}
           </div>

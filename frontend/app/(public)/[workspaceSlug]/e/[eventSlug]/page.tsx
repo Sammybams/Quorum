@@ -8,6 +8,9 @@ import AddToCalendar from "@/components/events/add-to-calendar";
 import EventCover from "@/components/events/event-cover";
 import ShareEventButton from "@/components/events/share-event-button";
 import PublicEventRsvpForm from "@/components/public/rsvp-form";
+import VerifiedBadge from "@/components/verified-badge";
+import { eventPath } from "@/lib/app-url";
+import { forwardIfMoved } from "@/lib/moved-address";
 import { getWorkspaceEvent } from "@/lib/api/events";
 import { coverUrl, eventDateParts, posterPalette } from "@/lib/event-format";
 
@@ -45,6 +48,7 @@ export default async function PublicEventPage(props: { params: Promise<{ workspa
   const params = await props.params;
   const event = await getWorkspaceEvent(params.workspaceSlug, params.eventSlug);
   if (!event) notFound();
+  await forwardIfMoved(params.workspaceSlug, event.workspace_slug, (address) => eventPath(address, event.slug));
 
   const date = eventDateParts(event.starts_at);
   const cover = coverUrl(event.thumbnail_url);
@@ -86,6 +90,7 @@ export default async function PublicEventPage(props: { params: Promise<{ workspa
             <div>
               <small>Hosted by</small>
               <strong>{event.workspace_name}</strong>
+              <VerifiedBadge verified={event.verified} />
             </div>
           </div>
           {event.rsvp_count > 0 ? (

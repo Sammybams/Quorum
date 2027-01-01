@@ -4,12 +4,16 @@ from datetime import datetime, timedelta
 from fastapi import APIRouter, Depends, HTTPException, Request
 
 from .. import schemas, two_step
+from ..addresses import find_workspace, move, require_free
 from ..database import DESC, MongoStore, get_db
 from ..dues_standing import STARTED, CurrentStanding
+from ..email import email_configured
 from ..membership import sync_workspace_members_from_legacy
+from ..new_workspace import start_workspace
 from ..rate_limit import enforce
-from ..rbac import active_membership, ensure_default_roles, get_current_user, hydrate_user, require_workspace_permission, require_workspace_permission_by_slug
+from ..rbac import DEMO_MESSAGE, active_membership, ensure_default_roles, get_current_user, hydrate_user, require_workspace_permission, require_workspace_permission_by_slug
 from ..security import verify_password
+from ..utils.revalidate import revalidate_path
 from ..utils.urls import validate_public_slug
 
 router = APIRouter(prefix="/workspaces", tags=["workspaces"])
@@ -25,22 +29,15 @@ def create_workspace(
     user=Depends(get_current_user),
 ):
     enforce(request, "create-workspace", limit=10, window=3600, key=str(user.id))
-    values = payload.model_dump()
-    values["slug"] = validate_public_slug(values["slug"], kind="workspace")
-    if db.find_one("workspaces", {"slug": values["slug"]}):
-        raise HTTPException(status_code=409, detail="Workspace slug already exists")
-    workspace = db.insert("workspaces", {**values, "owner_user_id": user.id})
-    roles = ensure_default_roles(db, workspace.id)
-    db.insert(
-        "workspace_members",
-        {
-            "workspace_id": workspace.id,
-            "user_id": user.id,
-            "role_id": roles["owner"].id,
-            "dues_status": "paid",
-            "is_general_member": False,
-            "status": "active",
-        },
+    if two_step.is_demo_user(db, user.id):
+        raise HTTPException(status_code=403, detail=DEMO_MESSAGE)
+    if email_configured() and not user.get("email_verified"):
+        raise HTTPException(status_code=403, detail=f"Confirm your email first. Open the link we sent to {user.email}.")
+    slug = validate_public_slug(payload.slug, kind="web")
+    require_free(db, slug)
+    workspace, _membership = start_workspace(
+        db, user, name=payload.name, slug=slug, university=payload.university, body_type=payload.body_type,
+        faculty=payload.faculty, admin_role=payload.admin_role, description=payload.description,
     )
     return workspace
 
@@ -54,7 +51,7 @@ def list_workspaces(user=Depends(get_current_user), db: MongoStore = Depends(get
 
 @router.get("/slug/{slug}", response_model=schemas.WorkspaceOut)
 def get_workspace_by_slug(slug: str, db: MongoStore = Depends(get_db)):
-    workspace = db.find_one("workspaces", {"slug": slug})
+    workspace = find_workspace(db, slug)
     if not workspace:
         raise HTTPException(status_code=404, detail="Workspace not found")
     return workspace
@@ -252,17 +249,16 @@ def update_workspace(
 
     values = payload.model_dump(exclude_unset=True)
     if values.get("slug"):
-        new_slug = validate_public_slug(values["slug"], kind="workspace")
-        if new_slug != workspace.slug:
-            if db.find_one("workspaces", {"slug": new_slug}):
-                raise HTTPException(status_code=409, detail="Workspace slug already exists")
-            workspace["slug"] = new_slug
+        move(db, workspace, values["slug"])
     if "name" in values and values["name"] is not None:
         workspace["name"] = values["name"].strip()
     if "description" in values:
         workspace["description"] = values["description"]
 
-    return db.save("workspaces", workspace)
+    saved = db.save("workspaces", workspace)
+    for slug in {saved.slug, *(saved.get("former_slugs") or [])}:
+        revalidate_path(f"/portal/{slug}")
+    return saved
 
 
 @router.post("/{workspace_id}/transfer-ownership", response_model=schemas.AuthStatusResponse)

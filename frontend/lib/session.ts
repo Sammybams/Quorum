@@ -27,6 +27,36 @@ export function can(session: QuorumSession | null, workspaceSlug: string, permis
   return Boolean(session?.workspaces?.find((item) => item.workspace_slug === workspaceSlug)?.permissions?.includes(permission));
 }
 
+/** Keep the saved session in step when an association's name or web address has changed. */
+export function renameWorkspace(from: string, to: { slug: string; name: string }): QuorumSession | null {
+  const session = readSession();
+  if (!session) return null;
+  const isCurrent = session.workspace_slug === from || session.workspace_slug === to.slug;
+  const next: QuorumSession = {
+    ...session,
+    ...(isCurrent ? { workspace_slug: to.slug, workspace_name: to.name } : {}),
+    workspaces: session.workspaces?.map((item) =>
+      item.workspace_slug === from || item.workspace_slug === to.slug
+        ? { ...item, workspace_slug: to.slug, workspace_name: to.name }
+        : item,
+    ),
+  };
+  saveSession(next);
+  return next;
+}
+
+/** The session, now in one of the person's other associations. */
+export function inWorkspace(session: QuorumSession, workspace: QuorumWorkspace): QuorumSession {
+  return {
+    ...session,
+    workspace_slug: workspace.workspace_slug,
+    workspace_name: workspace.workspace_name,
+    member_id: workspace.member_id,
+    member_role: workspace.role,
+    role_key: workspace.role_key,
+  };
+}
+
 const SESSION_KEY = "quorum_session";
 const LAST_WORKSPACE_KEY = "quorum_last_workspace";
 // Cookie set (httpOnly) by /api/backend when the user signs in; server components read it.
