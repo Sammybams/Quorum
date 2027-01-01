@@ -358,6 +358,20 @@ def send_two_step_email(*, to_email: str, full_name: str, what: str) -> EmailRes
     )
 
 
+def send_team_email(*, to_email: str, full_name: str, what: str) -> EmailResult:
+    if not email_configured():
+        return EmailResult(status="not_configured")
+
+    return _send_simple_email(
+        to_email=to_email,
+        subject="The Quorum team changed",
+        intro=f"Hi {full_name}, {what}",
+        action_label="Open the team page",
+        action_url=f"{_frontend_url()}/admin/team",
+        footer="If you didn't expect this, check the team page now and change your password.",
+    )
+
+
 def _deliver(message: EmailMessage) -> None:
     host = os.getenv("SMTP_HOST", "")
     port = int(os.getenv("SMTP_PORT", "587"))

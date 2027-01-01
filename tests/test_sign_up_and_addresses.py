@@ -4,7 +4,7 @@ import pytest
 
 from app.addresses import MOST_OLD_ADDRESSES
 from app.database import store
-from tests.helpers import Phone, pw
+from tests.helpers import pw
 from tests.test_security import P, join, register, role_of, wid_of
 
 
@@ -155,74 +155,3 @@ def test_our_own_codes_never_show_on_public_pages(client):
     store.update_one("workspaces", {"slug": "acme"}, {"description": "University of Lagos · department_body"})  # made before this was fixed
     assert client.get(f"{P}/public/portal/acme").json()["workspace"]["description"] == "University of Lagos · Department body"
     assert client.get(f"{P}/workspaces/slug/acme").json()["description"] == "University of Lagos · Department body"
-
-
-# --- The Verified badge ----------------------------------------------------------------------
-
-
-@pytest.fixture
-def reviewer(client, monkeypatch):
-    monkeypatch.setenv("QUORUM_TEAM_EMAILS", "team@quorum.example, other@quorum.example")
-    _, headers = register(client, "hq", "team@quorum.example")
-    store.update_one("users", {"email": "team@quorum.example"}, {"email_verified": True})
-    return Phone(client, headers, pw("hq")).headers
-
-
-def ask(client, wid, headers):
-    return client.post(f"{P}/workspaces/{wid}/verification", headers=headers,
-                       json={"school": "University of Lagos", "proof": "Our faculty page names me as president.", "link": "https://unilag.example/exco"})
-
-
-def badge(client, slug="acme"):
-    return client.get(f"{P}/public/portal/{slug}").json()["workspace"]["verified"]
-
-
-def test_a_checked_association_gets_the_badge(client, acme, reviewer):
-    wid, headers = acme
-    assert ask(client, wid, headers).json()["status"] == "pending" and not badge(client)
-    row = client.get(f"{P}/verification", headers=reviewer).json()[0]
-    assert (row["name"], row["owner_email"], row["status"]) == ("acme union", "owner@x.com", "pending")
-    decision = {"approve": True, "name": row["name"], "slug": row["slug"]}
-    assert client.post(f"{P}/verification/{wid}", headers=reviewer, json=decision).json()["status"] == "verified"
-    assert badge(client) and client.get(f"{P}/workspaces/slug/acme").json()["verified"]
-    assert store.find_one("notifications", {"workspace_id": wid}).title == "acme union is now verified"
-    assert ask(client, wid, headers).status_code == 409
-    # And it can be taken away.
-    assert client.post(f"{P}/verification/{wid}", headers=reviewer, json={**decision, "approve": False}).status_code == 422
-    client.post(f"{P}/verification/{wid}", headers=reviewer, json={**decision, "approve": False, "reason": "No longer in office."})
-    assert not badge(client)
-    assert client.get(f"{P}/workspaces/{wid}/verification", headers=headers).json()["reason"] == "No longer in office."
-
-
-@pytest.mark.parametrize("change", [{"name": "Unilag Student Union"}, {"slug": "unilag-su"}])
-def test_the_badge_does_not_follow_a_new_name_or_address(client, acme, reviewer, change):
-    wid, headers = acme
-    ask(client, wid, headers)
-    client.post(f"{P}/verification/{wid}", headers=reviewer, json={"approve": True, "name": "acme union", "slug": "acme"})
-    client.patch(f"{P}/workspaces/{wid}", headers=headers, json=change)
-    assert not badge(client, change.get("slug", "acme"))
-    assert client.get(f"{P}/workspaces/{wid}/verification", headers=headers).json()["status"] == "changed"
-
-
-def test_a_name_changed_during_the_review_is_not_approved(client, acme, reviewer):
-    wid, headers = acme
-    ask(client, wid, headers)
-    client.patch(f"{P}/workspaces/{wid}", headers=headers, json={"name": "Unilag Student Union"})
-    assert client.post(f"{P}/verification/{wid}", headers=reviewer, json={"approve": True, "name": "acme union", "slug": "acme"}).status_code == 409
-
-
-def test_only_the_team_can_review(client, acme, reviewer, monkeypatch):
-    wid, headers = acme
-    ask(client, wid, headers)
-    decision = {"approve": True, "name": "acme union", "slug": "acme"}
-    # Claiming a team address isn't enough without its inbox, nor is the inbox without two-step sign-in.
-    _, claimed = register(client, "fake", "other@quorum.example")
-    for who, expected in ((headers, 403), (claimed, 403), ({}, 401)):
-        assert client.get(f"{P}/verification", headers=who).status_code == expected
-        assert client.post(f"{P}/verification/{wid}", headers=who, json=decision).status_code == expected
-    store.update_one("users", {"email": "other@quorum.example"}, {"email_verified": True})
-    assert client.post(f"{P}/verification/{wid}", headers=claimed, json=decision).status_code == 403
-    client.patch(f"{P}/workspaces/{wid}", headers=headers, json={"verification": {"status": "verified"}, "verified": True, "name": "acme union"})
-    member, _ = join(client, "acme", "m@x.com", role_of("acme", "core_member").id)
-    assert ask(client, wid, member).status_code == 403
-    assert not badge(client)

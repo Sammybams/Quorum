@@ -64,6 +64,7 @@ class MongoStore:
         "email_verification_tokens": "identity",
         "password_reset_tokens": "identity",
         "two_step": "identity",
+        "quorum_team": "identity",
         "invitations": "identity",
         "invite_links": "identity",
         "dues_cycles": "finance",
@@ -88,6 +89,8 @@ class MongoStore:
         "notifications": "engagement",
         "reports": "engagement",
         "ai_usage": "engagement",
+        "verification_reviews": "communities",
+        "verification_files": "communities",
         "counters": "platform",
     }
 
@@ -102,6 +105,7 @@ class MongoStore:
         "email_verification_tokens",
         "password_reset_tokens",
         "two_step",
+        "quorum_team",
         "invitations",
         "invite_links",
         "members",
@@ -127,6 +131,8 @@ class MongoStore:
         "notifications",
         "reports",
         "ai_usage",
+        "verification_reviews",
+        "verification_files",
         "counters",
     ]
 
@@ -167,6 +173,9 @@ class MongoStore:
         self.collection("email_verification_tokens").create_index([("token", ASCENDING)], unique=True)
         self.collection("password_reset_tokens").create_index([("token", ASCENDING)], unique=True)
         self.collection("two_step").create_index([("user_id", ASCENDING)], unique=True)
+        self.collection("quorum_team").create_index([("user_id", ASCENDING)], unique=True)
+        self.collection("verification_reviews").create_index([("workspace_id", ASCENDING)])
+        self.collection("verification_files").create_index([("workspace_id", ASCENDING), ("review_id", ASCENDING)])
         self.collection("invitations").create_index([("token", ASCENDING)], unique=True)
         self.collection("invite_links").create_index([("token", ASCENDING)], unique=True)
         # Event and campaign slugs are unique per workspace (public URLs are /{workspace}/e/{slug}

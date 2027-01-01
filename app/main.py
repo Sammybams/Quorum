@@ -35,6 +35,7 @@ from .routers import (  # noqa: E402
     reports,
     roles,
     tasks,
+    team,
     verification,
     webhooks,
     workspaces,
@@ -122,6 +123,7 @@ app.include_router(payouts.router, prefix=api_prefix)
 app.include_router(public.router, prefix=api_prefix)
 app.include_router(public_dues.router, prefix=api_prefix)
 app.include_router(webhooks.router, prefix=api_prefix)
+app.include_router(team.router, prefix=api_prefix)
 app.include_router(verification.router, prefix=api_prefix)
 app.include_router(verification.team_router, prefix=api_prefix)
 

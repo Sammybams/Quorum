@@ -12,7 +12,7 @@ from ..payments import payment_callback_url
 from ..new_workspace import readable_description
 from ..payouts import CheckoutFailed, open_checkout
 from ..utils.urls import campaign_path, event_path, validate_public_slug
-from ..verification import is_verified
+from ..verification import CHECKS, is_verified
 from .campaigns import _contribution_out, _stream_out
 
 router = APIRouter(prefix="/public", tags=["public"])
@@ -310,6 +310,20 @@ def check_address(request: Request, value: str, workspace_id: int | None = None,
     if holder is None or holder.id == workspace_id:
         return schemas.AddressCheck(address=slug, free=True)
     return schemas.AddressCheck(address=slug, free=False, problem=TAKEN, suggestion=suggest(db, slug))
+
+
+@router.get("/verified/{workspace_slug}", response_model=schemas.PublicVerificationOut)
+def why_verified(workspace_slug: str, db: MongoStore = Depends(get_db)):
+    """For people who tap the badge. What the reviewer found, and the files they saw, stay with the Quorum team."""
+    workspace = find_workspace(db, workspace_slug)
+    if not is_verified(workspace):
+        raise HTTPException(status_code=404, detail="This association isn't verified.")
+    record = workspace.verification
+    return schemas.PublicVerificationOut(
+        name=workspace.name, slug=workspace.slug, school=record.get("school"), checked_on=record["reviewed_at"],
+        checks=[schemas.PublicCheckOut(title=CHECKS[kind][0], text=CHECKS[kind][1]) for kind in record.get("checks") or [] if kind in CHECKS],
+        note=record.get("public_note"),
+    )
 
 
 @router.get("/portal/{workspace_slug}")
