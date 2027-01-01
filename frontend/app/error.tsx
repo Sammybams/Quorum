@@ -9,6 +9,7 @@ export default function AppError({ error, reset }: { error: Error & { digest?: s
     <main className="page-problem-screen">
       <LoadProblem
         digest={error.digest}
+        error={error}
         reset={reset}
         actions={
           <Link href="/" className="btn-secondary">
