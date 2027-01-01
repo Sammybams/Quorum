@@ -7,7 +7,7 @@ export async function GET(request: Request, props: { params: Promise<{ slug: str
   const params = await props.params;
   const host = new URL(request.url).host;
   const workspaceSlug = new URL(request.url).searchParams.get("w");
-  const event = workspaceSlug ? await getWorkspaceEvent(workspaceSlug, params.slug) : await getEventBySlug(params.slug);
+  const event = await (workspaceSlug ? getWorkspaceEvent(workspaceSlug, params.slug) : getEventBySlug(params.slug)).catch(() => null);
   if (!event) {
     return new Response("Event not found", { status: 404 });
   }

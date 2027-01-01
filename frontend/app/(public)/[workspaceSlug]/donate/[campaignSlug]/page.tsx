@@ -10,7 +10,7 @@ export async function generateMetadata(
   props: { params: Promise<{ workspaceSlug: string; campaignSlug: string }> }
 ): Promise<Metadata> {
   const params = await props.params;
-  const campaign = await getWorkspaceCampaign(params.workspaceSlug, params.campaignSlug);
+  const campaign = await getWorkspaceCampaign(params.workspaceSlug, params.campaignSlug).catch(() => null);
   if (!campaign) return {};
 
   const title = `${campaign.name} | ${campaign.workspace_name}`;

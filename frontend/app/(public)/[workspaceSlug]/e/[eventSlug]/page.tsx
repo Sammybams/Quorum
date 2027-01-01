@@ -15,7 +15,7 @@ const APP_URL = process.env.NEXT_PUBLIC_APP_URL || "http://localhost:3000";
 
 export async function generateMetadata(props: { params: Promise<{ workspaceSlug: string; eventSlug: string }> }): Promise<Metadata> {
   const params = await props.params;
-  const event = await getWorkspaceEvent(params.workspaceSlug, params.eventSlug);
+  const event = await getWorkspaceEvent(params.workspaceSlug, params.eventSlug).catch(() => null);
   if (!event) return {};
 
   const title = `${event.title} | ${event.workspace_name}`;

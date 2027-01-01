@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 
+import { fetchQuorum } from "@/lib/upstream";
 import { ACCESS_COOKIE, REFRESH_COOKIE, clearAuthCookies, setAuthCookies } from "@/lib/auth-cookies";
 
 /**
@@ -14,7 +15,7 @@ import { ACCESS_COOKIE, REFRESH_COOKIE, clearAuthCookies, setAuthCookies } from 
 const API_BASE_URL = process.env.API_URL || process.env.NEXT_PUBLIC_API_BASE_URL || "http://localhost:8000/api/v1";
 const PROXY_SECRET = process.env.INTERNAL_PROXY_SECRET || "";
 
-const FORWARD_REQUEST_HEADERS = ["content-type", "accept", "accept-language", "user-agent"];
+const FORWARD_REQUEST_HEADERS = ["content-type", "accept", "accept-language"];
 const FORWARD_RESPONSE_HEADERS = ["content-type", "content-disposition", "retry-after", "cache-control"];
 
 export const dynamic = "force-dynamic";
@@ -87,15 +88,28 @@ async function handle(request: NextRequest, { params }: { params: Promise<{ path
 
   let upstream: Response;
   try {
-    upstream = await fetch(`${API_BASE_URL}/${path}${request.nextUrl.search}`, {
+    upstream = await fetchQuorum(`${API_BASE_URL}/${path}${request.nextUrl.search}`, {
       method,
       headers,
       body,
       cache: "no-store",
       redirect: "manual",
-    });
-  } catch {
-    return NextResponse.json({ detail: "Quorum's server can't be reached right now. Try again shortly." }, { status: 502 });
+    }, isWrite ? undefined : 25_000); // reading again is harmless, so don't leave people waiting on a sleeping server
+  } catch (error) {
+    const delivered = error instanceof Error && error.message === "unknown";
+    return NextResponse.json(
+      {
+        detail: delivered
+          ? "Quorum didn't confirm that. It may or may not have been saved, so check before you try again."
+          : "Quorum isn't answering right now. Wait a moment, then try again.",
+        unavailable: true,
+      },
+      { status: 503 },
+    );
+  }
+
+  if (upstream.status === 500) {
+    return NextResponse.json({ detail: "Something went wrong on our side. Try again in a moment." }, { status: 500 });
   }
 
   const responseHeaders = new Headers();
