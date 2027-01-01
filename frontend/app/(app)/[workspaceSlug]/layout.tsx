@@ -10,7 +10,7 @@ import NewsBell from "@/components/news-bell";
 import ThemeToggle from "@/components/theme-toggle";
 import { apiGet, apiPost } from "@/lib/api";
 import { topicForPath } from "@/lib/help";
-import { can, clearSession, inWorkspace, readSession, renameWorkspace, saveSession, type QuorumSession, type QuorumWorkspace } from "@/lib/session";
+import { SESSION_CHANGED, can, clearSession, inWorkspace, initialsOf, readSession, renameWorkspace, saveSession, type QuorumSession, type QuorumWorkspace } from "@/lib/session";
 import { useTwoStep } from "@/lib/two-step";
 
 type NavItem = { label: string; icon: string; href: string };
@@ -138,7 +138,14 @@ export default function WorkspaceLayout(
 
   useEffect(() => {
     setMenuOpen(false);
+    setProfileOpen(false);
   }, [pathname]);
+
+  useEffect(() => {
+    const reread = () => setSession(readSession());
+    window.addEventListener(SESSION_CHANGED, reread);
+    return () => window.removeEventListener(SESSION_CHANGED, reread);
+  }, []);
 
   useEffect(() => {
     if (!menuOpen) {
@@ -195,6 +202,8 @@ export default function WorkspaceLayout(
     mainRef.current?.focus({ preventScroll: true });
   }
 
+  const closeProfile = () => setProfileOpen(false);
+
   async function signOut() {
     try {
       // The proxy revokes the tokens in the cookies and clears them.
@@ -217,14 +226,7 @@ export default function WorkspaceLayout(
     router.push(`/${workspace.workspace_slug}/dashboard`);
   }
 
-  const initials = session?.member_name
-    ? session.member_name
-        .split(" ")
-        .map((part) => part[0])
-        .join("")
-        .slice(0, 2)
-        .toUpperCase()
-    : "Q";
+  const initials = initialsOf(session?.member_name);
 
   return (
     <div className="app-shell">
@@ -387,65 +389,62 @@ export default function WorkspaceLayout(
               </button>
               {profileOpen ? (
                 <div className="profile-menu">
-                  <div>
-                    <strong>{session?.member_name || "Quorum user"}</strong>
-                    <span>{session?.member_role || "Workspace member"}</span>
-                  </div>
-                  <Link href={`${base}/dashboard`} prefetch>
-                    <span className="material-symbols-outlined" aria-hidden="true">
-                      person
+                  <Link href={`${base}/settings/profile`} className="profile-menu-me" onClick={closeProfile} prefetch>
+                    <span className="profile-avatar" aria-hidden="true">{initials}</span>
+                    <span>
+                      <strong>{session?.member_name || "Quorum user"}</strong>
+                      <span className="profile-role">{session?.member_role || "Member"}</span>
+                      <small>View your profile</small>
                     </span>
-                    Profile
                   </Link>
-                  <Link href={twoStepHref} prefetch>
-                    <span className="material-symbols-outlined" aria-hidden="true">
-                      verified_user
-                    </span>
-                    Two-step sign-in
-                  </Link>
-                  {SENDS_THINGS.some((permission) => can(session, params.workspaceSlug, permission)) ? (
-                    <Link href={`${base}/settings/my-google`} prefetch>
-                      <span className="material-symbols-outlined" aria-hidden="true">
-                        outgoing_mail
-                      </span>
-                      Your Google account
-                    </Link>
-                  ) : null}
-                  <Link href={`${base}/settings/workspace`} prefetch>
-                    <span className="material-symbols-outlined" aria-hidden="true">
-                      settings
-                    </span>
-                    Settings
-                  </Link>
-                  <Link href={`${base}/settings/integrations`} prefetch>
-                    <span className="material-symbols-outlined" aria-hidden="true">
-                      hub
-                    </span>
-                    Integrations
-                  </Link>
-                  <Link href={`${base}/help`} prefetch>
-                    <span className="material-symbols-outlined" aria-hidden="true">
-                      help
-                    </span>
-                    Help
-                  </Link>
-                  {pageGuide ? (
-                    <Link href={`${base}/help/${pageGuide.slug}`} prefetch>
-                      <span className="material-symbols-outlined" aria-hidden="true">
-                        menu_book
-                      </span>
-                      Guide for this page
-                    </Link>
-                  ) : null}
+
                   {twoStep?.reviews_associations ? (
-                    <Link href="/admin/verification">
+                    <Link href="/admin/verification" className="profile-menu-team">
                       <span className="material-symbols-outlined" aria-hidden="true">
                         verified
                       </span>
-                      Quorum team
+                      <span>
+                        <strong>Check associations</strong>
+                        <small>Quorum team only</small>
+                      </span>
                     </Link>
                   ) : null}
-                  <button type="button" onClick={signOut}>
+
+                  <p>Your account</p>
+                  <Link href={twoStepHref} onClick={closeProfile} prefetch>
+                    <span className="material-symbols-outlined" aria-hidden="true">
+                      shield_lock
+                    </span>
+                    Two-step sign-in
+                    {twoStep?.available ? (
+                      <span className={`status-pill ${twoStep.on ? "ok" : "pending"}`}>{twoStep.on ? "On" : "Off"}</span>
+                    ) : null}
+                  </Link>
+                  {SENDS_THINGS.some((permission) => can(session, params.workspaceSlug, permission)) ? (
+                    <Link href={`${base}/settings/my-google`} onClick={closeProfile} prefetch>
+                      <span className="material-symbols-outlined" aria-hidden="true">
+                        outgoing_mail
+                      </span>
+                      Google account
+                    </Link>
+                  ) : null}
+
+                  <p>{workspaceLabel}</p>
+                  <Link href={`${base}/settings/workspace`} onClick={closeProfile} prefetch>
+                    <span className="material-symbols-outlined" aria-hidden="true">
+                      apartment
+                    </span>
+                    Association settings
+                  </Link>
+
+                  <hr />
+                  <Link href={pageGuide ? `${base}/help/${pageGuide.slug}` : `${base}/help`} onClick={closeProfile} prefetch>
+                    <span className="material-symbols-outlined" aria-hidden="true">
+                      help
+                    </span>
+                    {pageGuide ? "Help with this page" : "Help"}
+                  </Link>
+                  <button type="button" className="profile-menu-out" onClick={signOut}>
                     <span className="material-symbols-outlined" aria-hidden="true">
                       logout
                     </span>

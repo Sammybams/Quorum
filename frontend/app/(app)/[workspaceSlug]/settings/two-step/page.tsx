@@ -19,6 +19,7 @@ export default function TwoStepPage() {
   const [code, setCode] = useState("");
   const [recovery, setRecovery] = useState(false);
   const [codes, setCodes] = useState<string[] | null>(null);
+  const [turnedOn, setTurnedOn] = useState(false); // codes from turning it on, not from replacing them
   const [copied, setCopied] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -60,6 +61,7 @@ export default function TwoStepPage() {
   const finish = run(async () => {
     const result = await apiPost<{ recovery_codes: string[] }, { code: string }>("/auth/two-step/turn-on", { code });
     open(null);
+    setTurnedOn(true);
     setCodes(result.recovery_codes);
     refresh();
   });
@@ -67,6 +69,7 @@ export default function TwoStepPage() {
   const replaceCodes = run(async () => {
     const result = await apiPost<{ recovery_codes: string[] }, { password: string; code: string }>("/auth/two-step/recovery-codes", { password, code });
     open(null);
+    setTurnedOn(false);
     setCodes(result.recovery_codes);
     refresh();
   });
@@ -114,8 +117,19 @@ export default function TwoStepPage() {
     </button>
   );
 
+  const reached = codes ? 3 : setup ? 2 : 1;
+  const progress = (
+    <ol className="two-step-progress" aria-label="Steps">
+      {["Confirm it's you", "Connect your phone", "Save recovery codes"].map((step, index) => (
+        <li key={step} className={index < reached ? "is-reached" : undefined} aria-current={index + 1 === reached ? "step" : undefined}>
+          {step}
+        </li>
+      ))}
+    </ol>
+  );
+
   return (
-    <section className="page-stack two-step-page">
+    <section className="page-stack account-page two-step-page">
       <header className="page-head">
         <p className="eyebrow">Your account</p>
         <h1>Two-step sign-in</h1>
@@ -131,6 +145,7 @@ export default function TwoStepPage() {
       <article className="panel-card">
         {codes ? (
           <>
+            {turnedOn ? progress : null}
             <h2>Save your recovery codes</h2>
             <p>
               If you lose your phone, one of these gets you in. Each works once. Keep them somewhere safe that isn&apos;t your
@@ -172,6 +187,7 @@ export default function TwoStepPage() {
           </>
         ) : doing === "turn-on" && setup ? (
           <>
+            {progress}
             <h2>Connect your phone</h2>
             <ol className="two-step-steps">
               <li>
@@ -198,6 +214,7 @@ export default function TwoStepPage() {
           </>
         ) : doing === "turn-on" ? (
           <form className="form-stack" onSubmit={start}>
+            {progress}
             <h2>Confirm it&apos;s you</h2>
             {passwordField}
             {problem}
@@ -251,15 +268,20 @@ export default function TwoStepPage() {
           </form>
         ) : status.on ? (
           <>
-            <div className="card-head">
-              <h2>Your account is protected</h2>
-              <span className="status-pill ok">On</span>
+            <div className="two-step-hero is-on">
+              <span className="material-symbols-outlined" aria-hidden="true">
+                verified_user
+              </span>
+              <div>
+                <span className="status-pill ok">On</span>
+                <h2>Your account is protected</h2>
+                <p>
+                  {status.recovery_codes_left === 0
+                    ? "You have no recovery codes left. Get new ones in case you lose your phone."
+                    : `You have ${status.recovery_codes_left} recovery ${status.recovery_codes_left === 1 ? "code" : "codes"} left, in case you lose your phone.`}
+                </p>
+              </div>
             </div>
-            <p>
-              {status.recovery_codes_left === 0
-                ? "You have no recovery codes left. Get new ones in case you lose your phone."
-                : `You have ${status.recovery_codes_left} recovery ${status.recovery_codes_left === 1 ? "code" : "codes"} left, in case you lose your phone.`}
-            </p>
             <p className="muted-copy">Changing phones? Turn this off, then turn it on again with the new one.</p>
             <div className="form-actions">
               <button type="button" className="btn-ghost" onClick={() => open("turn-off")}>
@@ -272,18 +294,43 @@ export default function TwoStepPage() {
           </>
         ) : (
           <>
-            <h2>It&apos;s off</h2>
-            <p>
-              {status.required
-                ? "You can change the bank account or hand over the workspace, so your account needs this first."
-                : "Turning it on takes about two minutes. You'll need your phone."}
-            </p>
-            <p className="muted-copy">Your other phones and computers will be signed out.</p>
+            <div className="two-step-hero">
+              <span className="material-symbols-outlined" aria-hidden="true">
+                shield_lock
+              </span>
+              <div>
+                <span className="status-pill pending">Off</span>
+                <h2>Only your password protects your account</h2>
+                <p>
+                  {status.required
+                    ? "You can change the bank account or hand over the workspace, so your account needs this first."
+                    : "Add a second lock. It takes about two minutes."}
+                </p>
+              </div>
+            </div>
+            <ol className="two-step-how">
+              <li>
+                <span className="material-symbols-outlined" aria-hidden="true">install_mobile</span>
+                <strong>Get a free app</strong>
+                <span>Google Authenticator or Microsoft Authenticator, on your phone.</span>
+              </li>
+              <li>
+                <span className="material-symbols-outlined" aria-hidden="true">qr_code_scanner</span>
+                <strong>Scan a picture</strong>
+                <span>We show it here. The app then gives you a new code every 30 seconds.</span>
+              </li>
+              <li>
+                <span className="material-symbols-outlined" aria-hidden="true">key</span>
+                <strong>Save your spare codes</strong>
+                <span>They let you in if you ever lose your phone.</span>
+              </li>
+            </ol>
             <div className="form-actions">
               <button type="button" className="btn-primary" onClick={() => open("turn-on")}>
                 Turn on two-step sign-in
               </button>
             </div>
+            <p className="muted-copy">Your other phones and computers will be signed out.</p>
           </>
         )}
       </article>

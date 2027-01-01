@@ -824,7 +824,7 @@ select:-webkit-autofill {
 }
 
 .stepper .active b {
-  background: var(--primary);
+  background: var(--primary-button);
   color: #ffffff;
 }
 
@@ -1164,7 +1164,7 @@ select:-webkit-autofill {
 }
 
 .side-action.primary {
-  background: var(--primary);
+  background: var(--primary-button);
   color: #ffffff;
   font-size: 12px;
   justify-items: center;
@@ -1180,7 +1180,7 @@ select:-webkit-autofill {
 }
 
 .side-action.primary:hover {
-  background: var(--primary);
+  background: var(--primary-button);
   color: #ffffff;
 }
 
@@ -1333,7 +1333,7 @@ select:-webkit-autofill {
 
 .avatar-chip {
   align-items: center;
-  background: var(--primary);
+  background: var(--primary-button);
   border: 0;
   border-radius: 50%;
   color: #ffffff;
@@ -1352,35 +1352,18 @@ select:-webkit-autofill {
 .profile-menu {
   background: var(--surface-lowest);
   border: 1px solid var(--outline);
-  border-radius: 8px;
+  border-radius: 14px;
   box-shadow: var(--shadow-soft);
   display: grid;
-  gap: 4px;
-  min-width: 220px;
+  gap: 2px;
+  max-height: calc(100dvh - 80px);
+  overflow-y: auto;
   padding: 8px;
   position: absolute;
   right: 0;
   top: calc(100% + 12px);
+  width: min(290px, calc(100vw - 24px));
   z-index: 30;
-}
-
-.profile-menu > div {
-  background: var(--surface-low);
-  border-radius: 6px;
-  display: grid;
-  gap: 2px;
-  margin-bottom: 4px;
-  padding: 10px;
-}
-
-.profile-menu strong {
-  font-size: 12px;
-  font-weight: 600;
-}
-
-.profile-menu span {
-  color: var(--text-subtle);
-  font-size: 11px;
 }
 
 .profile-menu a,
@@ -1388,20 +1371,121 @@ select:-webkit-autofill {
   align-items: center;
   background: transparent;
   border: 0;
-  border-radius: 6px;
-  color: var(--text-muted);
+  border-radius: 9px;
+  color: var(--text);
   display: flex;
-  font-size: 12px;
-  gap: 8px;
-  min-height: 30px;
-  padding: 6px 8px;
+  font-size: 13px;
+  font-weight: 500;
+  gap: 11px;
+  min-height: 38px;
+  padding: 7px 10px;
   text-align: left;
+}
+
+.profile-menu a > .material-symbols-outlined,
+.profile-menu button > .material-symbols-outlined {
+  color: var(--text-muted);
+  font-size: 19px;
 }
 
 .profile-menu a:hover,
 .profile-menu button:hover {
-  background: var(--surface-low);
+  background: var(--surface-container);
+}
+
+.profile-menu .status-pill {
+  margin-left: auto;
+}
+
+.profile-menu > p {
+  color: var(--nav-section-label);
+  font-size: 11px;
+  font-weight: 600;
+  margin: 10px 10px 4px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.profile-menu hr {
+  border: 0;
+  border-top: 1px solid var(--outline);
+  margin: 8px 0 6px;
+  width: 100%;
+}
+
+.profile-menu a.profile-menu-me {
+  background: var(--primary-soft);
+  gap: 12px;
+  padding: 12px;
+}
+
+.profile-menu a.profile-menu-me:hover {
+  box-shadow: inset 0 0 0 1px var(--primary);
+}
+
+.profile-menu-me > span:last-child,
+.profile-menu-team > span:last-child {
+  display: grid;
+  gap: 3px;
+  justify-items: start;
+  min-width: 0;
+}
+
+.profile-menu-me strong {
+  font-size: 14px;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.profile-menu small {
+  color: var(--text-muted);
+  font-size: 12px;
+  font-weight: 400;
+}
+
+.profile-menu .profile-menu-me small {
   color: var(--primary);
+  font-weight: 500;
+}
+
+.profile-avatar {
+  align-items: center;
+  background: var(--primary-button);
+  border-radius: 50%;
+  color: var(--on-primary);
+  display: inline-flex;
+  flex: none;
+  font-size: 15px;
+  font-weight: 600;
+  height: 44px;
+  justify-content: center;
+  width: 44px;
+}
+
+.profile-role {
+  background: var(--primary-button);
+  border-radius: 999px;
+  color: var(--on-primary);
+  font-size: 11px;
+  font-weight: 600;
+  padding: 2px 9px;
+}
+
+.profile-menu a.profile-menu-team {
+  border: 1px solid var(--outline);
+  margin-top: 6px;
+  padding: 9px 11px;
+}
+
+.profile-menu a.profile-menu-team > .material-symbols-outlined {
+  color: var(--primary);
+  font-size: 22px;
+}
+
+.profile-menu button.profile-menu-out,
+.profile-menu button.profile-menu-out > .material-symbols-outlined {
+  color: var(--error);
 }
 
 .workspace-canvas:focus {
@@ -1555,7 +1639,7 @@ select:-webkit-autofill {
 }
 
 .metric-card.primary {
-  background: var(--primary);
+  background: var(--primary-button);
   border-color: var(--primary);
   color: #bfdbfe;
 }
@@ -6992,9 +7076,181 @@ button.dues-cycle-card {
   margin: 4px 0 0;
 }
 
+/* ---------- Your profile ---------- */
+.account-page {
+  max-width: 760px;
+}
+
+.profile-hero {
+  align-items: center;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 18px;
+}
+
+.profile-hero .profile-avatar {
+  font-size: 24px;
+  height: 72px;
+  width: 72px;
+}
+
+.profile-hero h2 {
+  margin: 0 0 4px;
+  overflow-wrap: anywhere;
+}
+
+.profile-hero p {
+  color: var(--text-muted);
+  margin: 0 0 8px;
+  overflow-wrap: anywhere;
+}
+
+.account-rows {
+  display: grid;
+  list-style: none;
+  margin: 10px 0 0;
+  padding: 0;
+}
+
+.account-rows li {
+  border-top: 1px solid var(--outline);
+}
+
+.account-rows li:first-child {
+  border-top: 0;
+}
+
+.account-rows li > a,
+.account-rows li > div {
+  align-items: center;
+  color: inherit;
+  display: flex;
+  gap: 14px;
+  padding: 13px 0;
+}
+
+.account-rows li > a:hover strong {
+  color: var(--primary);
+}
+
+.account-rows .material-symbols-outlined {
+  color: var(--primary);
+  flex: none;
+}
+
+.account-rows li > :first-child > span:nth-child(2) {
+  display: grid;
+  flex: 1;
+  gap: 2px;
+  min-width: 0;
+}
+
+.account-rows small {
+  color: var(--text-muted);
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+
 /* ---------- Two-step sign-in ---------- */
-.two-step-page .panel-card {
-  max-width: 640px;
+/* The note under the buttons. */
+.two-step-page .form-actions + .muted-copy {
+  margin-top: 10px;
+}
+
+.two-step-hero {
+  align-items: flex-start;
+  display: flex;
+  gap: 18px;
+}
+
+.two-step-hero > .material-symbols-outlined {
+  background: var(--warning-bg);
+  border-radius: 16px;
+  color: var(--warning-text);
+  flex: none;
+  font-size: 30px;
+  padding: 15px;
+}
+
+.two-step-hero.is-on > .material-symbols-outlined {
+  background: var(--success-bg);
+  color: var(--success-text);
+}
+
+.two-step-hero h2 {
+  margin: 0 0 6px;
+}
+
+.two-step-hero p {
+  color: var(--text-muted);
+  margin: 0;
+}
+
+.two-step-hero .status-pill {
+  margin-bottom: 8px;
+}
+
+.two-step-how {
+  display: grid;
+  gap: 12px;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  list-style: none;
+  margin: 22px 0 0;
+  padding: 0;
+}
+
+.two-step-how li {
+  background: var(--surface-low);
+  border: 1px solid var(--outline);
+  border-radius: 12px;
+  display: grid;
+  gap: 5px;
+  align-content: start;
+  padding: 16px;
+}
+
+.two-step-how .material-symbols-outlined {
+  color: var(--primary);
+  font-size: 24px;
+}
+
+.two-step-how span:last-child {
+  color: var(--text-muted);
+}
+
+.two-step-progress {
+  display: grid;
+  gap: 8px;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  list-style: none;
+  margin: 0 0 20px;
+  padding: 0;
+}
+
+.two-step-progress li {
+  border-top: 3px solid var(--surface-highest);
+  color: var(--text-muted);
+  font-size: 12px;
+  padding-top: 8px;
+}
+
+.two-step-progress li.is-reached {
+  border-color: var(--primary);
+}
+
+.two-step-progress li[aria-current] {
+  color: var(--text);
+  font-weight: 600;
+}
+
+@media (max-width: 640px) {
+  .two-step-how {
+    grid-template-columns: 1fr;
+  }
+
+  .two-step-hero {
+    flex-direction: column;
+  }
 }
 
 .two-step-page .form-actions,
@@ -7869,7 +8125,7 @@ li.meeting-row:hover {
 }
 
 .news-count {
-  background: var(--primary);
+  background: var(--primary-button);
   border: 2px solid var(--surface-lowest);
   border-radius: 999px;
   color: #fff;

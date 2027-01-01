@@ -278,6 +278,14 @@ def me(user: models.User = Depends(get_current_user), db: MongoStore = Depends(g
     )
 
 
+@router.patch("/me", response_model=schemas.UserOut)
+def update_me(payload: schemas.ProfileUpdate, user: models.User = Depends(get_current_user), db: MongoStore = Depends(get_db)):
+    """Your own name and phone number. The email stays as it is: it's what you sign in with, and it has been confirmed."""
+    if two_step.is_demo_user(db, user.id):
+        raise HTTPException(status_code=403, detail=DEMO_MESSAGE)
+    return db.update_one("users", {"id": user.id}, {"full_name": payload.full_name, "phone": payload.phone or None})
+
+
 @router.post("/refresh-token", response_model=schemas.AuthLoginResponse)
 def refresh_token(request: Request, payload: schemas.RefreshTokenRequest, db: MongoStore = Depends(get_db)):
     enforce(request, "refresh", limit=240, window=900)
