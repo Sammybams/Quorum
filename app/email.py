@@ -1,12 +1,16 @@
+import base64
 import html
+import json
 import logging
 import os
 import smtplib
 import ssl
 from dataclasses import dataclass
 from email.message import EmailMessage
-from email.utils import formataddr
+from email.utils import formataddr, parseaddr
 from typing import Callable, Sequence
+from urllib.error import HTTPError
+from urllib.request import Request, urlopen
 
 logger = logging.getLogger(__name__)
 
@@ -30,8 +34,20 @@ class Sender:
     stopped: bool = False  # refused by Google, so not worth trying for the rest of a batch
 
 
+BREVO_URL = "https://api.brevo.com/v3/smtp/email"
+
+
+def _from_address() -> str:
+    return os.getenv("EMAIL_FROM") or os.getenv("SMTP_FROM_EMAIL") or ""
+
+
+def _service() -> str:
+    """What sends Quorum's own emails. Brevo goes over the web, which works where a host blocks mail ports (Render's free plan)."""
+    return "brevo" if os.getenv("BREVO_API_KEY") else "smtp"
+
+
 def email_configured() -> bool:
-    return bool(os.getenv("SMTP_HOST") and os.getenv("SMTP_FROM_EMAIL"))
+    return bool((os.getenv("BREVO_API_KEY") or os.getenv("SMTP_HOST")) and _from_address())
 
 
 def _frontend_url() -> str:
@@ -96,15 +112,16 @@ def _send(build: Callable[[str, str], EmailMessage], senders: Sequence[Sender] =
             refused = str(exc)[:500]
             sender.stopped = getattr(exc, "status", None) in {401, 403, 429}
 
+    service = _service()
     if not email_configured():
-        return EmailResult(status="failed" if refused else "not_configured", error=refused, provider="google" if refused else "smtp")
-    from_email = os.getenv("SMTP_FROM_EMAIL", "")
+        return EmailResult(status="failed" if refused else "not_configured", error=refused, provider="google" if refused else service)
+    from_email = _from_address()
     try:
-        _deliver(build(from_email, os.getenv("SMTP_FROM_NAME", "Quorum")))
-    except Exception as exc:  # SMTP providers raise several different exception types.
-        logger.error("Sending email failed (smtp): %s", exc, exc_info=True)
-        return EmailResult(status="failed", error=str(exc), provider="smtp", sender=from_email)
-    return EmailResult(status="sent", error=refused, provider="smtp_fallback" if refused else "smtp", sender=from_email)
+        _deliver(build(from_email, os.getenv("EMAIL_FROM_NAME") or os.getenv("SMTP_FROM_NAME") or "Quorum"))
+    except Exception as exc:  # Email services raise several different exception types.
+        logger.error("Sending email failed (%s): %s", service, exc, exc_info=True)
+        return EmailResult(status="failed", error=str(exc), provider=service, sender=from_email)
+    return EmailResult(status="sent", error=refused, provider=f"{service}_fallback" if refused else service, sender=from_email)
 
 
 def build_invitation_email(
@@ -372,7 +389,56 @@ def send_team_email(*, to_email: str, full_name: str, what: str) -> EmailResult:
     )
 
 
+def _brevo_body(message: EmailMessage) -> dict:
+    """The same message in Brevo's format."""
+
+    def person(header: str) -> dict:
+        name, address = parseaddr(str(message[header]))
+        return {"email": address, **({"name": name[:70]} if name else {})}
+
+    def text(value: str) -> str:
+        # Brevo fills in {{ }} and {% %} itself. People can type those in names and notes, so they're split up here.
+        return value.replace("{{", "{ {").replace("{%", "{ %")
+
+    plain, rich = message.get_body(("plain",)), message.get_body(("html",))
+    body = {
+        "sender": person("From"),
+        "to": [person("To")],
+        # Always set: Brevo may show its own address as the sender, and replies to that would be lost.
+        "replyTo": person("Reply-To" if message["Reply-To"] else "From"),
+        "subject": text(str(message["Subject"])),
+        "textContent": text(plain.get_content()) if plain else "",
+        "htmlContent": text(rich.get_content()) if rich else "",
+    }
+    files = [
+        {"name": part.get_filename(), "content": base64.b64encode(part.get_payload(decode=True)).decode()}
+        for part in message.iter_attachments()
+    ]
+    return {**body, **({"attachment": files} if files else {})}
+
+
+def _deliver_with_brevo(message: EmailMessage) -> None:
+    request = Request(
+        BREVO_URL,
+        data=json.dumps(_brevo_body(message)).encode(),
+        headers={"api-key": os.environ["BREVO_API_KEY"].strip(), "Content-Type": "application/json", "Accept": "application/json"},
+        method="POST",
+    )
+    try:
+        with urlopen(request, timeout=10):
+            return
+    except HTTPError as exc:
+        # Brevo says why in the reply, for example that the sender isn't confirmed or this server's IP address isn't allowed.
+        try:
+            reason = json.loads(exc.read()).get("message")
+        except (ValueError, AttributeError):
+            reason = None
+        raise RuntimeError(f"Brevo refused it ({exc.code}): {reason or 'no reason given'}") from exc
+
+
 def _deliver(message: EmailMessage) -> None:
+    if _service() == "brevo":
+        return _deliver_with_brevo(message)
     host = os.getenv("SMTP_HOST", "")
     port = int(os.getenv("SMTP_PORT", "587"))
     username = os.getenv("SMTP_USERNAME")

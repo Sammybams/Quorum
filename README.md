@@ -333,7 +333,7 @@ Flow:
 1. Workspace admin connects Google in `Settings > Integrations`
 2. Quorum requests the Gmail send scope
 3. Member invites are sent from the connected Gmail account
-4. If Google is unavailable, Quorum falls back to SMTP/transactional mail
+4. If Google is unavailable, Quorum sends it from its own address: through Brevo if `BREVO_API_KEY` and `EMAIL_FROM` are set, otherwise through SMTP. Render's free plan blocks SMTP
 
 ## AI Flow
 
