@@ -1,7 +1,9 @@
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
+import VerifiedBadge from "@/components/verified-badge";
 import { getPortalData, buildShortUrl } from "@/lib/api/links";
 import { eventDateParts } from "@/lib/event-format";
+import { forwardIfMoved } from "@/lib/moved-address";
 
 const APP_URL = process.env.NEXT_PUBLIC_APP_URL || "http://localhost:3000";
 
@@ -42,6 +44,7 @@ export default async function PortalPage(props: { params: Promise<{ workspaceSlu
   const params = await props.params;
   const data = await getPortalData(params.workspaceSlug);
   if (!data) notFound();
+  await forwardIfMoved(params.workspaceSlug, data.workspace.slug, (address) => `/portal/${address}`);
   const featuredAnnouncement = data.announcements.find((announcement) => announcement.is_pinned) || data.announcements[0];
 
   return (
@@ -49,6 +52,7 @@ export default async function PortalPage(props: { params: Promise<{ workspaceSlu
       <header className="portal-hero">
         <div>
           <h1>{data.workspace.name}</h1>
+          <VerifiedBadge verified={data.workspace.verified} />
           <p>{data.workspace.description || "Links, events and announcements, all in one place."}</p>
         </div>
       </header>
@@ -88,7 +92,7 @@ export default async function PortalPage(props: { params: Promise<{ workspaceSlu
           {data.events.length ? (
             <div className="portal-list">
               {data.events.map((event) => (
-                <a key={event.slug} href={`/${params.workspaceSlug}/e/${event.slug}`}>
+                <a key={event.slug} href={`/${data.workspace.slug}/e/${event.slug}`}>
                   <span>{event.title}</span>
                   <strong>{whenText(event.starts_at)}</strong>
                 </a>

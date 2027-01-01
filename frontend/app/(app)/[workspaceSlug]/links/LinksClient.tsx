@@ -169,7 +169,7 @@ export default function LinksClient({ links, workspaceId }: Props) {
             </div>
             <form onSubmit={handleCreate} className="form-stack">
               <div className="field">
-                <label htmlFor="slug">Slug</label>
+                <label htmlFor="slug">Short link</label>
                 <div className="input-prefix-wrap">
                   <span className="input-prefix">{appHost}/</span>
                   <input id="slug" name="slug" type="text" required pattern="[a-zA-Z0-9- ]+" placeholder="annual-dinner" className="input-with-prefix" autoComplete="off" />

@@ -5,6 +5,7 @@ const API_URL = process.env.API_URL || process.env.NEXT_PUBLIC_API_BASE_URL || "
 export type PublicDues = {
   workspace_name: string;
   workspace_slug: string;
+  verified?: boolean;
   cycle_id: number;
   cycle_name: string;
   amount: number;

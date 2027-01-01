@@ -10,13 +10,13 @@ function VerifyEmailContent() {
   const searchParams = useSearchParams();
   const token = searchParams.get("token");
   const [state, setState] = useState<"idle" | "loading" | "success" | "error">("idle");
-  const [message, setMessage] = useState("Checking your verification link...");
+  const [message, setMessage] = useState("Checking your link…");
 
   useEffect(() => {
     async function run() {
       if (!token) {
         setState("error");
-        setMessage("Verification token is missing.");
+        setMessage("This link isn't complete. Open it again from the email.");
         return;
       }
       setState("loading");
@@ -26,7 +26,7 @@ function VerifyEmailContent() {
         setMessage(result.message);
       } catch (err) {
         setState("error");
-        setMessage(err instanceof Error ? err.message : "Unable to verify email.");
+        setMessage(err instanceof Error ? err.message : "We couldn't confirm your email. Try the link again.");
       }
     }
     run();
@@ -35,13 +35,13 @@ function VerifyEmailContent() {
   return (
     <div className="auth-card">
       <div className="auth-card-head">
-        <p className="eyebrow">Email verification</p>
-        <h2>{state === "success" ? "Email verified" : "Verify email"}</h2>
+        <p className="eyebrow">Your email</p>
+        <h2>{state === "success" ? "Email confirmed" : "Confirm your email"}</h2>
         <p>{message}</p>
       </div>
       <div className="form-actions">
         <Link href="/login" className="btn-primary">
-          Go to login
+          Continue
         </Link>
       </div>
     </div>
@@ -52,9 +52,9 @@ function VerifyEmailFallback() {
   return (
     <div className="auth-card">
       <div className="auth-card-head">
-        <p className="eyebrow">Email verification</p>
-        <h2>Verify email</h2>
-        <p>Checking your verification link...</p>
+        <p className="eyebrow">Your email</p>
+        <h2>Confirm your email</h2>
+        <p>Checking your link…</p>
       </div>
     </div>
   );

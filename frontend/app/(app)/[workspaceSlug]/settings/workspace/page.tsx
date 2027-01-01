@@ -1,32 +1,29 @@
 "use client";
 
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { useAppHost } from "@/lib/use-app-host";
 import { FormEvent, useEffect, useState, use } from "react";
 
 import CodeField from "@/components/code-field";
+import VerificationCard from "@/components/verification-card";
+import VerifiedBadge from "@/components/verified-badge";
+import WebAddressField from "@/components/web-address-field";
 import { apiGet, apiPatch, apiPost } from "@/lib/api";
 import type { Page } from "@/lib/paging";
+import { renameWorkspace } from "@/lib/session";
+import { slugify } from "@/lib/slugify";
 import { useTwoStep } from "@/lib/two-step";
 import { usePageFailure } from "@/lib/use-page-failure";
 
-type Workspace = { id: number; name: string; slug: string; description?: string };
+type Workspace = { id: number; name: string; slug: string; description?: string; verified?: boolean };
 type Member = { id: number; full_name: string; email?: string | null; role: string };
 type Role = { id: number; name: string; key: string };
-
-function slugify(value: string) {
-  return value
-    .toLowerCase()
-    .trim()
-    .replace(/[^a-z0-9\s-]/g, "")
-    .replace(/\s+/g, "-")
-    .replace(/-+/g, "-")
-    .replace(/^-|-$/g, "");
-}
 
 export default function WorkspaceSettingsPage(props: { params: Promise<{ workspaceSlug: string }> }) {
   const params = use(props.params);
   const appHost = useAppHost();
+  const router = useRouter();
   const failPage = usePageFailure();
   const [workspace, setWorkspace] = useState<Workspace | null>(null);
   const [name, setName] = useState("");
@@ -47,6 +44,14 @@ export default function WorkspaceSettingsPage(props: { params: Promise<{ workspa
   const [transferError, setTransferError] = useState<string | null>(null);
   const [transferLoading, setTransferLoading] = useState(false);
   const [transferMessage, setTransferMessage] = useState<string | null>(null);
+
+  // Saving a new address reopens this page there, so the message has to come along.
+  useEffect(() => {
+    if (new URLSearchParams(window.location.search).get("moved")) {
+      setSaved(true);
+      window.history.replaceState(null, "", window.location.pathname);
+    }
+  }, []);
 
   useEffect(() => {
     async function load() {
@@ -98,6 +103,10 @@ export default function WorkspaceSettingsPage(props: { params: Promise<{ workspa
       setSlug(updated.slug);
       setDescription(updated.description || "");
       setSaved(true);
+      renameWorkspace(params.workspaceSlug, updated);
+      if (updated.slug !== params.workspaceSlug) {
+        router.replace(`/${updated.slug}/settings/workspace?moved=1`);
+      }
     } catch (err) {
       setError(err instanceof Error ? err.message : "Unable to save workspace.");
     } finally {
@@ -139,7 +148,7 @@ export default function WorkspaceSettingsPage(props: { params: Promise<{ workspa
         <div>
           <p className="eyebrow">Settings</p>
           <h1>Workspace settings</h1>
-          <p>Manage the public identity and URL for this student body.</p>
+          <p>Manage your association's name, web address and public page.</p>
         </div>
         <div className="page-actions">
           <Link href={`/${params.workspaceSlug}/settings/payouts`} className="btn-secondary">
@@ -160,22 +169,24 @@ export default function WorkspaceSettingsPage(props: { params: Promise<{ workspa
           <form className="form-stack" onSubmit={save}>
             <label>
               Workspace name
-              <input value={name} onChange={(event) => setName(event.target.value)} required />
+              <input value={name} onChange={(event) => setName(event.target.value)} disabled={!workspace} maxLength={255} required />
             </label>
-            <label>
-              Workspace slug
-              <span className="slug-field">
-                <span>{appHost}/</span>
-                <input value={slug} onChange={(event) => setSlug(slugify(event.target.value))} required />
-              </span>
-            </label>
+            <WebAddressField value={slug} onChange={setSlug} current={workspace?.slug} workspaceId={workspace?.id} disabled={!workspace} />
+            {workspace && slugify(slug) !== workspace.slug ? (
+              <p className="status-note is-info">Links you&apos;ve already shared will keep working, and nobody else can take your old address.</p>
+            ) : null}
+            {workspace?.verified && (slugify(slug) !== workspace.slug || name.trim() !== workspace.name) ? (
+              <p className="status-note is-warning">
+                This removes your Verified badge, because it belongs to the name and address we checked. You can ask for it again.
+              </p>
+            ) : null}
             <label>
               Portal tagline / description
-              <textarea rows={4} value={description} onChange={(event) => setDescription(event.target.value)} />
+              <textarea rows={4} value={description} onChange={(event) => setDescription(event.target.value)} disabled={!workspace} />
             </label>
             {error ? <p className="form-error">{error}</p> : null}
             {saved ? <p className="status-note">Workspace settings saved.</p> : null}
-            <button type="submit" className="btn-primary" disabled={saving || loading}>
+            <button type="submit" className="btn-primary" disabled={saving || !workspace}>
               {saving ? "Saving..." : "Save settings"}
             </button>
           </form>
@@ -184,9 +195,12 @@ export default function WorkspaceSettingsPage(props: { params: Promise<{ workspa
         <article className="panel-card">
           <p className="eyebrow">Public portal</p>
           <h2>{name || "Workspace name"}</h2>
+          <VerifiedBadge verified={workspace?.verified} />
           <p>{description || "Your public portal tagline will appear here."}</p>
           <div className="portal-preview">{appHost}/portal/{slug || "workspace"}</div>
         </article>
+
+        {workspace ? <VerificationCard key={`${workspace.name}/${workspace.slug}`} workspaceId={workspace.id} /> : null}
 
         <article className="panel-card">
           <p className="eyebrow">Ownership</p>

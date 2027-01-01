@@ -5,6 +5,8 @@ import { notFound } from "next/navigation";
 import BrandWordmark from "@/components/brand-wordmark";
 import { DuesPayForm } from "@/components/public/dues-pay-form";
 import { DuesReceipt } from "@/components/public/dues-receipt";
+import VerifiedBadge from "@/components/verified-badge";
+import { forwardIfMoved } from "@/lib/moved-address";
 import { duesPayPath } from "@/lib/app-url";
 import { formatDeadline, formatNaira, getPublicDues } from "@/lib/api/public-dues";
 
@@ -54,10 +56,12 @@ export default async function PayDuesPage(props: Props) {
   }
 
   const { dues } = result;
+  await forwardIfMoved(workspaceSlug, dues.workspace_slug, (address) => duesPayPath(address, dues.cycle_id));
   return (
     <PayShell>
       <section className="donation-card">
         <p className="eyebrow">{dues.workspace_name}</p>
+        <VerifiedBadge verified={dues.verified} />
         <h1>{dues.cycle_name}</h1>
         <p className="pay-amount">{formatNaira(dues.amount)}</p>
         {dues.deadline ? <p>Due {formatDeadline(dues.deadline)}</p> : null}
