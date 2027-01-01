@@ -128,12 +128,91 @@ class VerificationReviewOut(VerificationOut):
     members: int
 
 
+CheckKind = Literal["school_page", "school_staff", "officer", "document", "official_pages"]
+
+
+class VerificationCheck(Input):
+    kind: CheckKind
+    found: str = Field(min_length=5, max_length=1000)  # only the Quorum team sees this
+
+
 class VerificationDecision(Input):
     approve: bool
+    checks: list[VerificationCheck] = Field(default_factory=list, max_length=5)
+    public_note: str | None = Field(default=None, max_length=300)
+    private_note: str | None = Field(default=None, max_length=2000)
     reason: str | None = Field(default=None, max_length=500)
     # What the reviewer was looking at, so a name changed at the last moment can't slip through.
     name: str
     slug: str
+
+
+class EvidenceFileOut(BaseModel):
+    id: int
+    name: str
+    size: int
+    uploaded_by: str | None = None
+    created_at: datetime
+
+
+class PastReviewOut(BaseModel):
+    id: int
+    decision: Literal["verified", "declined"]
+    name: str
+    slug: str
+    checks: list[VerificationCheck] = []
+    public_note: str | None = None
+    private_note: str | None = None
+    reason: str | None = None
+    reviewer: str | None = None
+    created_at: datetime
+    files: list[EvidenceFileOut] = []
+
+
+class VerificationRecordOut(BaseModel):
+    """Everything the Quorum team has on one association."""
+    waiting_files: list[EvidenceFileOut]
+    reviews: list[PastReviewOut]
+
+
+class PublicCheckOut(BaseModel):
+    title: str
+    text: str
+
+
+class PublicVerificationOut(BaseModel):
+    """What anyone sees when they tap the badge."""
+    name: str
+    slug: str
+    school: str | None = None
+    checked_on: datetime
+    checks: list[PublicCheckOut]
+    note: str | None = None
+
+
+class TeamMemberOut(BaseModel):
+    user_id: int
+    full_name: str
+    email: str
+    role: Literal["creator", "reviewer"]
+    ready: bool  # two-step sign-in is on, so they can start
+    added_by: str | None = None
+    created_at: datetime
+
+
+class TeamMeOut(BaseModel):
+    role: Literal["creator", "reviewer"] | None
+    two_step_on: bool
+
+
+class TeamAdd(Input):
+    email: Email
+    role: Literal["creator", "reviewer"]
+    code: str | None = Field(default=None, max_length=40)
+
+
+class TeamRemove(Input):
+    code: str | None = Field(default=None, max_length=40)
 
 
 class WorkspaceUpdate(Changes):

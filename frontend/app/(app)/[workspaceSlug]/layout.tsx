@@ -442,7 +442,7 @@ export default function WorkspaceLayout(
                       <span className="material-symbols-outlined" aria-hidden="true">
                         verified
                       </span>
-                      Review associations
+                      Quorum team
                     </Link>
                   ) : null}
                   <button type="button" onClick={signOut}>

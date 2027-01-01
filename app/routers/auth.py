@@ -7,7 +7,7 @@ from fastapi import APIRouter, Depends, Header, HTTPException, Request
 from ..rate_limit import enforce, limit_password_tries
 from ..jobs import run_in_background
 from ..email import EmailResult, email_configured, send_password_reset_email, send_verification_email
-from .. import models, schemas, two_step
+from .. import models, schemas, team, two_step
 from ..database import MongoStore, get_db
 from ..addresses import find_workspace, require_free
 from ..demo_seed import ensure_demo_workspace
@@ -15,7 +15,6 @@ from ..membership import sync_workspace_members_from_legacy
 from ..new_workspace import start_workspace
 from ..rbac import DEMO_MESSAGE, ensure_default_roles, get_current_user, hydrate_user
 from ..utils.urls import validate_public_slug
-from ..verification import on_team
 from ..security import (
     create_access_token,
     create_email_token,
@@ -412,7 +411,7 @@ def two_step_status(user: models.User = Depends(get_current_user), db: MongoStor
         available=not demo,
         recovery_codes_left=len(record.recovery_hashes) if record else 0,
         confirm_email=user.email if waiting else None,
-        reviews_associations=on_team(user),
+        reviews_associations=team.role_of(db, user) is not None,
     )
 
 

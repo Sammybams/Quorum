@@ -62,7 +62,7 @@ export default function VerificationCard({ workspaceId }: { workspaceId: number 
       ) : (
         <>
           <h2>Show members you&apos;re the real one</h2>
-          <p>We check who you are, then put a Verified badge on your public page and wherever members pay. It&apos;s optional.</p>
+          <p>We check who you are, then put a blue tick on your public page and wherever members pay. People can tap it to see which checks you passed. It&apos;s optional.</p>
           {state.status === "declined" ? (
             <p className="status-note is-warning">We couldn&apos;t verify you last time. {state.reason}</p>
           ) : null}

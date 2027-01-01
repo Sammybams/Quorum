@@ -740,7 +740,7 @@ export const HELP_TOPICS: HelpTopic[] = [
           "Choose your school and tell us how we can check, such as your staff adviser's name or a school page that lists your officers.",
           "Click **Ask to be verified**. We'll tell you when we've checked.",
         ],
-        note: "The badge belongs to the name and web address we checked. If you change either one, ask again.",
+        note: "People can tap the badge to see which checks you passed, but not your documents or who we spoke to. The badge belongs to the name and web address we checked. If you change either one, ask again.",
       },
       {
         id: "another",

@@ -60,8 +60,9 @@ export default async function PayDuesPage(props: Props) {
   return (
     <PayShell>
       <section className="donation-card">
-        <p className="eyebrow">{dues.workspace_name}</p>
-        <VerifiedBadge verified={dues.verified} />
+        <p className="eyebrow">
+          {dues.workspace_name} <VerifiedBadge verified={dues.verified} address={dues.workspace_slug} />
+        </p>
         <h1>{dues.cycle_name}</h1>
         <p className="pay-amount">{formatNaira(dues.amount)}</p>
         {dues.deadline ? <p>Due {formatDeadline(dues.deadline)}</p> : null}
