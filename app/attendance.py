@@ -78,28 +78,37 @@ def names_present(db: MongoStore, meeting) -> list[str]:
     return sorted(user.full_name for user in users.values()) + (meeting.get("present_others") or [])
 
 
+def _count(number: int, word: str) -> str:
+    return f"{number} {word}{'' if number == 1 else 's'}"
+
+
 def attendance_line(db: MongoStore, meeting) -> str | None:
-    """"5 of 7 invited were present, and 1 other." Counted from the list, never guessed.
+    """"5 of 7 invited were present, and 1 guest." Counted from the list, never guessed.
+
+    Only members count towards the quorum, so guests are always named apart from them.
 
     A transcript only shows who spoke, so that list isn't counted until someone has checked it.
     """
     present = meeting.get("present_member_ids")
     if present is None or meeting.get("attendance_source") == "transcript":
         return None
-    others = len(meeting.get("present_others") or [])
+    guests = len(meeting.get("present_others") or [])
     invited = invited_ids(db, meeting)
     came = len(invited & set(present))
-    extra = len(present) - came + others
     if invited:
         line = f"{came} of {len(invited)} invited {'was' if came == 1 else 'were'} present"
+        uninvited = len(present) - came
+        extra = [_count(uninvited, "other member")] if uninvited else []
+        extra += [_count(guests, "guest")] if guests else []
         if extra:
-            line += f", and {extra} {'other' if extra == 1 else 'others'}"
+            line += f", and {' and '.join(extra)}"
     else:
-        total = len(present) + others
-        line = f"{total} {'person was' if total == 1 else 'people were'} present"
+        who = [_count(len(present), "member")] if present or not guests else []
+        who += [_count(guests, "guest")] if guests else []
+        line = f"{' and '.join(who)} {'was' if len(present) + guests == 1 else 'were'} present"
     quorum = meeting.get("quorum_threshold")
     if quorum:
-        line += f". Quorum of {quorum} was {'met' if len(present) >= quorum else 'not met'}"
+        line += f". Quorum of {_count(quorum, 'member')} was {'met' if len(present) >= quorum else 'not met'}"
     return line + "."
 
 
