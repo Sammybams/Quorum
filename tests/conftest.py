@@ -10,7 +10,7 @@ MongoDB server instead; CI does both. The tests use (and wipe) databases prefixe
 
 import os
 
-_STRIP_PREFIXES = ("AI_", "ANTHROPIC_", "OPENAI_", "XAI_", "GEMINI_", "SMTP_", "GOOGLE_", "FIREFLIES_", "SENTRY_", "INTERNAL_PROXY")
+_STRIP_PREFIXES = ("AI_", "ANTHROPIC_", "OPENAI_", "XAI_", "GEMINI_", "SMTP_", "BREVO_", "EMAIL_", "GOOGLE_", "FIREFLIES_", "SENTRY_", "INTERNAL_PROXY")
 for _key in list(os.environ):
     if _key.startswith(_STRIP_PREFIXES):
         del os.environ[_key]

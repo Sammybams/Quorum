@@ -6,7 +6,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 for key in list(os.environ):
-    if key.startswith(("AI_", "ANTHROPIC_", "OPENAI_", "XAI_", "GEMINI_", "SMTP_", "GOOGLE_", "FIREFLIES_", "SENTRY_", "MONGODB", "PAYSTACK")):
+    if key.startswith(("AI_", "ANTHROPIC_", "OPENAI_", "XAI_", "GEMINI_", "SMTP_", "BREVO_", "EMAIL_", "GOOGLE_", "FIREFLIES_", "SENTRY_", "MONGODB", "PAYSTACK")):
         del os.environ[key]
 os.environ.update(
     PAYSTACK_SECRET_KEY="pretend",
