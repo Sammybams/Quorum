@@ -51,8 +51,9 @@ export default async function PortalPage(props: { params: Promise<{ workspaceSlu
     <main className="portal-page">
       <header className="portal-hero">
         <div>
-          <h1>{data.workspace.name}</h1>
-          <VerifiedBadge verified={data.workspace.verified} />
+          <h1>
+            {data.workspace.name} <VerifiedBadge verified={data.workspace.verified} address={data.workspace.slug} />
+          </h1>
           <p>{data.workspace.description || "Links, events and announcements, all in one place."}</p>
         </div>
       </header>

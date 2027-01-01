@@ -194,8 +194,9 @@ export default function WorkspaceSettingsPage(props: { params: Promise<{ workspa
 
         <article className="panel-card">
           <p className="eyebrow">Public portal</p>
-          <h2>{name || "Workspace name"}</h2>
-          <VerifiedBadge verified={workspace?.verified} />
+          <h2>
+            {name || "Workspace name"} {workspace ? <VerifiedBadge verified={workspace.verified} address={workspace.slug} /> : null}
+          </h2>
           <p>{description || "Your public portal tagline will appear here."}</p>
           <div className="portal-preview">{appHost}/portal/{slug || "workspace"}</div>
         </article>

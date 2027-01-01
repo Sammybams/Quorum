@@ -53,7 +53,7 @@ export default async function DonatePage(
       <nav className="donation-nav">
         <BrandWordmark />
         <span>
-          {campaign.workspace.name} <VerifiedBadge verified={campaign.verified} />
+          {campaign.workspace.name} <VerifiedBadge verified={campaign.verified} address={campaign.workspace_slug} />
         </span>
       </nav>
 

@@ -89,8 +89,9 @@ export default async function PublicEventPage(props: { params: Promise<{ workspa
             </span>
             <div>
               <small>Hosted by</small>
-              <strong>{event.workspace_name}</strong>
-              <VerifiedBadge verified={event.verified} />
+              <strong>
+                {event.workspace_name} <VerifiedBadge verified={event.verified} address={event.workspace_slug} />
+              </strong>
             </div>
           </div>
           {event.rsvp_count > 0 ? (
