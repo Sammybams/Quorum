@@ -9,10 +9,13 @@ from ..jobs import run_in_background
 from ..email import EmailResult, email_configured, send_password_reset_email, send_verification_email
 from .. import models, schemas, two_step
 from ..database import MongoStore, get_db
+from ..addresses import find_workspace, require_free
 from ..demo_seed import ensure_demo_workspace
 from ..membership import sync_workspace_members_from_legacy
+from ..new_workspace import start_workspace
 from ..rbac import DEMO_MESSAGE, ensure_default_roles, get_current_user, hydrate_user
 from ..utils.urls import validate_public_slug
+from ..verification import on_team
 from ..security import (
     create_access_token,
     create_email_token,
@@ -28,15 +31,6 @@ router = APIRouter(prefix="/auth", tags=["auth"])
 # response times don't reveal who has an account.
 _NO_ACCOUNT_HASH = hash_password("no account has this password")
 NOISY_WORKSPACE_MARKERS = ("test", "demo", "sample", "http", "sandbox")
-
-
-def _creator_title_label(value: str | None) -> str:
-    mapping = {
-        "president_lead": "President / Lead",
-        "president": "President / Lead",
-        "secretary": "Secretary",
-    }
-    return mapping.get((value or "").strip().lower(), "President / Lead")
 
 
 def _auth_response(
@@ -176,16 +170,12 @@ def _create_password_reset(db: MongoStore, user: models.User) -> None:
 @router.post("/register", response_model=schemas.AuthLoginResponse, status_code=201)
 def register(request: Request, payload: schemas.AuthRegisterRequest, db: MongoStore = Depends(get_db)):
     enforce(request, "register", limit=10, window=3600)
-    workspace_slug = validate_public_slug(payload.workspace_slug, kind="workspace")
+    workspace_slug = validate_public_slug(payload.workspace_slug, kind="web")
     admin_email = payload.admin_email.strip().lower()
 
-    if db.find_one("workspaces", {"slug": workspace_slug}):
-        raise HTTPException(status_code=409, detail="Workspace slug already exists")
+    require_free(db, workspace_slug)
     if db.find_one("users", {"email": admin_email}):
-        raise HTTPException(status_code=409, detail="This email already belongs to an account")
-
-    description_parts = [payload.university, payload.body_type, payload.faculty]
-    description = " · ".join([part.strip() for part in description_parts if part and part.strip()]) or None
+        raise HTTPException(status_code=409, detail="You already have a Quorum account with this email. Sign in, then create your association from there.")
 
     user = db.insert(
         "users",
@@ -197,37 +187,9 @@ def register(request: Request, payload: schemas.AuthRegisterRequest, db: MongoSt
             "email_verified": False,
         },
     )
-    workspace = db.insert(
-        "workspaces",
-        {"name": payload.organization_name.strip(), "slug": workspace_slug, "description": description, "owner_user_id": user.id},
-    )
-
-    roles = ensure_default_roles(db, workspace.id)
-    owner_role = roles["owner"]
-
-    membership = db.insert(
-        "workspace_members",
-        {
-            "workspace_id": workspace.id,
-            "user_id": user.id,
-            "role_id": owner_role.id,
-            "level": _creator_title_label(payload.admin_role),
-            "dues_status": "paid",
-            "is_general_member": False,
-            "status": "active",
-        },
-    )
-
-    db.insert(
-        "members",
-        {
-            "workspace_id": workspace.id,
-            "full_name": user.full_name,
-            "email": user.email,
-            "role": owner_role.name,
-            "level": _creator_title_label(payload.admin_role),
-            "dues_status": "paid",
-        },
+    workspace, membership = start_workspace(
+        db, user, name=payload.organization_name, slug=workspace_slug, university=payload.university,
+        body_type=payload.body_type, faculty=payload.faculty, admin_role=payload.admin_role,
     )
     _create_email_verification(db, user)
 
@@ -241,6 +203,8 @@ def login(request: Request, payload: schemas.AuthLoginRequest, db: MongoStore = 
     email = payload.email.strip().lower()
     limit_password_tries(request, email)
     workspace_slug = payload.workspace_slug.strip().lower() if payload.workspace_slug else None
+    moved = find_workspace(db, workspace_slug) if workspace_slug else None
+    workspace_slug = moved.slug if moved else workspace_slug
 
     user = db.find_one("users", {"email": email})
     if not user:
@@ -419,7 +383,7 @@ def reset_password(request: Request, payload: schemas.ResetPasswordRequest, db: 
     user = db.find_by_id("users", int(token_payload["sub"]))
     if not user:
         raise HTTPException(status_code=404, detail="User not found")
-    db.update_one("users", {"id": user.id}, {"password_hash": hash_password(payload.password), "password_changed_at": int(time.time())})
+    db.update_one("users", {"id": user.id}, {"password_hash": hash_password(payload.password), "password_changed_at": int(time.time()), "email_verified": True})
     db.update_many("password_reset_tokens", {"user_id": user.id, "used_at": None}, {"used_at": datetime.utcnow()})
     db.update_many("auth_sessions", {"user_id": user.id, "revoked_at": None}, {"revoked_at": datetime.utcnow()})
     return schemas.AuthStatusResponse(message="Password updated successfully.")
@@ -440,11 +404,15 @@ def _confirm_password(request: Request, db: MongoStore, user: models.User, passw
 def two_step_status(user: models.User = Depends(get_current_user), db: MongoStore = Depends(get_db)):
     record = two_step.find(db, user.id)
     demo = two_step.is_demo_user(db, user.id)
+    # Only asked of owners: theirs is the one that holds their association back.
+    waiting = email_configured() and not user.get("email_verified") and db.find_one("workspaces", {"owner_user_id": user.id})
     return schemas.TwoStepStatus(
         on=record is not None,
         required=not demo and two_step.is_required(db, user.id),
         available=not demo,
         recovery_codes_left=len(record.recovery_hashes) if record else 0,
+        confirm_email=user.email if waiting else None,
+        reviews_associations=on_team(user),
     )
 
 
@@ -504,14 +472,14 @@ def turn_off_two_step(
 @router.post("/resend-verification", response_model=schemas.AuthStatusResponse)
 def resend_verification(user: models.User = Depends(get_current_user), db: MongoStore = Depends(get_db)):
     if user.get("email_verified"):
-        return schemas.AuthStatusResponse(message="Your email is already verified.")
+        return schemas.AuthStatusResponse(message="Your email is already confirmed.")
     if not email_configured():
-        raise HTTPException(status_code=503, detail="Verification emails can't be sent right now. Try again later.")
+        raise HTTPException(status_code=503, detail="Confirmation emails can't be sent right now. Try again later.")
     enforce(None, "resend-verification", limit=3, window=3600, key=str(user.id),
-            message="A verification link was already sent recently. Check your inbox, or try again in an hour.")
+            message="We already sent you a few links. Check your inbox and spam folder, or try again in an hour.")
     if _create_email_verification(db, user).status != "sent":
-        raise HTTPException(status_code=502, detail="We couldn't send the verification email. Try again in a few minutes.")
-    return schemas.AuthStatusResponse(message=f"We sent a verification link to {user.email}.")
+        raise HTTPException(status_code=502, detail="We couldn't send the email. Try again in a few minutes.")
+    return schemas.AuthStatusResponse(message=f"We sent a link to {user.email}. Open it to confirm your email.")
 
 
 @router.post("/verify-email", response_model=schemas.AuthStatusResponse)
@@ -519,13 +487,13 @@ def verify_email(request: Request, payload: schemas.VerifyEmailRequest, db: Mong
     enforce(request, "verify-email", limit=30, window=3600)
     token_payload = decode_signed_token(payload.token, expected_type="email_verification")
     if not token_payload:
-        raise HTTPException(status_code=400, detail="Invalid or expired verification token")
+        raise HTTPException(status_code=400, detail="This link has expired or isn't complete. Sign in and ask for a new one.")
     verification = db.find_one("email_verification_tokens", {"token": payload.token, "used_at": None})
     if not verification:
-        raise HTTPException(status_code=400, detail="Verification token has already been used")
+        raise HTTPException(status_code=400, detail="This link has already been used. If your email isn't confirmed, sign in and ask for a new one.")
     user = db.find_by_id("users", int(token_payload["sub"]))
     if not user:
         raise HTTPException(status_code=404, detail="User not found")
     db.update_one("users", {"id": user.id}, {"email_verified": True})
     db.update_one("email_verification_tokens", {"id": verification.id}, {"used_at": datetime.utcnow()})
-    return schemas.AuthStatusResponse(message="Email verified.")
+    return schemas.AuthStatusResponse(message="Your email is confirmed.")

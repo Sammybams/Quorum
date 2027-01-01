@@ -157,6 +157,7 @@ class MongoStore:
                 continue
             self.collection(name).create_index([("id", ASCENDING), ("created_at", DESCENDING)])
         self.collection("workspaces").create_index([("slug", ASCENDING)], unique=True)
+        self.collection("workspaces").create_index([("former_slugs", ASCENDING)])
         self.collection("users").create_index([("email", ASCENDING)], unique=True)
         self.collection("roles").create_index([("workspace_id", ASCENDING), ("key", ASCENDING)], unique=True)
         self.collection("workspace_members").create_index([("workspace_id", ASCENDING), ("user_id", ASCENDING)], unique=True)

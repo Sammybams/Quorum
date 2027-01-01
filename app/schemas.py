@@ -71,13 +71,69 @@ class WorkspaceBase(BaseModel):
 class WorkspaceCreate(WorkspaceBase, Input):
     name: str = Field(min_length=2, max_length=120)
     slug: str = Field(min_length=2, max_length=120)
+    university: Short | None = None
+    body_type: Short | None = None
+    faculty: Short | None = None
+    admin_role: Short | None = None
 
 
 class WorkspaceOut(WorkspaceBase):
     id: int
     created_at: datetime
+    verified: bool = False
 
     model_config = {"from_attributes": True}
+
+    @model_validator(mode="before")
+    @classmethod
+    def _for_people(cls, workspace):
+        from .new_workspace import readable_description
+        from .verification import is_verified
+
+        if not isinstance(workspace, dict):
+            return workspace
+        return {**workspace, "verified": is_verified(workspace), "description": readable_description(workspace.get("description"))}
+
+
+class AddressCheck(BaseModel):
+    address: str
+    free: bool
+    problem: str | None = None
+    suggestion: str | None = None
+
+
+class VerificationAsk(Input):
+    school: str = Field(min_length=2, max_length=200)
+    proof: str = Field(min_length=10, max_length=1000)
+    link: WebLink = None
+
+
+class VerificationOut(BaseModel):
+    status: Literal["none", "pending", "verified", "declined", "changed"]
+    school: str | None = None
+    reason: str | None = None
+    requested_at: datetime | None = None
+
+
+class VerificationReviewOut(VerificationOut):
+    workspace_id: int
+    name: str
+    slug: str
+    proof: str | None = None
+    link: str | None = None
+    created_at: datetime
+    owner_name: str | None = None
+    owner_email: str | None = None
+    owner_email_confirmed: bool
+    members: int
+
+
+class VerificationDecision(Input):
+    approve: bool
+    reason: str | None = Field(default=None, max_length=500)
+    # What the reviewer was looking at, so a name changed at the last moment can't slip through.
+    name: str
+    slug: str
 
 
 class WorkspaceUpdate(Changes):
@@ -326,6 +382,7 @@ class PublicDuesOut(BaseModel):
     online_payments: bool
     closed: bool = False
     # Whose bank account the money goes to, so students can tell it is really their association.
+    verified: bool = False
     paid_to: str | None = None
 
 
@@ -677,6 +734,8 @@ class TwoStepStatus(BaseModel):
     required: bool
     available: bool  # false for the shared demo
     recovery_codes_left: int = 0
+    confirm_email: str | None = None  # the owner's email, while it still needs confirming
+    reviews_associations: bool = False  # on the Quorum team
 
 
 class PasswordConfirm(Input):

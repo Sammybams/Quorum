@@ -10,6 +10,7 @@ from ..email import send_payout_change_email
 from ..jobs import run_in_background
 from ..payouts import clean_account_number, platform_fee_percent, ready_account, save_account
 from ..rate_limit import RateLimited, hit, wait_text
+from ..owner_email import require_confirmed_owner
 from ..rbac import require_workspace_permission
 from ..security import verify_password
 
@@ -101,6 +102,7 @@ def set_payout_account(
     membership=Depends(require_workspace_permission(MANAGE)),
 ):
     # Whoever controls this controls the money, so neither an unlocked laptop nor a stolen password is enough.
+    require_confirmed_owner(db, workspace_id, membership.user_id)
     two_step.require_set_up(db, membership.user_id)
     _limit("payout-save", str(membership.user_id), 10)
     user = db.find_by_id("users", membership.user_id)

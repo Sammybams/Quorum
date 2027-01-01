@@ -6,10 +6,13 @@ from fastapi import APIRouter, Depends, HTTPException, Request, Response
 
 from ..rate_limit import RateLimited, client_ip, enforce, hit
 from .. import schemas
+from ..addresses import TAKEN, find_workspace, suggest
 from ..database import DESC, MongoStore, get_db
 from ..payments import payment_callback_url
+from ..new_workspace import readable_description
 from ..payouts import CheckoutFailed, open_checkout
-from ..utils.urls import campaign_path, event_path
+from ..utils.urls import campaign_path, event_path, validate_public_slug
+from ..verification import is_verified
 from .campaigns import _contribution_out, _stream_out
 
 router = APIRouter(prefix="/public", tags=["public"])
@@ -47,7 +50,7 @@ def _is_expired(short_link) -> bool:
 
 
 def _workspace_or_404(db: MongoStore, workspace_slug: str):
-    workspace = db.find_one("workspaces", {"slug": workspace_slug})
+    workspace = find_workspace(db, workspace_slug)
     if not workspace:
         raise HTTPException(status_code=404, detail="Workspace not found")
     return workspace
@@ -85,6 +88,7 @@ def _event_public_out(workspace, event) -> dict:
         "workspace_name": workspace.name if workspace else "Quorum",
         "workspace_slug": workspace.slug if workspace else "",
         "path": event_path(workspace.slug, event.slug) if workspace else None,
+        "verified": is_verified(workspace),
     }
 
 
@@ -194,6 +198,7 @@ def _campaign_public_out(db: MongoStore, workspace, campaign) -> dict:
         "workspace_name": workspace.name,
         "workspace_slug": workspace.slug,
         "workspace": {"name": workspace.name, "slug": workspace.slug},
+        "verified": is_verified(workspace),
         "path": campaign_path(workspace.slug, campaign.slug),
         "funding_streams": [_stream_out(db, stream).model_dump() for stream in streams],
         "contributor_count": len(confirmed_contributors),
@@ -293,9 +298,23 @@ def submit_public_contribution(request: Request, campaign_slug: str, payload: sc
     return _submit_contribution(db, workspace, campaign, payload)
 
 
+@router.get("/address", response_model=schemas.AddressCheck)
+def check_address(request: Request, value: str, workspace_id: int | None = None, db: MongoStore = Depends(get_db)):
+    """Whether a web address is free, asked while someone types one. An association's own old ones are free to it."""
+    enforce(request, "check-address", limit=600, window=3600)
+    try:
+        slug = validate_public_slug(value[:120], kind="web")
+    except HTTPException as exc:
+        return schemas.AddressCheck(address=value[:120], free=False, problem=exc.detail)
+    holder = find_workspace(db, slug)
+    if holder is None or holder.id == workspace_id:
+        return schemas.AddressCheck(address=slug, free=True)
+    return schemas.AddressCheck(address=slug, free=False, problem=TAKEN, suggestion=suggest(db, slug))
+
+
 @router.get("/portal/{workspace_slug}")
 def get_public_portal(workspace_slug: str, db: MongoStore = Depends(get_db)):
-    workspace = db.find_one("workspaces", {"slug": workspace_slug})
+    workspace = find_workspace(db, workspace_slug)
     if not workspace:
         raise HTTPException(status_code=404, detail="Workspace not found")
 
@@ -312,7 +331,12 @@ def get_public_portal(workspace_slug: str, db: MongoStore = Depends(get_db)):
     )
 
     return {
-        "workspace": {"name": workspace.name, "slug": workspace.slug, "description": workspace.get("description")},
+        "workspace": {
+            "name": workspace.name,
+            "slug": workspace.slug,
+            "description": readable_description(workspace.get("description")),
+            "verified": is_verified(workspace),
+        },
         "links": [
             {
                 "id": item.id,

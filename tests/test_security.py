@@ -505,8 +505,14 @@ def test_unverified_accounts_cannot_use_quorum_to_send_spam(client, acme, monkey
     monkeypatch.setenv("SMTP_FROM_EMAIL", "hello@quorum.example")
     monkeypatch.setattr("app.email._deliver", lambda message: None)
     core = role_of("acme", "core_member").id
-    codes = [client.post(f"{P}/workspaces/{wid}/invitations", headers=headers, json={"email": f"v{i}@x.com", "role_id": core}).status_code for i in range(7)]
-    assert codes[0] == 201 and codes[-1] == 403
+    invite = lambda who, i: client.post(f"{P}/workspaces/{wid}/invitations", headers=who, json={"email": f"v{i}@x.com", "role_id": core}).status_code
+    assert invite(headers, 0) == 403, "the owner hasn't confirmed their email"
+    store.update_one("users", {"email": "owner@x.com"}, {"email_verified": True})
+    secretary, _ = join(client, "acme", "sec@x.com", role_of("acme", "secretary").id)
+    store.update_one("users", {"email": "sec@x.com"}, {"email_verified": False})
+    codes = [invite(secretary, i) for i in range(7)]
+    assert codes[0] == 201 and codes[-1] == 403, "an officer who hasn't confirmed theirs gets a few"
+    store.update_one("users", {"email": "owner@x.com"}, {"email_verified": False})
     news = {"title": "Buy now", "body": "Cheap things", "channels": ["in_app", "email"]}
     assert client.post(f"{P}/workspaces/{wid}/announcements", headers=headers, json=news).status_code == 403
     store.update_many("users", {}, {"email_verified": True})

@@ -87,7 +87,7 @@ def test_unverified_owner_is_blocked_until_they_verify(client, monkeypatch):
 
     monkeypatch.setenv("SMTP_HOST", "smtp.test")
     monkeypatch.setenv("SMTP_FROM_EMAIL", "q@test")
-    assert "verify their email" in ai.ai_block_message(store, workspace.id, 1, "meeting_minutes")
+    assert "confirm their email" in ai.ai_block_message(store, workspace.id, 1, "meeting_minutes")
     status = client.get(P + f"/workspaces/{workspace.id}/integrations/ai", headers=H).json()
     assert status["needs_owner_verification"] and status["is_owner"]
 
@@ -95,7 +95,7 @@ def test_unverified_owner_is_blocked_until_they_verify(client, monkeypatch):
     assert client.post(P + "/auth/resend-verification", headers=H).status_code == 200
     assert client.post(P + "/auth/verify-email", json={"token": sent[-1]}).status_code == 200
     assert ai.ai_block_message(store, workspace.id, 1, "meeting_minutes") is None
-    assert "already verified" in client.post(P + "/auth/resend-verification", headers=H).json()["message"]
+    assert "already confirmed" in client.post(P + "/auth/resend-verification", headers=H).json()["message"]
 
 
 def test_resend_is_limited(client, monkeypatch):

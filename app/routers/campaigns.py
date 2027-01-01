@@ -6,6 +6,7 @@ from .. import models, schemas
 from ..database import DESC, MongoStore, get_db
 from ..payments import refuse_online_reference
 from ..pagination import DEFAULT_LIMIT, PageParams, page_params, paged
+from ..owner_email import require_confirmed_owner
 from ..rbac import require_workspace_permission
 from ..utils.urls import normalize_slug
 
@@ -116,10 +117,11 @@ def create_campaign(
     workspace_id: int,
     payload: schemas.CampaignCreate,
     db: MongoStore = Depends(get_db),
-    _membership=Depends(require_workspace_permission("campaigns.manage")),
+    membership=Depends(require_workspace_permission("campaigns.manage")),
 ):
     if not db.find_by_id("workspaces", workspace_id):
         raise HTTPException(status_code=404, detail="Workspace not found")
+    require_confirmed_owner(db, workspace_id, membership.user_id)
     values = payload.model_dump()
     values["slug"] = normalize_slug(values["slug"])
     if not values["slug"]:

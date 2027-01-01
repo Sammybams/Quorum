@@ -9,6 +9,7 @@ from ..pagination import PageParams, page_params
 from ..payments import refuse_online_reference
 from ..payouts import CheckoutFailed, open_checkout
 from ..dues_standing import OPEN_STATUSES, PAID, STARTED, cycle_standing
+from ..owner_email import require_confirmed_owner
 from ..rbac import require_workspace_permission
 from ..utils.urls import app_base_url, dues_pay_path
 from .members import MEMBER_SORT, member_filter
@@ -21,10 +22,11 @@ def create_dues_cycle(
     workspace_id: int,
     payload: schemas.DuesCycleCreate,
     db: MongoStore = Depends(get_db),
-    _membership=Depends(require_workspace_permission("dues.manage")),
+    membership=Depends(require_workspace_permission("dues.manage")),
 ):
     if not db.find_by_id("workspaces", workspace_id):
         raise HTTPException(status_code=404, detail="Workspace not found")
+    require_confirmed_owner(db, workspace_id, membership.user_id)
     return db.insert("dues_cycles", {"workspace_id": workspace_id, **payload.model_dump()})
 
 

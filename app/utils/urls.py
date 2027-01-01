@@ -36,7 +36,7 @@ def validate_public_slug(value: str, *, kind: str) -> str:
     """Normalise a workspace or short-link slug and reject reserved names."""
     slug = normalize_slug(value)
     if len(slug) < 2:
-        raise HTTPException(status_code=422, detail=f"The {kind} address must be at least 2 letters or numbers.")
+        raise HTTPException(status_code=422, detail=f"The {kind} address needs at least 2 letters or numbers.")
     if slug in RESERVED_TOP_LEVEL:
         raise HTTPException(status_code=409, detail=f"'{slug}' is reserved by Quorum. Choose a different {kind} address.")
     return slug

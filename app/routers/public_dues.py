@@ -9,12 +9,14 @@ from uuid import uuid4
 from fastapi import APIRouter, Depends, HTTPException, Request
 
 from .. import schemas
+from ..addresses import find_workspace
 from ..database import MongoStore, get_db
 from ..dues_standing import PAID, STARTED, settle_dues_payment
 from ..payments import fetch_paystack_transaction, paid_in_full
 from ..payouts import CheckoutFailed, open_checkout, ready_account
 from ..rate_limit import enforce
 from ..utils.urls import app_base_url, dues_pay_path
+from ..verification import is_verified
 
 router = APIRouter(prefix="/public/w/{workspace_slug}/dues/{cycle_id}", tags=["public"])
 
@@ -22,7 +24,7 @@ UNAVAILABLE = "Online payment isn't available right now. Try again in a few minu
 
 
 def _cycle_or_404(db: MongoStore, workspace_slug: str, cycle_id: int):
-    workspace = db.find_one("workspaces", {"slug": workspace_slug})
+    workspace = find_workspace(db, workspace_slug)
     cycle = db.find_one("dues_cycles", {"workspace_id": workspace.id, "id": cycle_id}) if workspace else None
     if not cycle:
         raise HTTPException(status_code=404, detail="Dues not found")
@@ -42,6 +44,7 @@ def get_public_dues(workspace_slug: str, cycle_id: int, db: MongoStore = Depends
         deadline=cycle.get("deadline"),
         online_payments=account is not None and not cycle.get("closed_at"),
         closed=bool(cycle.get("closed_at")),
+        verified=is_verified(workspace),
         paid_to=f"{account.account_name}, {account.bank_name}" if account else None,
     )
 

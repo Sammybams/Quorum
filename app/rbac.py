@@ -1,6 +1,7 @@
 from fastapi import Depends, Header, HTTPException, Request
 
 from . import models
+from .addresses import find_workspace
 from .database import MongoStore, get_db
 from .security import decode_access_token
 
@@ -249,7 +250,7 @@ def require_workspace_permission_by_slug(permission: str):
         user: models.User = Depends(get_current_user),
         db: MongoStore = Depends(get_db),
     ) -> tuple[models.Workspace, models.WorkspaceMember]:
-        workspace = db.find_one("workspaces", {"slug": slug})
+        workspace = find_workspace(db, slug)
         if not workspace:
             raise HTTPException(status_code=404, detail="Workspace not found")
         return workspace, authorize_workspace_member(db, user, workspace.id, permission)
