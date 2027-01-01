@@ -720,14 +720,37 @@ export const HELP_TOPICS: HelpTopic[] = [
         needs: "settings.edit",
         steps: [
           "Open [Workspace settings](settings/workspace).",
-          "Change the name, address (slug) or description, then click **Save settings**.",
+          "Change the name, web address or description, then click **Save settings**.",
         ],
-        note: "Changing the slug changes your public links, so ones you've already shared may stop working.",
+        note: "Links you've already shared keep working after you change your web address, and nobody else can take the old one. You can change it up to 5 times.",
         shot: {
           name: "workspace",
           alt: "The Workspace settings page",
           points: ["Your association's name", "Save changes", "Hand over to a new owner"],
         },
+      },
+      {
+        id: "verified",
+        title: "Get the Verified badge",
+        keywords: "verified badge real trust official",
+        needs: "settings.edit",
+        intro: "The badge shows members that Quorum has checked who you are. It's optional.",
+        steps: [
+          "Open [Workspace settings](settings/workspace) and find **Verified badge**.",
+          "Choose your school and tell us how we can check, such as your staff adviser's name or a school page that lists your officers.",
+          "Click **Ask to be verified**. We'll tell you when we've checked.",
+        ],
+        note: "The badge belongs to the name and web address we checked. If you change either one, ask again.",
+      },
+      {
+        id: "another",
+        title: "Create another association",
+        keywords: "second new association workspace club",
+        steps: [
+          "Click your association's name at the top of the page, then **Create another association**.",
+          "Fill in its details and click **Create association**. You use the same email and password for both.",
+        ],
+        note: "The shared demo can't create associations. Sign in with your own account.",
       },
       {
         id: "handover",
@@ -844,10 +867,10 @@ export const HELP_TOPICS: HelpTopic[] = [
         id: "verify",
         title: "Turn on AI drafts",
         needs: "ownership.transfer",
-        intro: "The workspace owner has to verify their email first.",
+        intro: "The workspace owner has to confirm their email first.",
         steps: [
           "Open [Integrations](settings/integrations) and scroll to **AI assistance**.",
-          "Click **Send verification link**, then open the link in your email.",
+          "Click **Send the link**, then open the link in your email.",
         ],
       },
     ],
@@ -867,6 +890,16 @@ export const HELP_TOPICS: HelpTopic[] = [
           "Your role doesn't include that action. Check [what each role can do](help/roles#who-can).",
           "Ask your workspace owner to do it, or to add it to your role.",
         ],
+      },
+      {
+        id: "confirm-email",
+        title: "It says “Confirm your email first”",
+        keywords: "verify email confirmation link owner",
+        steps: [
+          "Open the link we sent to the workspace owner when they signed up. Check the spam folder too.",
+          "To get a new link, the owner clicks **Send it again** at the top of any page.",
+        ],
+        note: "Until then, nobody can invite people, set dues, start a fundraiser or add a bank account. Everything else works.",
       },
       {
         id: "email",
